@@ -7,9 +7,15 @@
 # The CLI auto-starts the daemon when no service is running, so enabling this
 # unit is optional. Both use $XDG_RUNTIME_DIR/agentd/agentd.sock.
 #
-# NOTE: sessions live inside the daemon process. Until session persistence lands
-# (ROADMAP, "Later"), stopping or restarting this unit kills every running agent
-# session. The mailbox (SQLite) survives.
+# NOTE: sessions live inside the daemon process: stopping or restarting this
+# unit kills every running agent session (the mailbox survives). To install a
+# new agentd without losing them, reload instead:
+#
+#   systemctl --user reload agentd     # = agentd daemon upgrade
+#
+# The daemon execs the new binary in the same process and hands it every
+# session (same MainPID; config.toml is reloaded too). Daemons older than
+# 0.13.0 cannot do this and need one restart.
 
 [Unit]
 Description=agentd - session manager and mailbox for CLI coding agents
@@ -18,6 +24,7 @@ Documentation=https://github.com/digiogithub/agentd
 [Service]
 Type=simple
 ExecStart=/usr/bin/agentd daemon
+ExecReload=/usr/bin/agentd daemon upgrade
 Restart=on-failure
 RestartSec=2
 # Agents started by the daemon inherit this environment: make sure their

@@ -127,7 +127,7 @@ type Spec struct {
 // Session is one running (or exited) PTY child plus its emulated screen.
 type Session struct {
 	spec      Spec
-	cmd       *exec.Cmd
+	proc      *os.Process
 	ptmx      *os.File
 	pid       int
 	startedAt time.Time
@@ -205,6 +205,10 @@ type Session struct {
 	hasExit  bool
 
 	closeOnce sync.Once
+
+	// detaching is set by Detach (handoff.go): the reader stops at its next
+	// read deadline and the waiter leaves the PTY alone.
+	detaching atomic.Bool
 }
 
 // Start spawns spec.Cmd in a new PTY (new session, controlling terminal) and
@@ -256,7 +260,7 @@ func Start(spec Spec) (*Session, error) {
 
 	s := &Session{
 		spec:       spec,
-		cmd:        cmd,
+		proc:       cmd.Process,
 		ptmx:       ptmx,
 		pid:        cmd.Process.Pid,
 		startedAt:  time.Now(),
@@ -285,11 +289,16 @@ func Start(spec Spec) (*Session, error) {
 
 	s.registerNotifyHandlers()
 
+	s.startLoops()
+	return s, nil
+}
+
+// startLoops starts the I/O goroutines of a running session.
+func (s *Session) startLoops() {
 	go s.readLoop()
 	go s.replyPump()
 	go s.replyWriter()
 	go s.wait()
-	return s, nil
 }
 
 // pollable re-opens the PTY master as a non-blocking, poller-registered file so
@@ -414,6 +423,9 @@ func (s *Session) readLoop() {
 			s.flushHeld()
 			return
 		}
+		if s.detaching.Load() {
+			return // Detach: unread output stays in the kernel's PTY buffer
+		}
 	}
 }
 
@@ -485,8 +497,16 @@ func (s *Session) replyWriter() {
 
 // wait reaps the child, drains output and finalizes the session.
 func (s *Session) wait() {
-	err := s.cmd.Wait()
-	code := exitCodeOf(s.cmd.ProcessState, err)
+	ps, err := s.proc.Wait()
+	code := exitCodeOf(ps, err)
+	if s.detaching.Load() {
+		// Detached for a daemon upgrade: the process (and the PTY) belong to
+		// the next daemon now; only the record of the exit is kept here.
+		s.exitMu.Lock()
+		s.exitCode, s.hasExit = code, true
+		s.exitMu.Unlock()
+		return
+	}
 
 	select {
 	case <-s.readerDone:
@@ -708,6 +728,14 @@ func (s *Session) DECMode(m int) bool {
 func (s *Session) SubscribeWithHistory(n int) ([]byte, int, <-chan []byte) {
 	s.outMu.Lock()
 	defer s.outMu.Unlock()
+	paint := s.paintLocked(n)
+	id, ch := s.subscribeLocked()
+	return paint, id, ch
+}
+
+// paintLocked returns up to n scrollback lines (main screen only) printed and
+// scrolled off the top, followed by the redraw. Caller holds outMu.
+func (s *Session) paintLocked(n int) []byte {
 	var b bytes.Buffer
 	if e := s.emu.Emulator; n > 0 && !e.IsAltScreen() {
 		if sb := e.Scrollback(); sb != nil && sb.Len() > 0 {
@@ -730,8 +758,7 @@ func (s *Session) SubscribeWithHistory(n int) ([]byte, int, <-chan []byte) {
 		}
 	}
 	b.Write(s.redrawLocked())
-	id, ch := s.subscribeLocked()
-	return b.Bytes(), id, ch
+	return b.Bytes()
 }
 
 // BracketedPasteEnabled reports whether the child has enabled bracketed paste
@@ -944,7 +971,7 @@ func (s *Session) Signal(sig os.Signal) error {
 			return err
 		}
 	}
-	err := s.cmd.Process.Signal(sig)
+	err := s.proc.Signal(sig)
 	if errors.Is(err, os.ErrProcessDone) {
 		return ErrExited
 	}
@@ -957,6 +984,9 @@ func (s *Session) Signal(sig os.Signal) error {
 // is called. The emulator is kept, so snapshots keep working afterwards.
 // Close is idempotent.
 func (s *Session) Close() error {
+	if s.detaching.Load() {
+		return nil // handed to the next daemon (Detach): nothing to close here
+	}
 	s.closeOnce.Do(func() {
 		s.abortInput() // a Write blocked on a child that stopped reading returns now
 		select {
@@ -971,7 +1001,7 @@ func (s *Session) Close() error {
 		case <-time.After(closeGrace):
 		}
 		_ = s.Signal(syscall.SIGKILL)
-		_ = s.cmd.Process.Kill()
+		_ = s.proc.Kill()
 	})
 	<-s.done
 	return nil

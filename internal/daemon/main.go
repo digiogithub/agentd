@@ -69,12 +69,26 @@ func Main(ctx context.Context, opts Options) error {
 	}
 
 	// Listen first: it takes the daemon lock, so a losing concurrent starter
-	// exits with ErrAlreadyRunning before touching the mailbox.
+	// exits with ErrAlreadyRunning before touching the mailbox. After an
+	// in-place upgrade (upgrade.go) the socket and the lock are handed over.
 	srv := New(cfg, aliases, nil, log)
 	srv.AliasesLoader = config.LoadAliasesEnv
-	if err := srv.Listen(); err != nil {
-		log.Error("listen", "err", err)
-		return err
+	h, raw, herr := readHandoff()
+	if herr == nil && h != nil {
+		herr = srv.adoptListener(h)
+	}
+	if herr != nil {
+		log.Error("upgrade: cannot take over from the previous daemon", "err", herr)
+		if ferr := fallbackExec(h, raw); ferr != nil {
+			log.Error("upgrade: fallback failed; sessions are lost", "err", ferr)
+		}
+		return herr
+	}
+	if h == nil {
+		if err := srv.Listen(); err != nil {
+			log.Error("listen", "err", err)
+			return err
+		}
 	}
 	store, err := mailbox.Open(dbPath)
 	if err != nil {
@@ -98,6 +112,11 @@ func Main(ctx context.Context, opts Options) error {
 		srv.PushStore = ps
 	}
 	srv.Delivery = srv.NewDeliveryLoop(log.With("component", "delivery"))
+	if h != nil {
+		srv.restoreSessions(h)
+		log.Info("upgrade: done", "from_version", h.FromVer, "version", Version, "sessions", len(h.Sessions),
+			"fallback", h.Fallback)
+	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
 	return srv.Serve(ctx)

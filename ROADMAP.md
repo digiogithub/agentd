@@ -105,7 +105,8 @@ Design `docs/design/relay-transport.md`, plan `docs/plans/agentd/relay_plan.md`.
 - [ ] Field test: relay on a VPS, host behind NAT, desktop + phone
 
 ## Later
-- [ ] Session persistence across daemon restarts (re-exec with fd passing, or at least log replay)
+- [x] In-place daemon upgrade keeping sessions (re-exec with fd passing: `agentd daemon upgrade`, plan `docs/plans/agentd/daemon-upgrade_plan.md`)
+- [ ] Sessions surviving a daemon crash (per-session holder processes)
 - [ ] Broadcast / group addresses (`@all`, `@project:*`)
 - [ ] Remote peers over SSH (no TCP listener by default)
 - [ ] Optional per-agent tokens to prevent sender spoofing between local processes

@@ -235,7 +235,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/termcolor` | Colour specs (`"8"`, `"244"`, `"#808080"`) for ghost-text rules | stdlib |
 | `internal/config` | Paths (XDG), `config.toml` loading, harness profiles, `[relay]` (`relay.go`) | toml, termcolor |
 | `internal/screen` | `Snapshot` type: immutable copy of cells (index == column; wide-char continuation cells kept as `Width:0`)/cursor/scrollback tail/modes/activity/notification counters for interpretation; title/cwd/notify text sanitized (no C0/C1 controls, capped); `Reflow` (logical lines, with `Line.Spans`: styled runs from the cells), `Markup` (chat markup: CommonMark of a line from its spans), `Split` (transcript/input/footer/status/dialog regions) and the shared ghost-cell classification (`GhostColumns`, `GhostRules`, `Rules`) | stdlib, termcolor |
-| `internal/session` | One PTY child + VT emulator + fan-out + input + idle/human-activity tracking + ghost-text filter + atomic `Snapshot()`, `OutputGen()`/`Changed()`, `NewReplayer(cols, rows)` (standalone emulator fed raw PTY bytes, same filter and cell conversion as live sessions, for fixtures), BEL/OSC 7/9/777 recording (OSC 9 bodies starting with a numeric sub-command, e.g. `9;4`, `9;9;cwd`, `9;12`, are not notifications; `Changed()` never fires after exit, select on `Done()`), frame-aligned PTY chunking for DEC 2026 synchronized updates (`syncgate.go`) | pty, vt, termcolor, screen |
+| `internal/session` | One PTY child + VT emulator + fan-out + input + idle/human-activity tracking + ghost-text filter + `Detach`/`Adopt` + `State` (handoff to the next daemon, `handoff.go`) + atomic `Snapshot()`, `OutputGen()`/`Changed()`, `NewReplayer(cols, rows)` (standalone emulator fed raw PTY bytes, same filter and cell conversion as live sessions, for fixtures), BEL/OSC 7/9/777 recording (OSC 9 bodies starting with a numeric sub-command, e.g. `9;4`, `9;9;cwd`, `9;12`, are not notifications; `Changed()` never fires after exit, select on `Done()`), frame-aligned PTY chunking for DEC 2026 synchronized updates (`syncgate.go`) | pty, vt, termcolor, screen |
 | `internal/relay` | Cross-host messaging through a client (design `docs/design/cross-host-relay.md`, phase 1): `Address` (`remote:<host>/<session>`), `Envelope` + limits, untrusted `Notice`; pure, no I/O | stdlib |
 | `internal/relaywire` | Relay transport wire format (no file I/O, no daemon): host key (ed25519 route key + X25519 Noise key), route/device ids, invite link (`agentd://relay?...`), Noise `ServerHandshake`/`ClientHandshake` (IK, IKpsk2 for invites), `Secure`, stream `Mux` (streams are `net.Conn`), WebSocket adapter, `RunHostLink` (the host's reconnecting link) | coder/websocket, flynn/noise, x/crypto |
 | `internal/relayserver` | agentd-relay: host registration (challenge signed with the route key + join token), client tunnels spliced to a fresh host data connection, limits; forwards opaque frames only | relaywire, coder/websocket |
@@ -502,6 +502,29 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   (`daemon.UploadRetention`) are removed at daemon start and by an upload at most once an hour; `rm` removes the session's
   directory. Logs carry session, ext, size and caller, never the content. Clients detect it with `info.features`
   containing `upload` (an older daemon answers `invalid` "unknown op" on the socket and `forbidden` over the relay).
+- **In-place upgrade** (op `upgrade`, `internal/daemon/upgrade.go`, `internal/session/handoff.go`, wire
+  `internal/proto/upgrade.go`, CLI `agentd daemon upgrade [--binary PATH] [--wait 30s]`, systemd `ExecReload`; plan
+  `docs/plans/agentd/daemon-upgrade_plan.md`): humans on the socket only (sessions and relay devices `forbidden`; relayGate
+  never exposes it). `binary` defaults to `os.Executable()` (the package's replaced file); it must be absolute and
+  `<binary> daemon handoff-version` (hidden) must print `daemon.HandoffVersion` (1), else `invalid` and nothing changes; a
+  session still starting is `busy`. The answer `{pid, version, binary, sessions, epoch}` is written first, then
+  (`upgradeAfterReply`): every running session's inject lock is taken (10 s, else the upgrade is aborted and the daemon goes
+  on), the running binary is copied to `$STATE/daemon-prev` (0700), then the point of no return: accept stops (listener kept
+  bound), hc listener / notify / push / bus (`bye`) / relay / connections / delivery / retention stop, every view watcher stops
+  and every session `Detach`es (reader stopped by a read deadline, unread output stays in the kernel's PTY buffer; a dup of the
+  master without `FD_CLOEXEC`), mailbox and backlog close. The handoff (JSON: listener, lock and PTY fd numbers; per session
+  `session.State` = spec with env and `AGENTD_TOKEN`, pid, start time, size, screen paint (scrollback + redraw), DEC modes,
+  title, OSC 7 cwd, bell/notify counters, OSC 7501 records, input/draft timestamps, ring; plus profile name, base size,
+  restore flag, labels, tasks + revision, turn records, turn counter, attention) is an unlinked 0600 file in the state dir passed
+  as `AGENTD_HANDOFF_FD`; `exec(binary, [binary, os.Args[1:]...])` (same pid: children stay ours, systemd MainPID unchanged).
+  exec fails: `daemon-prev` is exec'ed; both fail: exit (sessions lost). New daemon (`daemon.Main`): `readHandoff` (unsets the
+  variable), `adoptListener` (instead of `Listen`), config/aliases/stores reloaded, `restoreSessions` (`session.Adopt`: new
+  emulator painted with replies off, `os.FindProcess(pid).Wait()`; a session that cannot be adopted is logged and its fd
+  closed), view watchers and exit watchers (`watchExit`) restarted; a handoff it cannot read or a listener it cannot adopt =
+  `daemon-prev` exec'ed with the same handoff (`fallback: true`, unknown fields kept). A new epoch: revisions and the event
+  ring restart, clients resync. Lost: attach/subscribe connections, pending relay invites, notify/push debounce and
+  push-resolve tracking, delivery cooldowns, the daemon's environment changes (kept as is: exec reuses it). `info.features`
+  lists `upgrade`. A daemon without the op answers "unknown op" (the CLI then says to restart once).
 - **Project aliases**: short name → working directory, kept apart from `config.toml`.
   - File `~/.config/agentd/aliases.toml` (override path with `AGENTD_ALIASES_FILE`; respects
     `$XDG_CONFIG_HOME`), flat table: `webapp = "~/src/webapp"`. `~` is expanded;
@@ -760,7 +783,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served, today `upload`; absent on older daemons): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served, today `upload` and `upgrade`; absent on older daemons): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows}` (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -806,7 +829,8 @@ tasks[], questions[{id, body, options, task, created_at}]}], unread_human, diges
 revision and open question ids, plus the unread count; a matching `since_digest` answers `{not_modified, digest}` with no
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
-`relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,

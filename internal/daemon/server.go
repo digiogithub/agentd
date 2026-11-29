@@ -94,6 +94,9 @@ type Server struct {
 	relay    relayState   // [relay]: link to agentd-relay, devices, invites (relay.go)
 	ntf      daemonNotify // [notify]: ntfy/webhook tap on the bus (notify.go)
 	pushd    daemonPush   // [push]: FCM tap on the bus (push.go)
+	// upgradeBin is the binary op upgrade will exec ("" = no upgrade
+	// pending; upgrade.go).
+	upgradeBin string
 
 	lockFile *os.File    // exclusive flock on <socketdir>/agentd.lock, held for the daemon's lifetime
 	sockInfo os.FileInfo // the socket file as bound, to unlink only our own on shutdown

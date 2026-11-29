@@ -135,6 +135,13 @@ func daemonCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&level, "log-level", "info", "log level: debug, info, warn, error")
+	cmd.AddCommand(daemonUpgradeCmd(), &cobra.Command{
+		Use:    "handoff-version",
+		Short:  "Print the in-place upgrade handoff formats this binary reads",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		Run:    func(*cobra.Command, []string) { fmt.Println(daemon.HandoffVersion) },
+	})
 	return cmd
 }
 
@@ -210,7 +217,8 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 func runHint(err error) error {
 	if err != nil && strings.Contains(err.Error(), `unknown field "target"`) {
 		return fmt.Errorf("%w\nhint: the running daemon is older than this agentd binary; "+
-			"restart it with 'agentd shutdown' (this stops all sessions) and run again", err)
+			"run 'agentd daemon upgrade' (keeps sessions; daemons older than 0.13.0 need one restart with "+
+			"'agentd shutdown', which stops all sessions) and run again", err)
 	}
 	return err
 }

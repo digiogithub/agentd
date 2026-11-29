@@ -116,6 +116,7 @@ agentd claim build [ID] [--inject] [--json] # inside a session: take the oldest 
 
 agentd aliases                  # project aliases and their source (file/env)
 agentd version                  # client and daemon versions
+agentd daemon upgrade           # replace the daemon with the installed binary, keeping every session
 agentd shutdown                 # stop the daemon (terminates all sessions)
 ```
 
@@ -227,7 +228,7 @@ that host; no relay is involved, and it works for hosts reached over SSH or rela
    # android_mode = "notification"     # or "data": the app draws its own notification (Android Auto)
    ```
 
-3. Restart the daemon (this ends running sessions).
+3. Reload the daemon: `agentd daemon upgrade` (or `systemctl --user reload agentd`); sessions keep running.
 
 The app registers its token with each host by itself. Check with `agentd push ls`, send a test with
 `agentd push test`, remove a token with `agentd push rm ID`. The payload carries no agent-written text unless
@@ -347,8 +348,21 @@ systemctl --user daemon-reload && systemctl --user enable --now agentd
 The `.deb` package already ships the unit (`/usr/lib/systemd/user/agentd.service`, running
 `/usr/bin/agentd daemon`): only the `enable --now` step is needed.
 
-Sessions live in the daemon process: until session persistence lands, restarting the daemon (or the
-unit) kills all running agents. The mailbox survives.
+Sessions live in the daemon process: restarting the daemon (or the unit) kills all running agents
+(the mailbox survives). To install a new version, or to apply a `config.toml` change, upgrade in place
+instead:
+
+```sh
+sudo apt install ./agentd_<version>_amd64.deb   # the package never restarts the daemon
+agentd daemon upgrade                          # or: systemctl --user reload agentd
+```
+
+The daemon execs the new binary in the same process and hands it every session: same pid, the agents
+keep running, their screen, tasks and identity are kept, `config.toml` is reloaded. Attached terminals
+and event streams are disconnected (reattach; the desktop and mobile apps reconnect by themselves), and
+pending relay invites are dropped. The new binary is checked first (`agentd daemon handoff-version`);
+if it cannot take over, nothing changes. Daemons older than 0.13.0 cannot hand over: they need one
+restart, when no agent is working.
 
 ## Migrating from zellij/tmux scripts
 
@@ -432,7 +446,7 @@ agentd-relay --listen :443 --acme-domain relay.example.com   # or --tls-cert/--t
 
 `packaging/agentd-relay.service` is a hardened systemd unit for it.
 
-Host (`~/.config/agentd/config.toml`, then restart the daemon):
+Host (`~/.config/agentd/config.toml`, then `agentd daemon upgrade` to reload it):
 
 ```toml
 [relay]
@@ -448,7 +462,8 @@ see variables exported in your shell profile; give the unit the variable, then r
 ```sh
 systemctl --user edit agentd      # add:  [Service]
                                   #       Environment=AGENTD_RELAY_JOIN_TOKEN=<token>
-systemctl --user restart agentd   # sessions end with the daemon: do it when no agent is working
+systemctl --user restart agentd   # a new variable needs a restart (an in-place upgrade keeps the old environment):
+                                  # sessions end with the daemon, do it when no agent is working
 agentd relay status               # state: online
 ```
 

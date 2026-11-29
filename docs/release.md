@@ -23,6 +23,14 @@ git push origin v0.1.0
   manually: Actions → Release → Run workflow, `tag` = `v0.1.0` (optionally `draft`), or
   `gh workflow run release.yml -f tag=v0.1.0`. Existing assets of that release are replaced.
 
+## Upgrading installed hosts
+
+Installing a package never restarts the daemon. After installing, `agentd daemon upgrade` (or
+`systemctl --user reload agentd`) execs the new binary in place and keeps every session; see README
+"Running as a service". The handoff format is `daemon.HandoffVersion`: a release that changes it must
+still read the previous one (or the upgrade is refused before anything stops), and the upgrade is checked
+end to end by `cmd/agentd` `TestDaemonUpgradeKeepsSessions`.
+
 ## Install script
 
 `install.sh` (repo root) is attached to every release from the tagged commit, so

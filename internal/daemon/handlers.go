@@ -117,6 +117,10 @@ func (s *Server) serveConn(conn net.Conn, peer peerInfo) {
 			go s.Shutdown()
 			return
 		}
+		if req.Op == proto.OpUpgrade && resp.OK {
+			go s.upgradeAfterReply()
+			return
+		}
 	}
 }
 
@@ -494,6 +498,16 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 		return s.whoami(who), nil
 	case proto.OpShutdown:
 		return nil, nil
+	case proto.OpUpgrade:
+		var a proto.UpgradeArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.upgradeOp(who, a)
 	case "":
 		return nil, proto.Errorf(proto.CodeInvalid, "missing op")
 	default:
@@ -635,13 +649,7 @@ func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, e
 	s.mu.Unlock()
 
 	s.Log.Info("session started", "name", a.Name, "pid", sess.Pid(), "cmd", a.Cmd, "cwd", a.Cwd, "profile", profile.Name)
-	go func() {
-		<-sess.Done()
-		code, _ := sess.ExitCode()
-		s.Log.Info("session exited", "name", a.Name, "code", code)
-		s.publish(proto.EvSessionExited, a.Name, proto.ExitedData{ExitCode: code})
-		close(e.exitPub) // rm waits for this before it publishes session.removed
-	}()
+	go s.watchExit(e, a.Name)
 	s.kick(a.Name) // messages may have been queued before it started
 	return s.info(ctx, e), nil
 }

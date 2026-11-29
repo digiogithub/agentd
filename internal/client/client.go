@@ -397,6 +397,15 @@ func (c *Client) Peers() ([]proto.Peer, error) {
 // Shutdown asks the daemon to stop.
 func (c *Client) Shutdown() error { return c.Call(proto.OpShutdown, nil, nil) }
 
+// Upgrade asks the daemon to exec binary ("" = its own path) in place,
+// handing its sessions over. The answer comes before the handoff starts: wait
+// for Ping to report another epoch.
+func (c *Client) Upgrade(binary string) (proto.UpgradeResult, error) {
+	var r proto.UpgradeResult
+	err := c.Call(proto.OpUpgrade, proto.UpgradeArgs{Binary: binary}, &r)
+	return r, err
+}
+
 // Attach attaches to a session and returns the connection, already switched
 // to binary frames (see proto.ReadFrame / proto.FrameWriter). The first frame
 // received is the full redraw. The Client must not be used afterwards; close
