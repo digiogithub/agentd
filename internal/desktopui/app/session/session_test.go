@@ -131,14 +131,14 @@ func TestItemsParsing(t *testing.T) {
 		{Text: "✓ go vet ./...  2,5 s", Role: "transcript"},
 		{Text: "Bash command", Role: "dialog"},
 		{Text: "esperando", Role: "status"},
-	}, true)
+	}, true, false)
 	want := []session.ItemKind{session.ItemUser, session.ItemAgent, session.ItemTool, session.ItemTool, session.ItemSystem}
 	if len(items) != len(want) {
 		t.Fatalf("items %+v", items)
 	}
 	for i, k := range want {
 		if items[i].Kind != k {
-			t.Errorf("item %d kind %d, want %d (%+v)", i, items[i].Kind, k, items[i])
+			t.Errorf("item %d kind %s, want %s (%+v)", i, items[i].Kind, k, items[i])
 		}
 	}
 	if items[2].Title != "Bash(go test ./...)" || !strings.Contains(items[2].Text, "ok  pkg 1.2s") {
@@ -159,7 +159,7 @@ func TestItemsUseMarkup(t *testing.T) {
 		{Text: "  - usa grant_call_id", Md: "  - usa `grant_call_id`", Role: "transcript"},
 		{Text: "● Bash(ls *.go)", Role: "transcript"},
 		{Text: "  ⎿ a.go", Role: "transcript"},
-	}, true)
+	}, true, false)
 	if len(items) != 2 || items[0].Kind != session.ItemAgent {
 		t.Fatalf("items %+v", items)
 	}
@@ -341,7 +341,7 @@ func TestItemsGroupMultiLineToolCalls(t *testing.T) {
 		{Text: "● agentd - agentd_inbox (MCP)(all: true)", Md: "● **agentd - agentd\\_inbox (MCP)**(all: true)", Role: "transcript"},
 		{Text: "● Listo", Role: "transcript"},
 		{Text: "✻ Brewed for 8s · done 15:16", Role: "transcript"},
-	}, true)
+	}, true, false)
 	kinds := []session.ItemKind{session.ItemAgent, session.ItemTool, session.ItemTool, session.ItemTool, session.ItemAgent, session.ItemSystem}
 	if len(items) != len(kinds) {
 		t.Fatalf("items %+v", items)
@@ -376,7 +376,7 @@ func TestItemsFenceCodeAndJoinPrompt(t *testing.T) {
 		{Text: "", Role: "transcript"},
 		{Text: "  Y reinicia `agentd`.", Md: "  Y reinicia \\`agentd\\`.", Role: "transcript"},
 		{Text: "● sudo dpkg -i a.deb", Code: true, Role: "transcript"},
-	}, true)
+	}, true, false)
 	if len(items) != 3 || items[0].Text != "primera línea\nsegunda línea" {
 		t.Fatalf("items %+v", items)
 	}
