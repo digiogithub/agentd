@@ -105,6 +105,9 @@ func TestFilePermsAndFormat(t *testing.T) {
 	if _, err := s.Verify(tok, "1.2.3.4:5"); err != nil {
 		t.Fatal(err)
 	}
+	// Verify queues an asynchronous last_seen write, which rewrites the file
+	// (0600): let it land before making the file unsafe.
+	s.FlushTouches()
 	if err := os.Chmod(s.Path(), 0o640); err != nil {
 		t.Fatal(err)
 	}
