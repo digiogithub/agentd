@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/digiogithub/agentd/internal/chat"
 	"github.com/digiogithub/agentd/internal/proto"
@@ -94,14 +97,78 @@ func (s *Server) chatOp(who caller, a proto.ChatArgs) (proto.ChatResult, error) 
 			items = chat.Merge(tr, scr)
 		}
 	}
+	if a.ID != "" {
+		for _, it := range items {
+			if it.ID == a.ID {
+				res.Items = []proto.ChatItem{it}
+				res.Digest = chatDigest(res)
+				return res, nil
+			}
+		}
+		return proto.ChatResult{}, proto.Errorf(proto.CodeNotFound, "chat: no entry %q in session %q", a.ID, a.Name)
+	}
 	if len(items) > limit {
 		items, res.More = items[len(items)-limit:], true
+	}
+	if a.After != "" {
+		for i := len(items) - 1; i >= 0; i-- {
+			if items[i].ID == a.After && !items[i].Live && !items[i].Running {
+				items, res.Partial, res.More = items[i+1:], true, false
+				break
+			}
+		}
+	}
+	if a.OutputMax > 0 {
+		items = capChatItems(items, a.OutputMax)
 	}
 	res.Items = items
 	if res.Items == nil {
 		res.Items = []proto.ChatItem{}
 	}
+	res.Digest = chatDigest(res)
+	if a.SinceDigest != "" && a.SinceDigest == res.Digest {
+		return proto.ChatResult{Name: a.Name, Source: res.Source, Format: res.Format, Status: res.Status,
+			Epoch: res.Epoch, Revision: res.Revision, Digest: res.Digest, NotModified: true, Items: []proto.ChatItem{}}, nil
+	}
 	return res, nil
+}
+
+// capChatItems caps tool text (tail kept) and call (head kept) at n bytes.
+func capChatItems(items []proto.ChatItem, n int) []proto.ChatItem {
+	out := make([]proto.ChatItem, len(items))
+	for i, it := range items {
+		if it.Kind == proto.ChatTool || it.Kind == proto.ChatReasoning {
+			if len(it.Text) > n {
+				t := it.Text[len(it.Text)-n:]
+				for len(t) > 0 && !utf8.RuneStart(t[0]) {
+					t = t[1:]
+				}
+				it.Text, it.Truncated = "…"+t, true
+			}
+			if len(it.Call) > n {
+				c := it.Call[:n]
+				for len(c) > 0 && !utf8.ValidString(c) {
+					c = c[:len(c)-1]
+				}
+				it.Call, it.Truncated = c+"…", true
+			}
+		}
+		out[i] = it
+	}
+	return out
+}
+
+// chatDigest identifies an answer: "c" + 16 hex of SHA-256 over its source,
+// partial flag and items.
+func chatDigest(r proto.ChatResult) string {
+	h := sha256.New()
+	_ = json.NewEncoder(h).Encode(struct {
+		S, F string
+		P    bool
+		M    bool
+		I    []proto.ChatItem
+	}{r.Source, r.Format, r.Partial, r.More, r.Items})
+	return "c" + hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 // chatTapFor returns the session's tap, creating it for a known harness.

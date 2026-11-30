@@ -22,9 +22,27 @@ const (
 const MaxChatItems = 2000
 
 // ChatArgs: Limit = newest entries (0 = 500, at most MaxChatItems).
+//
+// SinceDigest: a digest from an earlier answer; when the answer would be the
+// same the daemon returns {not_modified, digest} only.
+//
+// After: the id of an entry the client already has that was neither running
+// nor live. The answer then holds only the entries after it (Partial); the
+// client keeps its entries up to and including After and replaces the rest.
+// An id the daemon no longer has (file replaced, trimmed) gives the full list.
+//
+// OutputMax caps the bytes of each tool entry's text (its tail is kept) and
+// call (its head); a capped entry has Truncated. 0 = no cap.
+//
+// ID asks for one entry in full (no cap): items = [that entry], not_found
+// when gone. Screen entries have no id.
 type ChatArgs struct {
-	Name  string `json:"name"`
-	Limit int    `json:"limit,omitempty"`
+	Name        string `json:"name"`
+	Limit       int    `json:"limit,omitempty"`
+	SinceDigest string `json:"since_digest,omitempty"`
+	After       string `json:"after,omitempty"`
+	OutputMax   int    `json:"output_max,omitempty"`
+	ID          string `json:"id,omitempty"`
 }
 
 // ChatResult: Format is the transcript format ("claude", "codex") when the
@@ -38,6 +56,11 @@ type ChatResult struct {
 	Revision uint64     `json:"revision"`
 	Items    []ChatItem `json:"items"`
 	More     bool       `json:"more,omitempty"`
+	// Digest identifies this answer (for since_digest).
+	Digest      string `json:"digest,omitempty"`
+	NotModified bool   `json:"not_modified,omitempty"`
+	// Partial: items are the entries after args.after only.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ChatKind is the role of a chat entry.
@@ -71,4 +94,6 @@ type ChatItem struct {
 	// Live: taken from the screen while the transcript has not caught up.
 	Live bool   `json:"live,omitempty"`
 	Time string `json:"time,omitempty"` // transcript entries: RFC 3339
+	// Truncated: text or call was capped by args.output_max.
+	Truncated bool `json:"truncated,omitempty"`
 }

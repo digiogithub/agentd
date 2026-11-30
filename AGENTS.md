@@ -504,7 +504,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   (`daemon.UploadRetention`) are removed at daemon start and by an upload at most once an hour; `rm` removes the session's
   directory. Logs carry session, ext, size and caller, never the content. Clients detect it with `info.features`
   containing `upload` (an older daemon answers `invalid` "unknown op" on the socket and `forbidden` over the relay).
-- **Chat entries** (op `chat {name, limit?}` → `{name, source, format?, status, epoch, revision, items[], more?}`,
+- **Chat entries** (op `chat {name, limit?, since_digest?, after?, output_max?, id?}` → `{name, source, format?, status, epoch, revision, items[], more?, digest, not_modified?, partial?}`,
   `internal/daemon/chat.go`, wire `internal/proto/chat.go`, CLI `agentd chat [NAME] [--json] [-n N]`; plan
   `docs/plans/agentd/chat-transcript_plan.md`): same visibility as `view` (relay devices: any scope, session globs). Sessions
   whose profile or command is `claude` or `codex` read the harness's own transcript file when agentd can bind it (read-only,
@@ -516,7 +516,12 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   replaces it: `/clear`, `--resume`). Lazy: the file is read only when op `chat` is asked, no goroutine. The screen's live tail
   (entries after the screen's copy of the transcript's last user prompt that the transcript does not have yet) is appended with
   `live: true`; a running tool call takes the screen's output. Anything else (other harnesses, no file, unreadable file) = source
-  `screen`: `chat.FromLines` over the view's last 600 lines with markup. `info.features` lists `chat`. Not in the upgrade handoff
+  `screen`: `chat.FromLines` over the view's last 600 lines with markup. `info.features` lists `chat`. Bandwidth (relay clients): `digest` =
+  `c` + 16 hex of SHA-256 over source, format, partial, more and items; a matching `since_digest` answers `{not_modified,
+  digest}` with no items; `after` = id of an entry that was neither running nor live: only the entries after it
+  (`partial: true`, the client keeps its entries up to `after` and replaces the rest; an unknown id = full list); `output_max`
+  caps each tool/reasoning entry's text (tail kept) and call (head kept) in bytes with `truncated: true`; `id` returns that one
+  entry uncapped (`not_found` when gone). Not in the upgrade handoff
   (re-bound after an upgrade).
 - **In-place upgrade** (op `upgrade`, `internal/daemon/upgrade.go`, `internal/session/handoff.go`, wire
   `internal/proto/upgrade.go`, CLI `agentd daemon upgrade [--binary PATH] [--wait 30s]`, systemd `ExecReload`; plan
@@ -846,7 +851,7 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `chat {name, limit?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,

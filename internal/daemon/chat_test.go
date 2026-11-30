@@ -71,6 +71,32 @@ func TestChatFromClaudeTranscript(t *testing.T) {
 	if last := r.Items[3]; last.Kind != proto.ChatAgent || last.Text != "Escribiendo más" || !last.Live {
 		t.Fatalf("live tail %+v", last)
 	}
+
+	// Conditional: same answer = not_modified.
+	nm, err := c.Chat(proto.ChatArgs{Name: "claude@x", SinceDigest: r.Digest})
+	if err != nil || !nm.NotModified || len(nm.Items) != 0 || nm.Digest != r.Digest {
+		t.Fatalf("not modified %+v %v", nm, err)
+	}
+	// Incremental from the prompt, tool output capped.
+	part, err := c.Chat(proto.ChatArgs{Name: "claude@x", After: "u1", OutputMax: 3})
+	if err != nil || !part.Partial || len(part.Items) != 3 || part.Items[0].ID != "a1" {
+		t.Fatalf("partial %+v %v", part, err)
+	}
+	if tool := part.Items[1]; !tool.Truncated || tool.Text != "…g/a" {
+		t.Fatalf("capped tool %+v", tool)
+	}
+	// A running entry is no anchor: full list.
+	if full, _ := c.Chat(proto.ChatArgs{Name: "claude@x", After: "toolu_1"}); full.Partial || len(full.Items) != 4 {
+		t.Fatalf("after running %+v", full)
+	}
+	// One entry in full.
+	one, err := c.Chat(proto.ChatArgs{Name: "claude@x", ID: "toolu_1"})
+	if err != nil || len(one.Items) != 1 || one.Items[0].Text != "ok pkg/a" {
+		t.Fatalf("by id %+v %v", one, err)
+	}
+	if _, err := c.Chat(proto.ChatArgs{Name: "claude@x", ID: "nope"}); err == nil {
+		t.Fatal("unknown id answered")
+	}
 }
 
 // Other harnesses always use the screen.
