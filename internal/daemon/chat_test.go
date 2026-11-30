@@ -1,0 +1,90 @@
+package daemon_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/testutil"
+)
+
+// encodeClaudeDir mirrors Claude Code's project directory naming.
+func encodeClaudeDir(cwd string) string {
+	b := []byte(cwd)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			b[i] = '-'
+		}
+	}
+	return string(b)
+}
+
+// A claude session (a shell drawing Claude-like output, no real harness) gets
+// its chat from a synthetic transcript file once agentd finds it; what the
+// screen shows beyond the transcript is appended as live entries.
+func TestChatFromClaudeTranscript(t *testing.T) {
+	e := startViewServer(t, "")
+	c := e.dial(t)
+	home, cwd := t.TempDir(), t.TempDir()
+	script := `printf '❯ corre los tests\n\n● Lanzo los tests.\n\n● Bash(go test ./...)\n  ⎿  ok pkg/a\n\n● Escribiendo más\n\n────────────────────\n❯ \n────────────────────\n'; sleep 60`
+	if _, err := c.Run(proto.RunArgs{Name: "claude@x", Cmd: []string{"sh", "-c", script}, Profile: "claude", Cwd: cwd,
+		Env: map[string]string{"HOME": home}}); err != nil {
+		t.Fatal(err)
+	}
+	// Before any transcript file: the screen.
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		r, err := c.Chat(proto.ChatArgs{Name: "claude@x"})
+		return err == nil && r.Source == proto.ChatSourceScreen && len(r.Items) >= 3
+	}, "screen chat", func() string {
+		r, err := c.Chat(proto.ChatArgs{Name: "claude@x"})
+		v, _ := c.View(proto.ViewArgs{Name: "claude@x"})
+		return fmt.Sprintf("%+v %v\n%+v", r, err, v.Lines)
+	})
+
+	dir := filepath.Join(home, ".claude", "projects", encodeClaudeDir(cwd))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"type":"user","uuid":"u1","message":{"role":"user","content":"corre los tests"}}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Lanzo los tests."}]}}
+{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"go test ./..."}}]}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "s1.jsonl"), []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var r proto.ChatResult
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		var err error
+		r, err = c.Chat(proto.ChatArgs{Name: "claude@x"})
+		return err == nil && r.Source == proto.ChatSourceTranscript
+	}, "transcript chat", func() string { return fmt.Sprintf("%+v", r) })
+	if r.Format != "claude" || len(r.Items) != 4 {
+		t.Fatalf("chat %+v", r)
+	}
+	tool := r.Items[2]
+	if tool.ID != "toolu_1" || !tool.Running || tool.Text != "ok pkg/a" || !tool.Live {
+		t.Fatalf("tool %+v", tool)
+	}
+	if last := r.Items[3]; last.Kind != proto.ChatAgent || last.Text != "Escribiendo más" || !last.Live {
+		t.Fatalf("live tail %+v", last)
+	}
+}
+
+// Other harnesses always use the screen.
+func TestChatScreenForOtherHarness(t *testing.T) {
+	e := startViewServer(t, "")
+	c := e.dial(t)
+	runView(t, c, "sh1", "fake", "sh", "-c", `printf '● Bash(ls)\n  ⎿  a.go\nb.go\n● Listo\n'; sleep 60`)
+	var r proto.ChatResult
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		var err error
+		r, err = c.Chat(proto.ChatArgs{Name: "sh1"})
+		return err == nil && len(r.Items) == 2
+	}, "screen chat", func() string { return fmt.Sprintf("%+v", r) })
+	if r.Source != proto.ChatSourceScreen || r.Items[0].Text != "a.go\nb.go" {
+		t.Fatalf("chat %+v", r)
+	}
+}

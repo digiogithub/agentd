@@ -276,6 +276,16 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.viewOp(who, a)
+	case proto.OpChat:
+		var a proto.ChatArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.chatOp(who, a)
 	case proto.OpViewAck:
 		var a proto.NameArgs
 		if err := req.DecodeArgs(&a); err != nil {

@@ -932,6 +932,9 @@ type View struct {
 	Options   []ViewOption `json:"options"`
 	Hints     []ViewHint   `json:"hints"`
 	Dialog    *ViewDialog  `json:"dialog,omitempty"`
+	// Chat is filled by clients, never sent: the op chat answer fetched
+	// with this view (agentd-desktop; nil = the daemon has no op chat).
+	Chat *ChatResult `json:"-"`
 	IdleMS    int64        `json:"idle_ms"`
 	ExitCode  *int         `json:"exit_code,omitempty"`
 }

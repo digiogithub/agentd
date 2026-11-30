@@ -110,7 +110,9 @@ type Backend struct {
 	local *remote.LocalShell
 	// noMarkup: hosts whose daemon rejects view markup (before 0.6.3).
 	noMarkup sync.Map
-	log      *slog.Logger
+	// noChat: hosts whose daemon has no op chat (before 0.14).
+	noChat sync.Map
+	log    *slog.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc

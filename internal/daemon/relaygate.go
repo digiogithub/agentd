@@ -50,7 +50,7 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 	switch req.Op {
 	case proto.OpPing, proto.OpWhoami, proto.OpInfo, proto.OpLs, proto.OpSubscribe, proto.OpBoard:
 		return "", nil
-	case proto.OpView, proto.OpTurns, proto.OpTasks, proto.OpDump:
+	case proto.OpView, proto.OpChat, proto.OpTurns, proto.OpTasks, proto.OpDump:
 		return session()
 	case proto.OpAttach:
 		name, err := session()

@@ -37,6 +37,10 @@ type Deliverer interface {
 
 // Server is the agentd daemon.
 type Server struct {
+	// chatBound maps a transcript file to the session it is bound to (chat.go).
+	chatMu    sync.Mutex
+	chatBound map[string]string
+
 	Cfg     *config.Config
 	Aliases *config.Aliases
 	// AliasesLoader, if set, re-reads the aliases on every run/info (see
@@ -525,6 +529,7 @@ type entry struct {
 	labels  map[string]string // op label (meta.go)
 	turns   turnTrack         // turn records (turns.go)
 	tasks   taskList          // the agent's task list (tasks.go)
+	chat    *chatTap          // transcript tap, created by op chat (chat.go)
 }
 
 type attachClient struct {

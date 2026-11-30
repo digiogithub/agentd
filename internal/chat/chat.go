@@ -12,37 +12,20 @@ import (
 	"github.com/digiogithub/agentd/internal/proto"
 )
 
-// Kind is the role of a chat entry.
-type Kind string
+// Kind is the role of a chat entry (proto.ChatKind).
+type Kind = proto.ChatKind
 
 // Entry kinds.
 const (
-	KindUser      Kind = "user"
-	KindAgent     Kind = "agent"
-	KindReasoning Kind = "reasoning"
-	KindTool      Kind = "tool"
-	KindSystem    Kind = "system"
+	KindUser      = proto.ChatUser
+	KindAgent     = proto.ChatAgent
+	KindReasoning = proto.ChatReasoning
+	KindTool      = proto.ChatTool
+	KindSystem    = proto.ChatSystem
 )
 
-// Item is one chat entry.
-type Item struct {
-	// ID is stable for transcript items (record id, tool call id); screen
-	// items have none.
-	ID    string `json:"id,omitempty"`
-	Kind  Kind   `json:"kind"`
-	Title string `json:"title,omitempty"` // tool: the call, its first line ("Bash(go test ./...)")
-	Call  string `json:"call,omitempty"`  // tool: the whole call when it spans several lines
-	Meta  string `json:"meta,omitempty"`  // tool: "4,1 s", "+42 −7"
-	Text  string `json:"text,omitempty"`  // prose (agent: CommonMark), prompt, or the tool's output
-	OK    *bool  `json:"ok,omitempty"`    // tool outcome when known
-	// Tool is the tool name when the source tells it (transcript items).
-	Tool string `json:"tool,omitempty"`
-	// Running: a tool call whose result has not arrived yet.
-	Running bool `json:"running,omitempty"`
-	// Live: taken from the screen while the transcript has not caught up yet.
-	Live bool   `json:"live,omitempty"`
-	Time string `json:"time,omitempty"` // RFC 3339, transcript items
-}
+// Item is one chat entry (proto.ChatItem).
+type Item = proto.ChatItem
 
 // LineOpts tells FromLines about the session.
 type LineOpts struct {
@@ -85,10 +68,10 @@ func boldCall(md string) bool {
 // lines' chat markup (ViewLine.Md, else the text), with a blank line kept as a
 // paragraph break; runs of code lines (ViewLine.Code) become fenced code
 // blocks. A tool call takes the indented lines under its header: those before
-// the output mark (⎿) continue the call, the rest are its output.
+// the output mark (⎿, Codex └) continue the call, the rest are its output.
 //
 // Output that lost its indentation (a redraw sampled mid-frame, a wrapped
-// line) must not turn into prose: once the transcript has shown marked prose
+// line) must not turn into prose: when the lines hold marked prose anywhere
 // (the harness marks every prose paragraph, "● text"), or while the session
 // is working, an unmarked line right under a tool call is that call's output.
 // The newest tool call of a working session is Running until another entry
@@ -101,10 +84,10 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 		}
 		return &out[len(out)-1]
 	}
-	blank := false       // a blank line since the last agent text
-	inCode := false      // the last agent item ends inside an open code fence
-	output := false      // the last tool item has reached its output
-	markedProse := false // the harness marks its prose paragraphs
+	blank := false                   // a blank line since the last agent text
+	inCode := false                  // the last agent item ends inside an open code fence
+	output := false                  // the last tool item has reached its output
+	markedProse := marksProse(lines) // the harness marks its prose paragraphs
 	closeCode := func() {
 		if inCode {
 			out[len(out)-1].Text += "\n" + CodeFence
@@ -185,6 +168,9 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 			blank = true
 			continue
 		}
+		if t := strings.TrimSpace(text); t == "❯" || t == "›" || t == ">" {
+			continue // an empty prompt line (the input box) carries nothing
+		}
 		if p, ok := cutAny(text, userPrefix); ok {
 			push(Item{Kind: KindUser, Text: p})
 			continue
@@ -192,8 +178,8 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 		indented := strings.HasPrefix(text, " ") || strings.HasPrefix(text, "⎿")
 		if indented {
 			trimmed := strings.TrimSpace(text)
-			body := strings.TrimLeft(trimmed, "⎿  ")
-			mdBody := strings.TrimLeft(strings.TrimSpace(md), "⎿  ")
+			body := strings.TrimLeft(trimmed, "⎿└ \u00a0")
+			mdBody := strings.TrimLeft(strings.TrimSpace(md), "⎿└ \u00a0")
 			// Agent prose is indented two columns under its mark.
 			raw := strings.TrimPrefix(strings.TrimPrefix(text, " "), " ")
 			if it := last(); it != nil && it.Kind == KindAgent {
@@ -210,7 +196,7 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 				continue
 			}
 			if it := last(); it != nil && it.Kind == KindTool {
-				if !output && !strings.HasPrefix(trimmed, "⎿") {
+				if !output && !strings.HasPrefix(trimmed, "⎿") && !strings.HasPrefix(trimmed, "└") {
 					// The call goes on: a wrapped path, a multi-line command.
 					if it.Call == "" {
 						it.Call = it.Title
@@ -225,17 +211,8 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 			addAgent(last(), mdBody, raw, l.Code)
 			continue
 		}
-		mark := ""
-		for _, m := range toolMarks {
-			if strings.HasPrefix(text, m) {
-				mark = m
-				break
-			}
-		}
-		rest := strings.TrimPrefix(text, mark)
-		mdRest := strings.TrimPrefix(md, mark)
-		outcome := strings.HasPrefix(mark, "✓") || strings.HasPrefix(mark, "✗") || strings.HasPrefix(mark, "✔") || strings.HasPrefix(mark, "✘")
-		if mark != "" && !l.Code && (boldCall(mdRest) || ((toolCallRe.MatchString(rest) || outcome) && len(rest) < 160)) {
+		mark, rest, mdRest, header := classifyMarked(l, text, md)
+		if header {
 			it := Item{Kind: KindTool, Title: rest}
 			if m := durationRe.FindStringSubmatch(it.Title); m != nil {
 				it.Meta, it.Title = m[1], strings.TrimSpace(strings.TrimSuffix(it.Title, m[0]))
@@ -267,8 +244,6 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 				addAgent(it, mdRest, text, l.Code)
 				continue
 			}
-		} else {
-			markedProse = true
 		}
 		push(Item{Kind: KindAgent})
 		addAgent(last(), mdRest, rest, l.Code)
@@ -278,6 +253,45 @@ func FromLines(lines []proto.ViewLine, o LineOpts) []Item {
 		it.Running = true
 	}
 	return out
+}
+
+// classifyMarked splits a non-indented line into its mark (one of
+// toolMarks, "" for none) and the rest; header reports a tool call header.
+func classifyMarked(l proto.ViewLine, text, md string) (mark, rest, mdRest string, header bool) {
+	for _, m := range toolMarks {
+		if strings.HasPrefix(text, m) {
+			mark = m
+			break
+		}
+	}
+	rest = strings.TrimPrefix(text, mark)
+	mdRest = strings.TrimPrefix(md, mark)
+	outcome := strings.HasPrefix(mark, "✓") || strings.HasPrefix(mark, "✗") || strings.HasPrefix(mark, "✔") || strings.HasPrefix(mark, "✘")
+	header = mark != "" && !l.Code && (boldCall(mdRest) || ((toolCallRe.MatchString(rest) || outcome) && len(rest) < 160))
+	return mark, rest, mdRest, header
+}
+
+// marksProse reports whether some transcript line is marked prose (a mark
+// that does not start a tool call): such a harness never writes unmarked
+// unindented prose.
+func marksProse(lines []proto.ViewLine) bool {
+	for _, l := range lines {
+		if l.Role != "transcript" && l.Role != "" {
+			continue
+		}
+		text := strings.TrimRight(l.Text, " ")
+		if strings.HasPrefix(text, " ") {
+			continue
+		}
+		md := l.Md
+		if md == "" {
+			md = l.Text
+		}
+		if mark, _, _, header := classifyMarked(l, text, strings.TrimRight(md, " ")); mark != "" && !header {
+			return true
+		}
+	}
+	return false
 }
 
 func cutAny(s string, prefixes []string) (string, bool) {

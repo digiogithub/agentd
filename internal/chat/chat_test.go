@@ -96,3 +96,49 @@ func TestOutputKeepsBlankLine(t *testing.T) {
 		t.Fatalf("output %q", items[0].Text)
 	}
 }
+
+// Codex draws tool output under "└".
+func TestCodexOutputMark(t *testing.T) {
+	items := FromLines(tl(
+		"• Ran go test ./...",
+		"  └ ok  pkg 0.1s",
+		"    FAIL pkg/b",
+		"• Hay un fallo.",
+	), LineOpts{})
+	sameKinds(t, items, KindTool, KindAgent)
+	if items[0].Text != "ok  pkg 0.1s\nFAIL pkg/b" || items[0].Call != "" {
+		t.Fatalf("tool %+v", items[0])
+	}
+}
+
+func TestMergeLiveTail(t *testing.T) {
+	tr := []Item{
+		{Kind: KindUser, Text: "antes"},
+		{Kind: KindAgent, Text: "vale"},
+		{Kind: KindUser, Text: "corre   los tests\ny arregla"},
+		{Kind: KindReasoning, Text: "pienso"},
+		{Kind: KindAgent, Text: "Lanzo los tests."},
+		{Kind: KindTool, ID: "t1", Title: "Bash(go test ./...)", Running: true},
+	}
+	scr := []Item{
+		{Kind: KindUser, Text: "corre los tests y arregla"},
+		{Kind: KindAgent, Text: "Lanzo los tests."},
+		{Kind: KindTool, Title: "Bash(go test ./...)", Text: "ok pkg/a"},
+		{Kind: KindSystem, Text: "…"},
+		{Kind: KindAgent, Text: "Escribiendo…"},
+	}
+	out := Merge(tr, scr)
+	if len(out) != 7 {
+		t.Fatalf("merged %+v", out)
+	}
+	if out[5].Text != "ok pkg/a" || !out[5].Live || !out[5].Running {
+		t.Fatalf("running tool %+v", out[5])
+	}
+	if out[6].Kind != KindAgent || out[6].Text != "Escribiendo…" || !out[6].Live {
+		t.Fatalf("live tail %+v", out[6])
+	}
+	// The prompt is not on the screen: the transcript stands alone.
+	if got := Merge(tr, scr[1:]); len(got) != len(tr) {
+		t.Fatalf("no anchor %+v", got)
+	}
+}

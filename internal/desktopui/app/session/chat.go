@@ -31,6 +31,16 @@ const (
 // output, or a status line.
 type Item = chat.Item
 
+// ViewItems is the chat of a view: the daemon's op chat entries when they
+// come from the harness's transcript (fetched with the view), else the view
+// lines grouped here. Transcript reasoning shows as a folded card.
+func ViewItems(view *proto.View, hideDialog bool) []Item {
+	if view.Chat != nil && view.Chat.Source == proto.ChatSourceTranscript {
+		return view.Chat.Items
+	}
+	return Items(view.Lines, hideDialog, view.Status == "working")
+}
+
 // Items turns view lines into chat entries (chat.FromLines). Dialog lines are
 // left out when the dialog shows as the question card; working is true while
 // the session's status is working.
@@ -56,7 +66,7 @@ func (v *View) chatTab(c *ui.Context, t *kit.Tokens, s backend.Session, view *pr
 		return
 	}
 	pending := app.Pending(view)
-	items := Items(view.Lines, pending, view.Status == "working")
+	items := ViewItems(view, pending)
 	// Follow the newest line while the user is at the bottom; once they
 	// scroll up the view stays where it is, until they come back down (or use
 	// the button). The state of the last frame tells where they are.
@@ -106,15 +116,17 @@ func (v *View) item(c *ui.Context, t *kit.Tokens, i int, it Item) {
 		v.agentBody(c, t, i, it.Text)
 	case ItemSystem:
 		ui.Text(c, it.Text).FontSize(12).TextColor(t.Muted).TextAlign(ui.Center).FillWidth()
+	case chat.KindReasoning:
+		v.item(c, t, i, Item{ID: it.ID, Kind: ItemTool, Title: "Razonamiento", Text: it.Text, Tool: "reasoning"})
 	case ItemTool:
 		hasBody := strings.TrimSpace(it.Text) != "" || it.Call != ""
-		open := v.expanded[i]
+		open := v.expanded[itemKey(i, it)]
 		card := ui.ButtonBase(c).Label(it.Title).Column().Padding(0, 12).Radius(12).Background(t.Surface).
 			Border(1, t.Border).MaxWidthPercent(92).AlignItems(ui.Stretch).Expanded(open)
 		if hasBody {
 			card.Cursor(ui.CursorPointer)
 			if card.Clicked() {
-				v.expanded[i] = !open
+				v.expanded[itemKey(i, it)] = !open
 				open = !open
 			}
 		}
@@ -159,6 +171,15 @@ func (v *View) item(c *ui.Context, t *kit.Tokens, i int, it Item) {
 			}
 		})
 	}
+}
+
+// itemKey keys a card's folded state: the entry id when it has one (stable
+// while entries are inserted above), else its position.
+func itemKey(i int, it Item) string {
+	if it.ID != "" {
+		return it.ID
+	}
+	return "#" + strconv.Itoa(i)
 }
 
 // pendingIdentity is what the selection of the pending card belongs to.

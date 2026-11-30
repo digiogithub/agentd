@@ -1,6 +1,9 @@
 # Plan: chat items from the harness transcript (Claude Code, Codex) + better screen heuristics
 
-Status: in progress (2026-11-30). Decided by José on 2026-11-30: reading the harness's own
+Status: phases 1-5 implemented (2026-11-30); hook binding (`agentd transcript bind`) and the
+`/proc/<pid>/fd` probe are deferred: the prompt-matching scan binds reliably in tests and on real
+files. The tap is lazy (read on op chat, no goroutine) and there is no `chat.changed` event:
+clients refetch with the view. Decided by José on 2026-11-30: reading the harness's own
 transcript is accepted as a read-only, optional, preferred source for `claude` and `codex`
 sessions; every other harness (and any session whose transcript cannot be found or read) keeps
 the screen-derived chat with better heuristics.

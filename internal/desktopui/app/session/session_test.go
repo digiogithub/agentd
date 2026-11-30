@@ -403,3 +403,23 @@ func TestCodeBlockAsText(t *testing.T) {
 		t.Errorf("still shown as text; texts %q", e.UI.Texts())
 	}
 }
+
+// A view carrying the daemon's transcript chat shows those entries; a screen
+// chat (or none) falls back to grouping the view lines.
+func TestViewItemsPreferTranscript(t *testing.T) {
+	v := &proto.View{Status: "idle", Lines: []proto.ViewLine{{Text: "● hola", Role: "transcript"}}}
+	if got := session.ViewItems(v, false); len(got) != 1 || got[0].Text != "hola" {
+		t.Fatalf("screen items %+v", got)
+	}
+	v.Chat = &proto.ChatResult{Source: proto.ChatSourceTranscript, Items: []proto.ChatItem{
+		{ID: "u1", Kind: proto.ChatUser, Text: "hazlo"},
+		{ID: "t1", Kind: proto.ChatTool, Title: "Bash(ls)", Text: "a.go"},
+	}}
+	if got := session.ViewItems(v, false); len(got) != 2 || got[1].ID != "t1" {
+		t.Fatalf("transcript items %+v", got)
+	}
+	v.Chat.Source = proto.ChatSourceScreen
+	if got := session.ViewItems(v, false); len(got) != 1 {
+		t.Fatalf("screen source %+v", got)
+	}
+}

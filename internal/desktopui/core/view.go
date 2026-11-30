@@ -75,6 +75,7 @@ func (b *Backend) WatchView(ctx context.Context, s backend.Session) (<-chan *pro
 	if err != nil {
 		return nil, err
 	}
+	v.Chat = b.chat(ctx, s.HostID, s.Name)
 	m := b.activate(s.HostID)
 	trig := make(chan struct{}, 1)
 	m.addView(s.Name, trig)
@@ -100,6 +101,7 @@ func (b *Backend) WatchView(ctx context.Context, s backend.Session) (<-chan *pro
 				continue
 			}
 			rev, epoch = nv.Revision, nv.Epoch
+			nv.Chat = b.chat(ctx, s.HostID, s.Name)
 			select { // latest value wins
 			case <-out:
 			default:
@@ -108,4 +110,26 @@ func (b *Backend) WatchView(ctx context.Context, s backend.Session) (<-chan *pro
 		}
 	}()
 	return out, nil
+}
+
+// chat asks op chat; nil when the host's daemon does not serve it (remembered
+// per host: an older daemon answers "unknown op" on the socket and
+// "forbidden" over the relay) or the call fails.
+func (b *Backend) chat(ctx context.Context, hostID, name string) *proto.ChatResult {
+	if _, old := b.noChat.Load(hostID); old {
+		return nil
+	}
+	var r proto.ChatResult
+	err := b.withClient(ctx, hostID, func(c *client.Client) error {
+		var err error
+		r, err = c.Chat(proto.ChatArgs{Name: name})
+		return err
+	})
+	if err != nil {
+		if code := client.ErrorCode(err); code == proto.CodeInvalid && strings.Contains(err.Error(), "unknown op") || code == proto.CodeForbidden && strings.Contains(err.Error(), "chat") {
+			b.noChat.Store(hostID, true)
+		}
+		return nil
+	}
+	return &r
 }

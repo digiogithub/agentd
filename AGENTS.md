@@ -236,6 +236,8 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/config` | Paths (XDG), `config.toml` loading, harness profiles, `[relay]` (`relay.go`) | toml, termcolor |
 | `internal/screen` | `Snapshot` type: immutable copy of cells (index == column; wide-char continuation cells kept as `Width:0`)/cursor/scrollback tail/modes/activity/notification counters for interpretation; title/cwd/notify text sanitized (no C0/C1 controls, capped); `Reflow` (logical lines, with `Line.Spans`: styled runs from the cells), `Markup` (chat markup: CommonMark of a line from its spans), `Split` (transcript/input/footer/status/dialog regions) and the shared ghost-cell classification (`GhostColumns`, `GhostRules`, `Rules`) | stdlib, termcolor |
 | `internal/session` | One PTY child + VT emulator + fan-out + input + idle/human-activity tracking + ghost-text filter + `Detach`/`Adopt` + `State` (handoff to the next daemon, `handoff.go`) + atomic `Snapshot()`, `OutputGen()`/`Changed()`, `NewReplayer(cols, rows)` (standalone emulator fed raw PTY bytes, same filter and cell conversion as live sessions, for fixtures), BEL/OSC 7/9/777 recording (OSC 9 bodies starting with a numeric sub-command, e.g. `9;4`, `9;9;cwd`, `9;12`, are not notifications; `Changed()` never fires after exit, select on `Done()`), frame-aligned PTY chunking for DEC 2026 synchronized updates (`syncgate.go`) | pty, vt, termcolor, screen |
+| `internal/chat` | Chat entries (`Item` = `proto.ChatItem`): `FromLines` groups view lines into user prompts, agent prose, tool calls with output and notes (shared by the daemon and the desktop; unmarked lines under a tool are its output when the lines hold marked prose or the session works; Codex `└` = output mark); `Merge` appends the screen's live tail to transcript entries; `PromptKey`/`SamePrompt`/`UserKeys` | proto |
+| `internal/transcript` | Read-only harness transcript files: `Tail` (complete lines from a byte offset, replace/truncate detection, 4 MiB initial window) and `Doc` decoders for Claude Code JSONL and Codex rollout JSONL into chat items (tool results joined by call id) | chat, proto |
 | `internal/relay` | Cross-host messaging through a client (design `docs/design/cross-host-relay.md`, phase 1): `Address` (`remote:<host>/<session>`), `Envelope` + limits, untrusted `Notice`; pure, no I/O | stdlib |
 | `internal/relaywire` | Relay transport wire format (no file I/O, no daemon): host key (ed25519 route key + X25519 Noise key), route/device ids, invite link (`agentd://relay?...`), Noise `ServerHandshake`/`ClientHandshake` (IK, IKpsk2 for invites), `Secure`, stream `Mux` (streams are `net.Conn`), WebSocket adapter, `RunHostLink` (the host's reconnecting link) | coder/websocket, flynn/noise, x/crypto |
 | `internal/relayserver` | agentd-relay: host registration (challenge signed with the route key + join token), client tunnels spliced to a fresh host data connection, limits; forwards opaque frames only | relaywire, coder/websocket |
@@ -502,6 +504,20 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   (`daemon.UploadRetention`) are removed at daemon start and by an upload at most once an hour; `rm` removes the session's
   directory. Logs carry session, ext, size and caller, never the content. Clients detect it with `info.features`
   containing `upload` (an older daemon answers `invalid` "unknown op" on the socket and `forbidden` over the relay).
+- **Chat entries** (op `chat {name, limit?}` → `{name, source, format?, status, epoch, revision, items[], more?}`,
+  `internal/daemon/chat.go`, wire `internal/proto/chat.go`, CLI `agentd chat [NAME] [--json] [-n N]`; plan
+  `docs/plans/agentd/chat-transcript_plan.md`): same visibility as `view` (relay devices: any scope, session globs). Sessions
+  whose profile or command is `claude` or `codex` read the harness's own transcript file when agentd can bind it (read-only,
+  optional; source `transcript`, `format` `claude|codex`): candidates = `$HOME/.claude/projects/<cwd, non-alphanumerics → '-'>/*.jsonl`
+  (`CLAUDE_CONFIG_DIR`) or `$HOME/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` whose `session_meta.cwd` is the session's cwd
+  (`CODEX_HOME`), modified since the session started (HOME etc. from the session's env), not bound to another session; one is
+  taken when the screen shows one of its user prompts, or when it is the only one and no other unbound session of that harness
+  shares the cwd; rechecked every 2 s while unbound and every 10 s while bound (a newer file holding the screen's latest prompt
+  replaces it: `/clear`, `--resume`). Lazy: the file is read only when op `chat` is asked, no goroutine. The screen's live tail
+  (entries after the screen's copy of the transcript's last user prompt that the transcript does not have yet) is appended with
+  `live: true`; a running tool call takes the screen's output. Anything else (other harnesses, no file, unreadable file) = source
+  `screen`: `chat.FromLines` over the view's last 600 lines with markup. `info.features` lists `chat`. Not in the upgrade handoff
+  (re-bound after an upgrade).
 - **In-place upgrade** (op `upgrade`, `internal/daemon/upgrade.go`, `internal/session/handoff.go`, wire
   `internal/proto/upgrade.go`, CLI `agentd daemon upgrade [--binary PATH] [--wait 30s]`, systemd `ExecReload`; plan
   `docs/plans/agentd/daemon-upgrade_plan.md`): humans on the socket only (sessions and relay devices `forbidden`; relayGate
@@ -783,7 +799,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served, today `upload` and `upgrade`; absent on older daemons): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served, today `upload`, `upgrade` and `chat`; absent on older daemons): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows}` (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -830,7 +846,7 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `chat {name, limit?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,

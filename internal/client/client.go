@@ -291,6 +291,13 @@ func (c *Client) DumpResult(a proto.DumpArgs) (proto.DumpResult, error) {
 
 // View returns the semantic view of a session. With a current SinceRevision
 // the result has NotModified set and only Name/Epoch/Revision filled.
+// Chat asks op chat: a session's conversation as chat entries.
+func (c *Client) Chat(a proto.ChatArgs) (proto.ChatResult, error) {
+	var r proto.ChatResult
+	err := c.Call(proto.OpChat, a, &r)
+	return r, err
+}
+
 func (c *Client) View(a proto.ViewArgs) (proto.View, error) {
 	var v proto.View
 	err := c.Call(proto.OpView, a, &v)
