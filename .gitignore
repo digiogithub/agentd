@@ -6,3 +6,6 @@
 /build/
 /cmd/agentd/agentd
 /.pando/
+
+# Local Pando agent config
+.pando.toml
