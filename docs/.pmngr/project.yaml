@@ -41,8 +41,8 @@ id_allocation:
   write_counters: true
   counters:
     milestone: 7
-    epic: 7
-    story: 51
+    epic: 8
+    story: 66
 priorities:
   - critical
   - high
