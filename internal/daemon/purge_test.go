@@ -295,7 +295,9 @@ func TestPurgeOlderThanUsesDaemonClock(t *testing.T) {
 	if r, err := c.Purge(proto.PurgeArgs{OlderThan: "5d"}); err != nil || r.Count != 0 {
 		t.Fatalf("before advancing = %+v, %v", r, err)
 	}
-	fc.Advance(5*24*time.Hour + time.Second)
+	// The store stamps created_at with real time, which ran on while the
+	// server started; catch the fake clock up before advancing past 5 days.
+	fc.Advance(time.Since(fc.Now()) + 5*24*time.Hour + time.Second)
 	if r, err := c.Purge(proto.PurgeArgs{OlderThan: "5d"}); err != nil || r.Count != 1 {
 		t.Fatalf("after advancing = %+v, %v", r, err)
 	}
