@@ -2,13 +2,14 @@
 id: AGED-US-0075
 type: story
 title: "Mobile app (agentd-app): groups screen, group selector, signed group statements, approval push"
-status: backlog
+status: done
 priority: medium
 parent: AGED-EP-0009
 author: mcp
 labels: [team, groups, plan:p2, agentd-app, mobile]
 created: 2026-12-03T21:24:27Z
-updated: 2026-12-03T21:24:27Z
+updated: 2026-12-03T22:59:06Z
+closed: 2026-12-03T22:59:06Z
 ---
 
 ## Description
