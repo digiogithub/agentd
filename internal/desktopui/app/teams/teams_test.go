@@ -318,3 +318,28 @@ func TestOutboxReviewErrorToasts(t *testing.T) {
 		t.Errorf("no error toast; texts %q", e.UI.Texts())
 	}
 }
+
+// located is a Store that reports where the key lives.
+type located struct {
+	devicekey.Store
+	kind, reason string
+}
+
+func (l located) Backend() (string, string) { return l.kind, l.reason }
+
+func TestKeyLocationNote(t *testing.T) {
+	for _, tc := range []struct{ kind, want string }{
+		{devicekey.BackendKeychain, "Guardada en el llavero del sistema"},
+		{devicekey.BackendFile, "guardada en un fichero (no hay llavero del sistema disponible)"},
+	} {
+		e := apptest.New(t, "", 1400, 2800)
+		m := devicekey.NewMemory()
+		if _, _, err := m.Create("t"); err != nil {
+			t.Fatal(err)
+		}
+		e.A.DeviceKey = located{Store: m, kind: tc.kind}
+		e.A.Navigate(teams.Path)
+		e.Settle()
+		e.Has(tc.want)
+	}
+}

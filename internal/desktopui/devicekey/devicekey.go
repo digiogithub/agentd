@@ -81,23 +81,7 @@ func (f *File) load() (*ecdsa.PrivateKey, Info, error) {
 	if err != nil {
 		return nil, Info{}, fmt.Errorf("devicekey: read: %w", err)
 	}
-	blk, _ := pem.Decode(raw)
-	if blk == nil {
-		return nil, Info{}, errors.New("devicekey: key file is not PEM")
-	}
-	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
-	if err != nil {
-		return nil, Info{}, errors.New("devicekey: key file is not PKCS#8")
-	}
-	pk, ok := k.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, Info{}, errors.New("devicekey: key is not ECDSA")
-	}
-	info, err := infoOf(pk, "")
-	if err != nil {
-		return nil, Info{}, errors.New("devicekey: key is not P-256")
-	}
-	return pk, info, nil
+	return parsePEM(raw)
 }
 
 // Create implements Store.
@@ -113,7 +97,7 @@ func (f *File) Create(name string) (*ecdsa.PrivateKey, Info, error) {
 	if err != nil {
 		return nil, Info{}, err
 	}
-	der, err := x509.MarshalPKCS8PrivateKey(k)
+	pemBytes, err := encodePEM(k)
 	if err != nil {
 		return nil, Info{}, err
 	}
@@ -129,7 +113,7 @@ func (f *File) Create(name string) (*ecdsa.PrivateKey, Info, error) {
 		tmp.Close()
 		return nil, Info{}, err
 	}
-	if _, err := tmp.Write(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
+	if _, err := tmp.Write(pemBytes); err != nil {
 		tmp.Close()
 		return nil, Info{}, fmt.Errorf("devicekey: write: %w", err)
 	}
@@ -178,4 +162,33 @@ func (m *Memory) Create(name string) (*ecdsa.PrivateKey, Info, error) {
 	m.key, m.name = k, name
 	i, err := infoOf(k, name)
 	return k, i, err
+}
+
+// parsePEM decodes the PKCS#8 PEM both the file and the keychain store keep.
+func parsePEM(raw []byte) (*ecdsa.PrivateKey, Info, error) {
+	blk, _ := pem.Decode(raw)
+	if blk == nil {
+		return nil, Info{}, errors.New("devicekey: key is not PEM")
+	}
+	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+	if err != nil {
+		return nil, Info{}, errors.New("devicekey: key is not PKCS#8")
+	}
+	pk, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, Info{}, errors.New("devicekey: key is not ECDSA")
+	}
+	info, err := infoOf(pk, "")
+	if err != nil {
+		return nil, Info{}, errors.New("devicekey: key is not P-256")
+	}
+	return pk, info, nil
+}
+
+func encodePEM(k *ecdsa.PrivateKey) ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }

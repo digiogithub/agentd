@@ -272,6 +272,7 @@ func (v *View) keySection(c *ui.Context, t *kit.Tokens) {
 						lvl = "software"
 					}
 					ui.Text(c, "Nivel "+lvl+" · firma los cambios del equipo en este ordenador").FontSize(12).TextColor(t.Muted)
+					ui.Text(c, v.keyWhere()).FontSize(12).TextColor(t.Muted)
 				default:
 					ui.Text(c, "Este equipo aún no tiene clave de dispositivo").FontSize(14)
 					ui.Text(c, "Se crea al registrar el equipo; la clave privada no sale de este ordenador.").FontSize(12).TextColor(t.Muted)
@@ -279,6 +280,18 @@ func (v *View) keySection(c *ui.Context, t *kit.Tokens) {
 			})
 		})
 	})
+}
+
+// keyWhere says where the device key lives (Located stores only).
+func (v *View) keyWhere() string {
+	l, ok := v.a.DeviceKey.(devicekey.Located)
+	if !ok {
+		return ""
+	}
+	if kind, _ := l.Backend(); kind == devicekey.BackendKeychain {
+		return "Guardada en el llavero del sistema"
+	}
+	return "Clave del dispositivo guardada en un fichero (no hay llavero del sistema disponible)"
 }
 
 func (v *View) hostSection(c *ui.Context, t *kit.Tokens, h backend.Host) {

@@ -181,6 +181,7 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
     `app/<area>`. Never bump it without re-checking `scripts/fetch-ghostty-vt` (the libghostty-vt pins
     come from its `plugins/terminal/mygo-plugin.json`). Docs:
     `$(go env GOMODCACHE)/github.com/egoist/mygo@v0.7.1/docs/ui/*.md`.
+  - OS keychain (desktop only): `github.com/zalando/go-keyring` (+ its `godbus/dbus/v5` and `danieljoos/wincred`), used only by `internal/desktopui/devicekey` to keep the team device key in the Secret Service / macOS Keychain / Windows Credential Manager (pure Go backends, no cgo; `keyring.MockInit` in tests, never the real keychain).
   - SSH (desktop only): `golang.org/x/crypto` (`ssh`, `ssh/agent`, `ssh/knownhosts`), used only by
     `internal/desktopui/remote` (and its test server `remote/sshtest`).
   - Terminal library (desktop only, native, runtime): **libghostty-vt**, loaded by MyGo's
@@ -188,7 +189,7 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
     (`scripts/fetch-ghostty-vt`) downloads the build pinned (URL + SHA-256) by the MyGo version in
     `go.mod` into `internal/desktopui/natives/<goos>-<goarch>/`, where it is embedded with go:embed
     (darwin: signed with the Developer ID first); fetched files are gitignored, only `.keep` is versioned.
-    The `agentd` binary never links MyGo, x/crypto/ssh or libghostty-vt:
+    The `agentd` binary never links MyGo, x/crypto/ssh, go-keyring or libghostty-vt:
     `GOTOOLCHAIN=go1.27.3 go list -deps ./cmd/agentd | grep -c mygo` must print `0` (it does).
   - Relay transport: `github.com/coder/websocket` (WebSocket for agentd-relay, the daemon's host link and
     Go clients; small, no deps) and `github.com/flynn/noise` (Noise `IK` / `IKpsk2`, 25519 + ChaChaPoly +
@@ -273,7 +274,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/desktopui/mux` | zellij and tmux adapters over a `backend.Shell` (list, attach, launch, kill; status `unknown`/`exited`, guessed harness); port of agentd-app `lib/src/mux`; `mux/muxtest` = fake Shell | backend (no MyGo) |
 | `internal/desktopui/provision` | Host detection (one POSIX sh script), install plan and steps (agentd `install.sh` checked against `SHA256SUMS`, systemd user unit, `[herdr] listen`, MCP snippets, agent CLIs); port of agentd-app `lib/src/provision` | backend, mux (no MyGo) |
 | `internal/desktopui/natives` | libghostty-vt embedded per platform (go:embed, `make desktop-natives-*`), `Install` extracts it to `<user cache>/agentd-desktop/natives/<sha>/` and sets `$MYGO_GHOSTTY_VT` before the terminal loads | stdlib only |
-| `internal/desktopui/devicekey` | This computer's team device key: `Store` (`Load`, `Create`), file store `team_device_key.pem` (PKCS#8 PEM, 0600, in `remote.Dir()`; `hw` false, level `software`), memory store for tests/fake mode; an OS-keychain store is pending a decision (new pinned dependency) | team |
+| `internal/desktopui/devicekey` | This computer's team device key: `Store` (`Load`, `Create`), `Keyring` store (OS keychain, service `agentd-desktop`, account `team-device-key`, same PKCS#8 PEM), `Default(dir)` (keychain when it answers, else the file store; `Located.Backend()` = `keychain`/`file` + reason; migrates a legacy `team_device_key.pem` into the keychain once, removed only after a verified read-back, kept when the keychain already has a key), file store `team_device_key.pem` (PKCS#8 PEM, 0600, in `remote.Dir()`; fallback only; `hw` false, level `software`), memory store for tests/fake mode | team, go-keyring |
 | `internal/desktopui/teamadmin` | Pure roster work of Ajustes > Equipos: `ParseHead`, `CheckAdmin`, `AddMember`/`AddDevice` (roster N+1), `GenesisBody`, `Sign` (exact bytes kept for hash and send) | team, devicekey |
 | `internal/desktopui/teamask` | Pure signing of cross-ask decisions: `SignReview`, `SignConfirm` (owner confirmation or `owner_first` pre-approval), checked against the head roster before returning | team, devicekey |
 | `internal/desktopui/kit` | Palette of the mockups mapped onto `ui.Theme`, embedded fonts (Inter, JetBrains Mono, Atkinson Hyperlegible Next, Literata; OFL 1.1, license texts embedded in `kit/fonts/OFL-*.txt`), lucide icon subset, base components | mygo/ui |
@@ -1258,9 +1259,10 @@ settings. It is a client only: it never changes daemon behaviour, and the daemon
   `app/panel/asks.go`): reviewer Aprobar / Pedir cambios / Rechazar + text; owner Confirmar / Rechazar + instruction,
   `Aprobar envío` for the pre-approval, Reenviar; text of the other person is labelled as such; `core` builds and signs
   every statement itself with the device key from the daemon's current ask plus the head roster (`teamask`) and checks it
-  against the roster first. Relay devices need `CapOperate` + `CapTeam`. **Device key**: `team_device_key.pem` in
-  `remote.Dir()` (PKCS#8 PEM, 0600, `hw` false, level `software`), created on first use by `devicekey.File`; an OS keychain
-  store is pending a decision. `AttentionCount` and the notifier include asks waiting for the user.
+  against the roster first. Relay devices need `CapOperate` + `CapTeam`. **Device key**: OS keychain (service `agentd-desktop`,
+  account `team-device-key`, PKCS#8 PEM, `hw` false, level `software`), created on first use by `devicekey.Keyring` via
+  `devicekey.Default`; only when no keychain answers the key is `team_device_key.pem` in `remote.Dir()` (0600) and
+  Ajustes > Equipos says so (`devicekey.Located`). A legacy file is moved into the keychain once (read back before removal). `AttentionCount` and the notifier include asks waiting for the user.
 - **Chat scroll and prompts**: the chat follows the newest line only while pinned to the bottom (24 DIP slack); scrolling up releases it, and reaching the bottom or the `Ir al final` button pins it again (the mobile app does the same). A message typed while the status is `working` is sent as act `prompt` with `force` (most agents queue it mid-turn); `waiting` with a menu still refuses.
 - **UI rules**: one session view per window content area (no pane/split UI, see Rules); UI state is
   touched only on the UI thread (`app.Context.Update`); acts carry the view's `revision` + `epoch`.

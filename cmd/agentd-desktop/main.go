@@ -52,7 +52,7 @@ func run() int {
 		if dir, err := remote.Dir(); err != nil {
 			log.Warn("team device key unavailable", "error", err)
 		} else {
-			opts.DeviceKey = devicekey.NewFile(dir)
+			opts.DeviceKey = devicekey.Default(dir)
 		}
 		b := newCore(log, opts.DeviceKey)
 		// Deferred, so it also runs when Run returns an error.
