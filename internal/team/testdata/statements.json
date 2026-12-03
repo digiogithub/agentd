@@ -15,6 +15,24 @@
       "private_scalar_hex": "81874924bdb679c0a94b1a607c478b909d917b9489cce69c1611cec674ca0d1d",
       "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8VIQhfhnSCvbLM_VwhR88_-NIKFLGXn7E3ceN1jvixfAOoVwLnbvWDBNhW2ES_fo0Rnfe3GXBjoDqOL5nsaoDw",
       "kid": "kuep77d22bucwp53m"
+    },
+    {
+      "name": "cris-phone",
+      "private_scalar_hex": "41ec8117239da9376943307ae3f798affd9ac49a6742b5db695a8eee44acde26",
+      "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEayaFAKIKE7NS9oSKeKrA5ZMe09-RQbEsHohJKOmYXgRawK7cRPDDajPCIGDBI3amQjmuXrjibSe5IYVSFqnRyA",
+      "kid": "kwz5wqcuawb7tiasn"
+    },
+    {
+      "name": "dora-phone",
+      "private_scalar_hex": "fb47da3853c00162c55a598b840633f1a542f3b599aa5a23b99a036416b4cdc4",
+      "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGyDk6lmO911SWNI6HIcJXrIs1LQe9HqYx3lZxuNml-bEf_Pw5q9mkip1PoKo2QIPM-OsYrYi-QUb0uP5FE7w-w",
+      "kid": "ky7edomwdqaiop72e"
+    },
+    {
+      "name": "gus-phone",
+      "private_scalar_hex": "4a36d7569ec0d1e4b36ce89cd0a23935b822b41fba5f7e835f36585e9d13a9cc",
+      "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHtQm5X_1mSY-HhoYaI7sBa96lbVWc6o9TNJ9OZq5qpHe0ASb0KnXPQMCBkk-djiy_ZFDpDksgxUeQUzWFbn0CQ",
+      "kid": "kzxe46v5zzqn3trpt"
     }
   ],
   "statements": [
@@ -198,6 +216,202 @@
         "kid": "k3aw3phacxi7dppbj",
         "sig": "MEUCICnvqzKoSOp9eQhBZwC62gTWcnhFGEulIPTizftoFr8JAiEA0LSC8ksYH6fkPw0OGMKShtajaQ5HrzdJrMgWfQ-ev4Y"
       }
+    },
+    {
+      "name": "group_create: beto creates web (open)",
+      "type": "group_create",
+      "fields": {
+        "type": "group_create",
+        "team": "acme",
+        "user": "beto",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "web",
+        "display": "Web",
+        "join": "open",
+        "at": "2026-12-03T10:01:00Z"
+      },
+      "statement": "agentd-team/1 group_create\nteam=acme\nuser=beto\nseq=1\nprev=-\nroster=3\ngroup=web\ndisplay=Web\njoin=open\nat=2026-12-03T10:01:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f6372656174650a7465616d3d61636d650a757365723d6265746f0a7365713d310a707265763d2d0a726f737465723d330a67726f75703d7765620a646973706c61793d5765620a6a6f696e3d6f70656e0a61743d323032362d31322d30335431303a30313a30305a0a",
+      "statement_sha256": "32523dc209ed079f4ce5c2390d87948ad5ff15b9f9d0a96fd9080c72fadf4514",
+      "signer": "beto-phone",
+      "wire": {
+        "type": "group_create",
+        "team": "acme",
+        "user": "beto",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "web",
+        "display": "Web",
+        "join": "open",
+        "at": "2026-12-03T10:01:00Z",
+        "kid": "kuep77d22bucwp53m",
+        "sig": "MEUCIQCsf5z2aSGwWQdv0zBylI3bl6pjPtvklqEwMs4UEBsyFQIgKlcwQKRlZ99Z9CPAfyPGzYX16bYiZM682-OmMSmi92o"
+      }
+    },
+    {
+      "name": "group_join: cris joins web",
+      "type": "group_join",
+      "fields": {
+        "type": "group_join",
+        "team": "acme",
+        "user": "cris",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "web",
+        "at": "2026-12-03T10:02:00Z"
+      },
+      "statement": "agentd-team/1 group_join\nteam=acme\nuser=cris\nseq=1\nprev=-\nroster=3\ngroup=web\nat=2026-12-03T10:02:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f6a6f696e0a7465616d3d61636d650a757365723d637269730a7365713d310a707265763d2d0a726f737465723d330a67726f75703d7765620a61743d323032362d31322d30335431303a30323a30305a0a",
+      "statement_sha256": "c54ac95ef1a6fbccc4065cdba1b03d97277cac82bb028ea670dd70b7635d4027",
+      "signer": "cris-phone",
+      "wire": {
+        "type": "group_join",
+        "team": "acme",
+        "user": "cris",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "web",
+        "at": "2026-12-03T10:02:00Z",
+        "kid": "kwz5wqcuawb7tiasn",
+        "sig": "MEQCIGZzwTfzctwxK9Jee_88HbMkcHrkmFgzKeiPMr81rPU8AiBku0gZma-e55SCN-3uJk1--ktSIppVa3PXem4PqB-Pkw"
+      }
+    },
+    {
+      "name": "group_join: beto asks to join ops (approval)",
+      "type": "group_join",
+      "fields": {
+        "type": "group_join",
+        "team": "acme",
+        "user": "beto",
+        "seq": 2,
+        "prev": "32523dc209ed079f4ce5c2390d87948ad5ff15b9f9d0a96fd9080c72fadf4514",
+        "roster": 3,
+        "group": "ops",
+        "at": "2026-12-03T10:03:00Z"
+      },
+      "statement": "agentd-team/1 group_join\nteam=acme\nuser=beto\nseq=2\nprev=32523dc209ed079f4ce5c2390d87948ad5ff15b9f9d0a96fd9080c72fadf4514\nroster=3\ngroup=ops\nat=2026-12-03T10:03:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f6a6f696e0a7465616d3d61636d650a757365723d6265746f0a7365713d320a707265763d333235323364633230396564303739663463653563323339306438373934386164356666313562396639643061393666643930383063373266616466343531340a726f737465723d330a67726f75703d6f70730a61743d323032362d31322d30335431303a30333a30305a0a",
+      "statement_sha256": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+      "signer": "beto-phone",
+      "wire": {
+        "type": "group_join",
+        "team": "acme",
+        "user": "beto",
+        "seq": 2,
+        "prev": "32523dc209ed079f4ce5c2390d87948ad5ff15b9f9d0a96fd9080c72fadf4514",
+        "roster": 3,
+        "group": "ops",
+        "at": "2026-12-03T10:03:00Z",
+        "kid": "kuep77d22bucwp53m",
+        "sig": "MEYCIQDl3kBOW-6-hKFCjM-IFiF0WujT07jqlBUrereJypUrxwIhALuSjKzDs8C5JZNgS2CqxvWW-qe9KJObXJJfbhiv-KDQ"
+      }
+    },
+    {
+      "name": "group_approve: cris (owner of ops) approves beto",
+      "type": "group_approve",
+      "fields": {
+        "type": "group_approve",
+        "team": "acme",
+        "user": "cris",
+        "seq": 2,
+        "prev": "c54ac95ef1a6fbccc4065cdba1b03d97277cac82bb028ea670dd70b7635d4027",
+        "roster": 3,
+        "group": "ops",
+        "member": "beto",
+        "request": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+        "decision": "approve",
+        "at": "2026-12-03T10:04:00Z"
+      },
+      "statement": "agentd-team/1 group_approve\nteam=acme\nuser=cris\nseq=2\nprev=c54ac95ef1a6fbccc4065cdba1b03d97277cac82bb028ea670dd70b7635d4027\nroster=3\ngroup=ops\nmember=beto\nrequest=f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01\ndecision=approve\nat=2026-12-03T10:04:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f617070726f76650a7465616d3d61636d650a757365723d637269730a7365713d320a707265763d633534616339356566316136666263636334303635636462613162303364393732373763616338326262303238656136373064643730623736333564343032370a726f737465723d330a67726f75703d6f70730a6d656d6265723d6265746f0a726571756573743d663639623035363131366233653765623437376164653032333537316161613238666237633831663037666231316465383264386539343361303130336430310a6465636973696f6e3d617070726f76650a61743d323032362d31322d30335431303a30343a30305a0a",
+      "statement_sha256": "01b76096cf0854c11e9acf30c955f10e999bf134d76d18adf8a2349fce827db1",
+      "signer": "cris-phone",
+      "wire": {
+        "type": "group_approve",
+        "team": "acme",
+        "user": "cris",
+        "seq": 2,
+        "prev": "c54ac95ef1a6fbccc4065cdba1b03d97277cac82bb028ea670dd70b7635d4027",
+        "roster": 3,
+        "group": "ops",
+        "member": "beto",
+        "request": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+        "decision": "approve",
+        "at": "2026-12-03T10:04:00Z",
+        "kid": "kwz5wqcuawb7tiasn",
+        "sig": "MEYCIQCtO8FNSzFUawxxchKAu8AgjS2Le6WzZSXIaI1rWG9h8QIhAOjFmR5QcWj61sK2sjuueih2GqEOYa9NxWaBevGHvod2"
+      }
+    },
+    {
+      "name": "group_approve: ana (admin) denies dora",
+      "type": "group_approve",
+      "fields": {
+        "type": "group_approve",
+        "team": "acme",
+        "user": "ana",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "ops",
+        "member": "dora",
+        "request": "10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98",
+        "decision": "deny",
+        "at": "2026-12-03T10:07:00Z"
+      },
+      "statement": "agentd-team/1 group_approve\nteam=acme\nuser=ana\nseq=1\nprev=-\nroster=3\ngroup=ops\nmember=dora\nrequest=10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98\ndecision=deny\nat=2026-12-03T10:07:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f617070726f76650a7465616d3d61636d650a757365723d616e610a7365713d310a707265763d2d0a726f737465723d330a67726f75703d6f70730a6d656d6265723d646f72610a726571756573743d313032363064316637333466623965353335306130316663366632616265333735306466313937323964613838343830646236326161653737336330636139380a6465636973696f6e3d64656e790a61743d323032362d31322d30335431303a30373a30305a0a",
+      "statement_sha256": "ed160d4f8aac04363e8bf6e7595582ff3b1995ffbd417281d8fcea88c006fac8",
+      "signer": "ana-desktop",
+      "wire": {
+        "type": "group_approve",
+        "team": "acme",
+        "user": "ana",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "ops",
+        "member": "dora",
+        "request": "10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98",
+        "decision": "deny",
+        "at": "2026-12-03T10:07:00Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEUCIQDpTazRp_qGFa--iswTaVHf2Fh3EtcD-qHvWaB5_UIbAAIgKkG2CrSbBYD3Rf1nbToVjPCXsYl5UVTjO6nlNbv-qCM"
+      }
+    },
+    {
+      "name": "group_leave: cris leaves web",
+      "type": "group_leave",
+      "fields": {
+        "type": "group_leave",
+        "team": "acme",
+        "user": "cris",
+        "seq": 3,
+        "prev": "01b76096cf0854c11e9acf30c955f10e999bf134d76d18adf8a2349fce827db1",
+        "roster": 3,
+        "group": "web",
+        "at": "2026-12-03T10:08:00Z"
+      },
+      "statement": "agentd-team/1 group_leave\nteam=acme\nuser=cris\nseq=3\nprev=01b76096cf0854c11e9acf30c955f10e999bf134d76d18adf8a2349fce827db1\nroster=3\ngroup=web\nat=2026-12-03T10:08:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312067726f75705f6c656176650a7465616d3d61636d650a757365723d637269730a7365713d330a707265763d303162373630393663663038353463313165396163663330633935356631306539393962663133346437366431386164663861323334396663653832376462310a726f737465723d330a67726f75703d7765620a61743d323032362d31322d30335431303a30383a30305a0a",
+      "statement_sha256": "b3f27251a314e9328ee527ff9d86400eebdaf7f83ed62422eff344d6e8aa29ee",
+      "signer": "cris-phone",
+      "wire": {
+        "type": "group_leave",
+        "team": "acme",
+        "user": "cris",
+        "seq": 3,
+        "prev": "01b76096cf0854c11e9acf30c955f10e999bf134d76d18adf8a2349fce827db1",
+        "roster": 3,
+        "group": "web",
+        "at": "2026-12-03T10:08:00Z",
+        "kid": "kwz5wqcuawb7tiasn",
+        "sig": "MEYCIQCBAkTfe9f9Dw8RMcma0xKQLfdz9v6roqqdp3wGnp9gNAIhAI-3Bw54ISICdjvmSA7PnT9lcO_-6hIwu2k7k-aYyoEA"
+      }
     }
   ],
   "invalid_signatures": [
@@ -251,6 +465,23 @@
         "sig": "MEQCIA8elRQqEqFfV2Vy3VlfqHD23H8DYh7iyrFMO0noniLoAiBvZGR7U3zf9yNThhQVYvnoOpgA8q7_KJZOrOZC9rjKuw"
       },
       "reason": "bad_statement"
+    },
+    {
+      "name": "group_join with group changed after signing",
+      "type": "group_join",
+      "wire": {
+        "type": "group_join",
+        "team": "acme",
+        "user": "cris",
+        "seq": 1,
+        "prev": "-",
+        "roster": 3,
+        "group": "ops",
+        "at": "2026-12-03T10:02:00Z",
+        "kid": "kwz5wqcuawb7tiasn",
+        "sig": "MEQCIGZzwTfzctwxK9Jee_88HbMkcHrkmFgzKeiPMr81rPU8AiBku0gZma-e55SCN-3uJk1--ktSIppVa3PXem4PqB-Pkw"
+      },
+      "reason": "bad_signature"
     }
   ],
   "roster_chain": {
@@ -313,6 +544,388 @@
           "kid": "kuep77d22bucwp53m",
           "sig": "MEUCIQD_bQl1oo5XMBIEhWRgj6NTQ34YgSkGc65tVFzq7cWcVgIgIlwMXK9J-gv_17MnMLcd8UFKlyHXvWY25AM7dv4duV0"
         }
+      }
+    ]
+  },
+  "group_ledger": {
+    "description": "fold entries[] in order against roster_body (version roster_version): each entry is accepted with the state given; the result is expected_groups (sorted by name; members include owners) and expected_self (per user: groups, open requests, next seq/prev). Each refused[] statement must then be refused with its code.",
+    "team": "acme",
+    "roster_version": 3,
+    "roster_body": "{\"team\":\"acme\",\"version\":3,\"name\":\"Acme\",\"members\":[{\"user\":\"ana\",\"role\":\"admin\",\"hosts\":[{\"key\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\"}],\"devices\":[{\"kid\":\"k3aw3phacxi7dppbj\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6bcKeIy-zGGqtR4io-QGPVBmrmfIeLnHd7HW4jZQASE2TVfiIB2EoU7uApcZNngrZwPlymx8CWZGzuAOAh1Xg\",\"name\":\"dev\",\"hw\":true,\"level\":\"tee\",\"admin\":true}]},{\"user\":\"beto\",\"role\":\"member\",\"hosts\":[{\"key\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\"}],\"devices\":[{\"kid\":\"kuep77d22bucwp53m\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8VIQhfhnSCvbLM_VwhR88_-NIKFLGXn7E3ceN1jvixfAOoVwLnbvWDBNhW2ES_fo0Rnfe3GXBjoDqOL5nsaoDw\",\"name\":\"dev\",\"hw\":true,\"level\":\"tee\",\"admin\":false}]},{\"user\":\"cris\",\"role\":\"member\",\"hosts\":[{\"key\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\"}],\"devices\":[{\"kid\":\"kwz5wqcuawb7tiasn\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEayaFAKIKE7NS9oSKeKrA5ZMe09-RQbEsHohJKOmYXgRawK7cRPDDajPCIGDBI3amQjmuXrjibSe5IYVSFqnRyA\",\"name\":\"dev\",\"hw\":true,\"level\":\"tee\",\"admin\":false}]},{\"user\":\"dora\",\"role\":\"observer\",\"hosts\":[{\"key\":\"BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ\"}],\"devices\":[{\"kid\":\"ky7edomwdqaiop72e\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGyDk6lmO911SWNI6HIcJXrIs1LQe9HqYx3lZxuNml-bEf_Pw5q9mkip1PoKo2QIPM-OsYrYi-QUb0uP5FE7w-w\",\"name\":\"dev\",\"hw\":true,\"level\":\"tee\",\"admin\":false}]},{\"user\":\"gus\",\"role\":\"guest\",\"hosts\":[{\"key\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\"}],\"devices\":[{\"kid\":\"kzxe46v5zzqn3trpt\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHtQm5X_1mSY-HhoYaI7sBa96lbVWc6o9TNJ9OZq5qpHe0ASb0KnXPQMCBkk-djiy_ZFDpDksgxUeQUzWFbn0CQ\",\"name\":\"dev\",\"hw\":true,\"level\":\"tee\",\"admin\":false}]}],\"channels\":[{\"name\":\"general\"},{\"name\":\"backend-ci\",\"group\":\"backend\"},{\"name\":\"sec\",\"group\":\"sec\"}],\"groups\":[{\"name\":\"backend\",\"display\":\"Backend\",\"owners\":[\"ana\"],\"members\":[\"beto\"]},{\"name\":\"ops\",\"display\":\"Ops\",\"owners\":[\"cris\"],\"join\":\"approval\"},{\"name\":\"sec\",\"members\":[\"ana\"],\"join\":\"closed\"}],\"policy\":{}}",
+    "entries": [
+      {
+        "name": "beto creates web (open)",
+        "entry": {
+          "lseq": 1,
+          "type": "group_create",
+          "team": "acme",
+          "user": "beto",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "web",
+          "display": "Web",
+          "join": "open",
+          "at": "2026-12-03T10:01:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEUCIQCsf5z2aSGwWQdv0zBylI3bl6pjPtvklqEwMs4UEBsyFQIgKlcwQKRlZ99Z9CPAfyPGzYX16bYiZM682-OmMSmi92o"
+        },
+        "state": "created"
+      },
+      {
+        "name": "cris joins web",
+        "entry": {
+          "lseq": 2,
+          "type": "group_join",
+          "team": "acme",
+          "user": "cris",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "web",
+          "at": "2026-12-03T10:02:00Z",
+          "kid": "kwz5wqcuawb7tiasn",
+          "sig": "MEQCIGZzwTfzctwxK9Jee_88HbMkcHrkmFgzKeiPMr81rPU8AiBku0gZma-e55SCN-3uJk1--ktSIppVa3PXem4PqB-Pkw"
+        },
+        "state": "member"
+      },
+      {
+        "name": "beto asks to join ops (approval)",
+        "entry": {
+          "lseq": 3,
+          "type": "group_join",
+          "team": "acme",
+          "user": "beto",
+          "seq": 2,
+          "prev": "32523dc209ed079f4ce5c2390d87948ad5ff15b9f9d0a96fd9080c72fadf4514",
+          "roster": 3,
+          "group": "ops",
+          "at": "2026-12-03T10:03:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEYCIQDl3kBOW-6-hKFCjM-IFiF0WujT07jqlBUrereJypUrxwIhALuSjKzDs8C5JZNgS2CqxvWW-qe9KJObXJJfbhiv-KDQ"
+        },
+        "state": "pending"
+      },
+      {
+        "name": "cris (owner of ops) approves beto",
+        "entry": {
+          "lseq": 4,
+          "type": "group_approve",
+          "team": "acme",
+          "user": "cris",
+          "seq": 2,
+          "prev": "c54ac95ef1a6fbccc4065cdba1b03d97277cac82bb028ea670dd70b7635d4027",
+          "roster": 3,
+          "group": "ops",
+          "member": "beto",
+          "request": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+          "decision": "approve",
+          "at": "2026-12-03T10:04:00Z",
+          "kid": "kwz5wqcuawb7tiasn",
+          "sig": "MEYCIQCtO8FNSzFUawxxchKAu8AgjS2Le6WzZSXIaI1rWG9h8QIhAOjFmR5QcWj61sK2sjuueih2GqEOYa9NxWaBevGHvod2"
+        },
+        "state": "approved"
+      },
+      {
+        "name": "dora (observer) joins backend",
+        "entry": {
+          "lseq": 5,
+          "type": "group_join",
+          "team": "acme",
+          "user": "dora",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "backend",
+          "at": "2026-12-03T10:05:00Z",
+          "kid": "ky7edomwdqaiop72e",
+          "sig": "MEUCIBLidcI1x0iEk5-s6K7OVgEH7TEPWKnE9hH40PH8TTa_AiEAnrChkfjad1T0ZptpXtNaaqPe19_DXHtKoNg5jZThjuA"
+        },
+        "state": "member"
+      },
+      {
+        "name": "dora asks to join ops",
+        "entry": {
+          "lseq": 6,
+          "type": "group_join",
+          "team": "acme",
+          "user": "dora",
+          "seq": 2,
+          "prev": "3e89c1baec7eb8270c863eacc399eda6c8d2b2c715fc0c06750931e934e1fb9f",
+          "roster": 3,
+          "group": "ops",
+          "at": "2026-12-03T10:06:00Z",
+          "kid": "ky7edomwdqaiop72e",
+          "sig": "MEUCIFODHtEXbldMHeDD_2MhYL2xdg4HU2nIbn3zPFRoaupQAiEA7n3p7iLxQe2uyT9Q4Iu75n0CFF888ZU18m0W-heqzpg"
+        },
+        "state": "pending"
+      },
+      {
+        "name": "ana (admin) denies dora",
+        "entry": {
+          "lseq": 7,
+          "type": "group_approve",
+          "team": "acme",
+          "user": "ana",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "ops",
+          "member": "dora",
+          "request": "10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98",
+          "decision": "deny",
+          "at": "2026-12-03T10:07:00Z",
+          "kid": "k3aw3phacxi7dppbj",
+          "sig": "MEUCIQDpTazRp_qGFa--iswTaVHf2Fh3EtcD-qHvWaB5_UIbAAIgKkG2CrSbBYD3Rf1nbToVjPCXsYl5UVTjO6nlNbv-qCM"
+        },
+        "state": "denied"
+      },
+      {
+        "name": "cris leaves web",
+        "entry": {
+          "lseq": 8,
+          "type": "group_leave",
+          "team": "acme",
+          "user": "cris",
+          "seq": 3,
+          "prev": "01b76096cf0854c11e9acf30c955f10e999bf134d76d18adf8a2349fce827db1",
+          "roster": 3,
+          "group": "web",
+          "at": "2026-12-03T10:08:00Z",
+          "kid": "kwz5wqcuawb7tiasn",
+          "sig": "MEYCIQCBAkTfe9f9Dw8RMcma0xKQLfdz9v6roqqdp3wGnp9gNAIhAI-3Bw54ISICdjvmSA7PnT9lcO_-6hIwu2k7k-aYyoEA"
+        },
+        "state": "left"
+      }
+    ],
+    "expected_groups": [
+      {
+        "name": "backend",
+        "display": "Backend",
+        "join": "open",
+        "source": "roster",
+        "owners": [
+          "ana"
+        ],
+        "members": [
+          "ana",
+          "beto",
+          "dora"
+        ],
+        "pending": [],
+        "channels": [
+          "backend",
+          "backend-ci"
+        ]
+      },
+      {
+        "name": "ops",
+        "display": "Ops",
+        "join": "approval",
+        "source": "roster",
+        "owners": [
+          "cris"
+        ],
+        "members": [
+          "beto",
+          "cris"
+        ],
+        "pending": [],
+        "channels": [
+          "ops"
+        ]
+      },
+      {
+        "name": "sec",
+        "join": "closed",
+        "source": "roster",
+        "owners": [],
+        "members": [
+          "ana"
+        ],
+        "pending": [],
+        "channels": [
+          "sec"
+        ]
+      },
+      {
+        "name": "web",
+        "display": "Web",
+        "join": "open",
+        "source": "ledger",
+        "owners": [
+          "beto"
+        ],
+        "members": [
+          "beto"
+        ],
+        "pending": [],
+        "channels": [
+          "web"
+        ]
+      }
+    ],
+    "expected_self": {
+      "ana": {
+        "user": "ana",
+        "groups": [
+          "backend",
+          "sec"
+        ],
+        "pending": [],
+        "next_seq": 2,
+        "next_prev": "ed160d4f8aac04363e8bf6e7595582ff3b1995ffbd417281d8fcea88c006fac8"
+      },
+      "beto": {
+        "user": "beto",
+        "groups": [
+          "backend",
+          "ops",
+          "web"
+        ],
+        "pending": [],
+        "next_seq": 3,
+        "next_prev": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01"
+      },
+      "cris": {
+        "user": "cris",
+        "groups": [
+          "ops"
+        ],
+        "pending": [],
+        "next_seq": 4,
+        "next_prev": "b3f27251a314e9328ee527ff9d86400eebdaf7f83ed62422eff344d6e8aa29ee"
+      },
+      "dora": {
+        "user": "dora",
+        "groups": [
+          "backend"
+        ],
+        "pending": [],
+        "next_seq": 3,
+        "next_prev": "10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98"
+      },
+      "gus": {
+        "user": "gus",
+        "groups": [],
+        "pending": [],
+        "next_seq": 1,
+        "next_prev": "-"
+      }
+    },
+    "refused": [
+      {
+        "name": "beto joins ops again (already a member)",
+        "statement": {
+          "type": "group_join",
+          "team": "acme",
+          "user": "beto",
+          "seq": 3,
+          "prev": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+          "roster": 3,
+          "group": "ops",
+          "at": "2026-12-03T10:09:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEUCIQD3IBhRlhbpo9ExN98UqXR3WcIFfvpAO8sDffn8ID23hwIgJsNXLfKTcLl56UT3gsyTexrA6SCEAcyEtbeiPk_Blj0"
+        },
+        "code": "conflict"
+      },
+      {
+        "name": "beto leaves backend (roster member)",
+        "statement": {
+          "type": "group_leave",
+          "team": "acme",
+          "user": "beto",
+          "seq": 3,
+          "prev": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+          "roster": 3,
+          "group": "backend",
+          "at": "2026-12-03T10:10:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEUCIQClCrpFtOS56k476HkFAHllLzsO6n3US3_fFqFzppGfcQIgHjBpcUPmHGNIjTrGpzn54KZzvQH3LR3WY6aF0hDv_Qg"
+        },
+        "code": "conflict"
+      },
+      {
+        "name": "dora (observer) creates a group",
+        "statement": {
+          "type": "group_create",
+          "team": "acme",
+          "user": "dora",
+          "seq": 3,
+          "prev": "10260d1f734fb9e5350a01fc6f2abe3750df19729da88480db62aae773c0ca98",
+          "roster": 3,
+          "group": "watch",
+          "join": "open",
+          "at": "2026-12-03T10:11:00Z",
+          "kid": "ky7edomwdqaiop72e",
+          "sig": "MEYCIQDkIW2vYqCLiRiMIJlRZKgLf_8Hjiuurev6492GWVzCRQIhAN2n1Dd6opWtzefPkiUWLqBxwdS1e62D41xVOUgcWMjh"
+        },
+        "code": "forbidden"
+      },
+      {
+        "name": "gus (guest) joins web",
+        "statement": {
+          "type": "group_join",
+          "team": "acme",
+          "user": "gus",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "web",
+          "at": "2026-12-03T10:12:00Z",
+          "kid": "kzxe46v5zzqn3trpt",
+          "sig": "MEYCIQDtSbn75vbA9amQZqJzxWfMQyeBuW9TSEXc6ApjYRl3JAIhANIj0ubKvYwCqgM8R-qtl3jnkHTbpd3cf1iach3YN_ju"
+        },
+        "code": "forbidden"
+      },
+      {
+        "name": "beto joins sec (closed)",
+        "statement": {
+          "type": "group_join",
+          "team": "acme",
+          "user": "beto",
+          "seq": 3,
+          "prev": "f69b056116b3e7eb477ade023571aaa28fb7c81f07fb11de82d8e943a0103d01",
+          "roster": 3,
+          "group": "sec",
+          "at": "2026-12-03T10:13:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEUCIF1tiiyG46p_gn9nF2V2pWVEDCoKWbfeNghw-ZMyOjdmAiEAiHRVpSli-ZsvtvUPOgchS9n3WvMfH4uVV7G1lzeN-j0"
+        },
+        "code": "forbidden"
+      },
+      {
+        "name": "cris joins an unknown group",
+        "statement": {
+          "type": "group_join",
+          "team": "acme",
+          "user": "cris",
+          "seq": 4,
+          "prev": "b3f27251a314e9328ee527ff9d86400eebdaf7f83ed62422eff344d6e8aa29ee",
+          "roster": 3,
+          "group": "nope",
+          "at": "2026-12-03T10:14:00Z",
+          "kid": "kwz5wqcuawb7tiasn",
+          "sig": "MEQCIG8_RLW-aMDMbr2K0rIYNMdtfgAmZ2ha8fUt1nl0FMT6AiAc5TOAiGnFnoZ6th-4AdsCHOZlhSnO7p_LXHDx4EC5Rg"
+        },
+        "code": "not_found"
+      },
+      {
+        "name": "cris joins web with a stale seq",
+        "statement": {
+          "type": "group_join",
+          "team": "acme",
+          "user": "cris",
+          "seq": 1,
+          "prev": "-",
+          "roster": 3,
+          "group": "web",
+          "at": "2026-12-03T10:15:00Z",
+          "kid": "kwz5wqcuawb7tiasn",
+          "sig": "MEQCICQatlsMP24KkQCS8mGNxaKu4Bg_hQYPmK4RfN9ke_PXAiA0A4zuL_GOrtK49WYttzSc1PNSQySY6xuU2SzwtVf7Ew"
+        },
+        "code": "conflict"
       }
     ]
   }

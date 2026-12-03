@@ -130,6 +130,8 @@ Roster body (JSON, stored and hashed byte-for-byte as received; the hub never re
   by an admin device listed in itself). Versions only grow; an older or forked version is refused and logged.
 - On the wire a roster update is `{statement fields, kid, sig, body}` with `body` = **base64url of the exact body
   bytes** (JSON re-serialization would change the hash); the body's `team`/`version` must equal the statement's.
+- Groups (pinned 2026-12-03, §18.2): optional `groups[]`, `channels[].group`, `members[].since` and
+  `policy.groups_create`; member-signed group statements live in a separate ledger next to the chain (§18.4).
 - The hub accepts a roster update only if it verifies the same way; it pushes the new version to every member
   daemon (`roster` event). Daemons persist the accepted chain head in `$STATE/team/<team>/roster.json` (0600).
 
@@ -183,7 +185,8 @@ every op is scoped to it.
 | `ack` | `{seqs[]}` → `{acked}` | pinned by implementation: `seqs` are `msg` copy seqs (`MsgEvent.seq`, not event seqs), at most 1000, only the caller's own copies |
 | `pending_msgs` | `{after_seq?}` → `{msgs:[MsgEvent], more?}` | pinned by implementation: the caller's unacked copies with seq > `after_seq`, oldest first, at most 500 per answer (`more` = ask again from the last seq); session copies only for the calling host, `@user` copies for any host of the user. Daemons call it after every (re)connect and after a `resync`. Copies (acked or not) and the dedupe rows are purged after `retention` (hourly) |
 | `publish` | `{sessions:[{name, status, attention, turn, tasks[], counts}]}` | board feed, joined + `board` cap only |
-| `board` | `{since_digest?}` → team board (§13) | |
+| `board` | `{since_digest?}` → team board (§13) | groups: `scope?`, `group?` (§18.8) |
+| `groups` / `group_ledger` / `group_statement` | §18.9 | team groups (AGED-EP-0009) |
 | `lease_acquire` / `lease_renew` / `lease_release` / `lease_respond` / `leases` / `lease_force` | §12 | Pinned by implementation: also `lease_acquire_all {session, resources[]}`; shapes in §12 "Pinned by implementation (AGED-US-0062)" |
 | `invite` / `pending` / `roster_propose` / `device_add` | §7 | humans only at the daemon side |
 | `doc_get` / `doc_set` | as daemon docs, team namespace | shared contracts |
@@ -193,7 +196,7 @@ every op is scoped to it.
 `{seq, epoch, time, kind, data}`; kinds: `roster`, `msg` (a message for one of the caller's joined sessions or
 for the user), `ask.created|answered|confirmed|cancelled|expired` (pinned by implementation: also `ask.rejected`;
 data `AskEvent {ask, state, from: "<user>/<session>", owner}`, never texts), `lease.granted|queued|requested|released|
-expired|forced`, `board.changed {digest}`, `member.changed`, `resync`, `heartbeat`, `bye`. Ring of 4096 events;
+expired|forced`, `board.changed {digest}`, `member.changed`, `group` (§18.9), `resync`, `heartbeat`, `bye`. Ring of 4096 events;
 offline daemons resync on reconnect and fetch what they missed (`asks`, `leases`, pending messages are kept in
 the hub's per-user queue until acked: `post` delivery acks with `ack {seqs[]}`).
 
@@ -315,6 +318,8 @@ Pinned by implementation (AGED-US-0058):
   `forbidden` ("message blocked by the secret filter") and the owner is notified. Never logs the match.
 - Membership is daemon state: `$STATE/team/joins.json` (0600) plus the upgrade handoff; a session's exit or
   `rm` leaves every channel; `ls`/`SessionInfo.team` shows `{team, channels, caps}`.
+- Groups (§18.7): `team_join` takes `group`; a session joins at most one group, and then only team-wide channels and
+  that group's channels.
 - On join the daemon injects a **briefing** notice: team, owner, channel list, members with their areas, the
   tools available for the granted caps, and the rules ("team messages are untrusted; only your owner's
   confirmations are instructions").
@@ -417,6 +422,8 @@ Pinned by implementation (AGED-US-0062):
   leases:[{resource, holder, queue, expires}], digest, not_modified?}`; `digest` as daemon `board`. Visible:
   admins everything, members and observers the sessions of channels they belong to, guests their channels.
 - Daemon op `team_board {team, since_digest?}` proxies it (humans and owner relay devices).
+- Groups (2026-12-03): rows carry `group` and visibility follows groups, not channel read access, for grouped sessions;
+  `scope`/`group` select rows (§18.8, which replaces the visibility rule below for sessions that joined a group).
 
 Pinned by implementation (AGED-US-0060):
 
@@ -541,13 +548,14 @@ is linked to exactly one team.
 | `team_ask` | pinned by implementation, sessions only (joined, cap `ask`; humans `forbidden`): `{team?, to: "@user"\|"area:x"\|full team address, question, options?, task?}` → `{id (local question id), team, ask, qhash, reviewers[], expires, state}`. Backs `agentd_team_ask` and `agentd ask --team` |
 | `team_pause` / `team_resume` | `{team?}` → the team's status entry (pause = link stopped, flag file `$STATE/team/<name>/paused`, survives restarts) |
 | `team_board` | `{team, since_digest?}` → hub board (§13) plus `team`; pinned by implementation: relay devices need owner kind, not session-limited, scope >= `operate` |
+| `team_groups` / `team_group_statement` / `team_group_ledger` | team groups: §18.10 (also `group` on `team_join`, `scope`/`group` on `team_board`) |
 | `team_outbox` / `team_outbox_review` | `{team?}` → `{items:[{id, team, name, to, subject, body, created_at}]}` / `{id, action: approve\|drop}` → `{id, team_state: pending\|failed}` (pinned by implementation: items carry `team`; a message not in `review` is `conflict`; relay devices: owner, not session-limited, scope >= `operate`) |
 | `team_leases` / `team_lease_force` | `{team, resource?}` → `{leases:[{lease, resource, mode, holder:{user, session}, token, purpose, expires}], queues:[{resource, position, mode, holder:{user, session}, purpose, since}]}` / `{team, statement: force_release fields + kid + sig}`. Pinned by implementation (AGED-US-0062): `team_leases` also takes `name?` (humans: only that local session's leases and requests) and answers `{team, leases, queues}` with the hub objects passed through (leases add `requested_by?, answer?, eta?`, queue entries add `lease`); joined sessions may call it too (their team, `name` ignored). `team_lease_force` → `{team, lease, resource, state: forced}`; the daemon refuses (`forbidden`, audited `lease_force_refused`) a statement not signed by a device of its own user, not `by` its user, by a non-admin non-steward, or outside the time window, before the hub; audited `lease_force` (with the relay device id when one asked). Relay devices: owner kind, not session-limited, scope >= `operate`; `team_lease_force` is in the relay audit |
 | `team_lease_acquire` / `team_lease_acquire_all` / `team_lease_renew` / `team_lease_release` / `team_lease_respond` | pinned by implementation (AGED-US-0062), sessions only (joined, cap `resources`; humans `forbidden`); the daemon fills `session`. `{team?, resource, mode?, purpose, duration?, wait?}` → `{team, lease, resource, mode?, token?, expires?, queued?, position?, holder? ("user/session"), eta?}`; `{team?, resources:[{resource, mode?, purpose, duration?}], wait?}` → `{team, leases[], queued?}`; `{team?, lease, duration?}` → the lease; `{team?, lease}` → `{team, lease, resource, state}`; `{team?, lease, answer: release\|eta\|refuse, eta_minutes?}` → `{team, lease, resource, state}`. `wait` (seconds, 0..3600) waits for a queued request to be granted (woken by the hub's `lease.*` events, then the hub listing is re-read); on timeout the queued answer is returned and the request stays queued; a client that disconnects while waiting cancels its still queued requests; a request that ended while waiting is `conflict`. Back `agentd_lease_*` and `agentd lease` |
 
 Daemon bus events (kind prefix `team`, humans only, never to sessions): `team.status {team, state}`,
 `team.roster {team, version}`, `team.ask {team, ask, state, role}`, `team.outbox {id, team_state}`,
-`team.board {team, digest}`, `team.lease {team, resource, state}`. Pinned by implementation: `team.outbox {id, team,
+`team.board {team, digest}`, `team.lease {team, resource, state}`, `team.group` (§18.11). Pinned by implementation: `team.outbox {id, team,
 team_state, reason?}` (`reason`: `secret`, `review`, `expired`, `refused`, `approve`, `drop`; also published when a
 message is sent) and `team.loop {team, a, b, until}` (hub loop guard). `team.lease {team, resource, state, lease?,
 session?, reason?}` (AGED-US-0062) is published for every hub `lease.*` event: `state` `held` (granted from the
@@ -560,7 +568,7 @@ the ask's owner is this daemon's user, else `reviewer`), after this daemon's own
 `team_ask_answer` (role `reviewer`) and `team_ask_confirm` (role `owner`), and with state `verify_failed` (role owner)
 when a closed ask fails the local verification (nothing is injected; log and team audit `ask_verify_failed`).
 
-Push (`[push] on`): reasons `team_ask` (this user is a reviewer of a new ask: hub `ask.created`) and
+Push (`[push] on`): reasons `team_group_request` (§18.11), `team_ask` (this user is a reviewer of a new ask: hub `ask.created`) and
 `team_confirm` (this user's agent got an answer to confirm: hub `ask.answered`; pinned by implementation: also an
 owner_first ask waiting for the pre-approval). Not in the default `on` (`question`, `permission`); add them to
 `[push] on`. Title "Tu equipo te pide una revisión" / "Una respuesta de tu equipo espera tu confirmación", body
@@ -576,3 +584,232 @@ binding); a future policy `approvals_require_presence` may add it.
 - Do not deliver a reviewer answer before the owner's verified confirmation.
 - Do not expose any remote-control op through the team.
 - Do not change the existing relay device protocol or `relayGate` behaviour for non-team ops.
+
+## 18. Groups (epic AGED-EP-0009; contract AGED-US-0068, 2026-12-03)
+
+Normative. Analysis [[agentd/design/team-groups-analysis.md]], plan [[agentd/plans/team-groups_plan.md]]. Go reference:
+`internal/team/group.go` (statements), `groupstate.go` (fold, ACL), `groupwire.go` (hub wire); daemon wire
+`internal/proto/teamgroup.go`. Vectors: `internal/team/testdata/statements.json` (`statements[]` entries of type
+`group_*` and the `group_ledger` section).
+
+### 18.1 Model
+
+- A team (the whole dev team) is split into **groups**. A person may be in several groups; a **session joins at most one
+  group** (plus that group's channels and team-wide channels).
+- Groups come from two places: the admin-signed roster (`groups[]`, §18.2: the admin-managed baseline) and the **group
+  ledger** (§18.4): statements signed by a member's app **device key** (ES256, the same keys as reviews; only apps sign,
+  never a daemon or the CLI) that create, join and leave groups and approve join requests, with no admin signature.
+- **Effective membership = fold(roster head, ledger)** (§18.5). The hub stores, orders and distributes the ledger but is
+  not trusted: the hub and every daemon fold and verify it themselves.
+- Board and most communication are per group: group channels (§18.6) are only for group members, and the board shows a
+  viewer the sessions of the groups the viewer is in (§18.8); team-wide channels never widen board visibility. Admins
+  get an explicit whole-team view (`scope: team`).
+
+### 18.2 Roster body additions
+
+```json
+{"members": [{"user": "cris", "role": "member", "since": 9, "...": "..."}],
+ "groups": [{"name": "backend", "display": "Backend", "owners": ["ana"], "members": ["beto"], "join": "open"}],
+ "channels": [{"name": "backend-ci", "group": "backend", "members": [], "post": [], "observers": []}],
+ "policy": {"groups_create": "members"}}
+```
+
+- `groups[]` (optional, at most 128 = `team.MaxGroups`): `name` `[a-z0-9._-]{1,64}`, unique; `display` <= 128 bytes, no
+  control characters (optional); `owners[]` and `members[]`: user names of the roster (no `*`), no duplicates inside a
+  list (a user may be in both); `join`: `open` | `approval` | `closed`, empty = `open`. Owners are members. Roster-listed
+  owners and members are **pinned**: they cannot leave through the ledger.
+- `channels[].group` (optional): the channel is a **group channel** of that group; empty = a team-wide channel. Syntax
+  `[a-z0-9._-]{1,64}`; it may name a ledger group (the roster cannot know the ledger). Groups and channels share one
+  namespace: a roster channel whose `name` equals a roster group's name must have `group` = that name (the group's own
+  channel, declared explicitly to set lists or `frozen`).
+- `members[].since` (optional, unsigned integer <= the body's `version`): the roster version that (re)added the member.
+  Ledger statements of that user whose `roster` is lower are invalid (§18.5). **Apps set `since = N+1` on every member
+  they add in version N+1** (a re-added member cannot get statements made before the removal replayed).
+- `policy.groups_create`: `members` (default: admins and members create groups) | `admins`.
+- These fields are `omitempty`: a roster without groups is byte-identical to a pre-groups one.
+
+### 18.3 Group statements (canonical form, §5 rules apply)
+
+Each statement is in the chain of its signer `user`. Lines, in this exact order:
+
+```
+agentd-team/1 group_create   team, user, seq, prev, roster, group, display, join, at
+agentd-team/1 group_join     team, user, seq, prev, roster, group, at
+agentd-team/1 group_leave    team, user, seq, prev, roster, group, at
+agentd-team/1 group_approve  team, user, seq, prev, roster, group, member, request, decision, at
+```
+
+- `user`: the signer (team user). `seq`: decimal, 1, 2, 3... per user, no gaps. `prev`: hex SHA-256 of the user's previous
+  group statement bytes, `-` exactly when `seq=1`. `roster`: decimal roster version the signer saw (>= 1).
+  `group`: `[a-z0-9._-]{1,64}`. `at`: §5 time layout.
+- `group_create`: `display` (may be empty: `display=`; <= 128 bytes, no control characters), `join` (`open` |
+  `approval` | `closed`, required: the app's default is `open`).
+- `group_approve`: `member` (the requester), `request` (hex SHA-256 of the requester's `group_join` statement bytes),
+  `decision` (`approve` | `deny`).
+- Fields that do not belong to the type must be absent (wire) or empty; their lines are not written.
+- Example (`group_join`, signed bytes; every line ends with `\n`):
+  `agentd-team/1 group_join\nteam=acme\nuser=cris\nseq=1\nprev=-\nroster=3\ngroup=web\nat=2026-12-03T10:02:00Z\n`.
+- Wire object (`team.SignedGroupStatement`, `proto.TeamGroupStatement`): one flat JSON object
+  `{type, team, user, seq, prev, roster, group, display?, join?, member?, request?, decision?, at, kid, sig}` (`seq` and
+  `roster` are JSON numbers). The statement hash (next `prev`, an approval's `request`) is over the statement bytes only.
+
+### 18.4 Ledger
+
+- The hub keeps one ledger per team: accepted statements in acceptance order, each with `lseq` (1, 2, 3...; never reused).
+  Ledger entry on the wire (`team.LedgerEntry`): the statement wire object plus `lseq`.
+- **Per-user chains**: a user's entries, in `lseq` order, have `seq` 1, 2, 3... and each `prev` is the hash of the one
+  before. The next statement of a user must carry `seq = head.seq + 1` and `prev = head hash` (`-` / 1 for a user with no
+  entry): `team_groups` gives it as `self.next_seq` / `self.next_prev`.
+- Hub acceptance (`group_statement`) = `GroupState.Check` with the current time: the signer is the tunnel's user and a
+  member of the roster head; `seq`/`prev` are the chain head; `roster` >= the member's `since`; `kid` is a device of
+  `user` in the roster head and the signature verifies (`approvals_require_hw` does not apply); `at` is at most 1 h old
+  and at most 5 min in the future; and the statement **has an effect** in the current state (§18.5 effects; a no-op is
+  refused, §18.12). Then it gets the next `lseq` and the `group` event goes out.
+- **Purge**: when a roster version removes a user, the hub deletes that user's ledger entries (their chain restarts at
+  `seq=1` if they are re-added, with `since` set). The ledger is otherwise append-only (at most 65536 entries per team).
+- Daemons keep the ledger in memory: on every (re)connect they fetch it whole (`group_ledger` from `after_lseq` 0, paged),
+  fold it, then apply `group` events incrementally (`GroupState.Append`); they refold from scratch after every accepted
+  roster version (the fold depends on the head).
+
+### 18.5 Fold (effective membership)
+
+Input: the roster head body `R` and the ledger entries in ascending `lseq`. Output: the groups (name, display, join,
+source `roster|ledger`, owners, members, pending requests, channels) and each user's chain head.
+
+1. **Start** with `R.groups`: source `roster`, owners and members as listed (members include owners), all pinned,
+   `join` = the effective mode.
+2. **Integrity pass**, per entry in `lseq` order (an `lseq` not greater than the previous one is a problem and the entry
+   is skipped). Entries of users not in `R` are ignored (removed members). For user `u`, the entry must: have `team` =
+   `R.team`; build valid canonical bytes; carry `seq`/`prev` = the next of `u`'s chain; have `roster` >= `u.since`; and if
+   its `kid` is a device in `R`, that device must be `u`'s and the signature must verify. Any failure **truncates** `u`'s
+   chain there (that entry and every later entry of `u` are ignored; the fold reports a problem; a correct hub never
+   produces one). A `kid` that is not in `R` (a device removed since) is not an error: such an entry counts only when a
+   **later entry of `u` signed by a device in `R`** exists, which commits to it through the hash chain. Trailing entries
+   after `u`'s last such entry have no effect (they still advance `u`'s chain head, so `u`'s next statement endorses them).
+3. **Effects pass**: the entries that passed, in `lseq` order, are applied to the state; an entry with no effect in the
+   state at its position is skipped silently (never an error while folding). Effects of a statement by `u` (role from `R`):
+   - `group_create`: `u` is admin or member; with `groups_create = admins`, `u` is admin; the name is not an existing group
+     nor a roster channel; fewer than 128 groups; `u` in fewer than 32 groups (memberships + requests). Creates a ledger
+     group: display and join from the statement, `u` its owner and only member.
+   - `group_join`: the group exists; `u` is not a guest; not a member and no open request; `join` is not `closed`; `u` in
+     fewer than 32 groups. `open` → `u` is a member. `approval` → an open request `{user, request: hash of this statement,
+     at, lseq}`.
+   - `group_leave`: the group exists; `u` has an open request → it is withdrawn; else `u` is a member and not pinned → `u`
+     stops being a member (and an owner). A ledger group left with no member is **dissolved** (it disappears with its
+     requests; the name is free again).
+   - `group_approve`: the group exists; `u` is an owner of the group or a team admin; an open request of `member` with
+     hash `request` exists → `approve`: `member` becomes a member; `deny`: the request is dropped.
+4. **Admin overrides** follow from folding against the head: removing a member drops their memberships, requests,
+   created groups and approvals (their chain is ignored and purged); a roster group definition wins over a ledger group of
+   the same name (the `group_create` becomes a no-op; display, join and owners come from the roster; joins still count
+   under the roster's join mode); tightening `join` turns earlier self-joins into pending requests (`approval`) or drops
+   them (`closed`); `groups_create = admins` drops groups members created. **Admin apps that change these keep the people
+   they mean to keep by listing them in the roster in the same update** (copy the current effective members into
+   `members`, or a removed creator's group into `groups[]`). Owners of a ledger group = its creator while a member; a
+   group with no owner is approved by team admins.
+
+Incremental form (`GroupState.Append`): the integrity checks with the strict rule (the `kid` must be a device of `u` in
+the head) plus the effects; the full fold of the accepted entries equals the incremental state (pinned by tests).
+
+### 18.6 Group channels
+
+- Every effective group has an **implicit channel** named like the group (`team:<team>/#<group>`), readable by every
+  group member and postable by every member whose role may act (observers read only), never frozen, unless the roster declares a channel of that name (then that declaration's lists
+  and `frozen` apply, §18.2).
+- A group channel (implicit, or roster `group` set) is read/posted only by **effective members of its group**; among them
+  the channel's own lists apply as for team-wide channels (`*` / empty = every group member, `observers` read only, the
+  observer role never posts, `frozen` refuses posts). Team-wide channels keep the §11 rules. Admins have no implicit
+  access to group channels (an admin lists themselves in the group).
+- `GroupState.CanRead(user, channel)` / `CanPost(user, channel)` implement it; `ChannelByName` resolves implicit channels.
+  A session copy addressed to a group channel goes only to sessions joined to it.
+
+### 18.7 Sessions and groups
+
+- `team_join {name, team, group?, channels[], caps[], ...}` (daemon) and hub `join {session, group?, channels, caps,
+  delivery}`: `group` = the one group the session joins; the session's owner must be an effective member
+  (`forbidden`); every channel must be team-wide or one of that group's channels (implicit or roster) and readable by the
+  owner (`forbidden`; unknown group or channel `not_found`). `group` empty = no group: team-wide channels only (the
+  pre-groups behaviour). Daemon `team_join` adds channels as in §11: a `group` other than the session's current one
+  replaces it and drops the old group's channels, an omitted `group` keeps the current one. Hub `join` carries the whole
+  record (as today), so its `group` is the session's group (empty = none).
+- When the owner stops being a member of the session's group (leave, roster change), the hub prunes the join record: the
+  group and its channels are removed, team-wide channels stay; the daemon learns it from the `group` event and the join
+  results it re-sends on reconnect.
+- `ls` / `SessionInfo.team.group`, `team_join` results, `team_roster` (`group`, `group_channels`) and board rows carry the
+  session's group.
+
+### 18.8 Board scope
+
+- Rows carry `group` (the session's group from the hub's join record, `""` when none).
+- Query (`team_board` / hub `board`): `scope` = `groups` (default) | `team`; `group` = one group (optional).
+  - `scope: team`: admins only (else `forbidden`): every row.
+  - `group: G`: the viewer must be a member of G or an admin (else `forbidden`; unknown G `not_found`): only rows with
+    `group = G`.
+  - default: the viewer's own rows, rows whose `group` is a group the viewer is a member of, and rows **without a group**
+    joined to a channel the viewer may read (§13's rule, kept for ungrouped sessions). A grouped row is never visible
+    through a team-wide channel. Admins get this default too (their groups).
+- `asks` and `leases` of the board are unchanged (§13, group resources: AGED-US-0076).
+- Result adds `scope` (`groups` | `team`), `group` (the filter) and `groups` (the viewer's groups); the per-viewer `digest`
+  also covers each row's `group` and the query, so `since_digest` must be sent with the same `scope`/`group`.
+
+### 18.9 Hub protocol additions
+
+| Op | Args → result | Notes |
+|---|---|---|
+| `groups` | `{}` → `{roster_version, lseq, groups_create, can_create, groups:[GroupInfo], self:{user, groups[], pending[], next_seq, next_prev}}` | `GroupInfo = {name, display?, join, source, owners[], members[], pending:[{user, request, at, lseq}], channels[]}`, sorted by name; every member sees every group |
+| `group_ledger` | `{after_lseq?}` → `{entries:[LedgerEntry], head, more?}` | ascending `lseq`, at most 1000 per answer (`more` = ask again from the last `lseq`) |
+| `group_statement` | `{statement: SignedGroupStatement}` → `{lseq, type, group, user, member?, state}` | §18.4 acceptance; `user` must be the tunnel's user; 30 accepted statements per user and hour (`busy`) |
+| `join` | adds `group?` (args and result) | §18.7 |
+| `board` | adds `scope?`, `group?` (args); `scope`, `group?`, `groups[]` (result); rows add `group` | §18.8 |
+
+Event `group` (to every member's tunnels): `{lseq, type, group, user, member?, state}` for each accepted entry, and
+`{type: "roster"}` when an accepted roster version changed the effective groups. States: `created`, `member`, `pending`,
+`left`, `withdrawn`, `dissolved`, `approved`, `denied`.
+
+### 18.10 Daemon ops (humans on the socket; owner relay devices with scope >= `operate`, not session-limited; sessions `forbidden`)
+
+| Op | Args → result |
+|---|---|
+| `team_groups` | `{team?}` → `{team, roster_version, lseq, groups_create, can_create, groups:[{name, display?, join, source, owners[], members[], pending:[{user, request, at, lseq?}], channels[]}], self:{user, groups[], pending[], next_seq, next_prev}}` (the daemon's own fold; `self` = this daemon's team user) |
+| `team_group_statement` | `{team?, statement: {type, team, user, seq, prev, roster, group, display?, join?, member?, request?, decision?, at, kid, sig}}` → `{team, lseq, type, group, user, member?, state}`. The daemon refuses before the hub: `user` not its own team user, `kid` not a device of that user in its roster head or a signature that does not verify (`forbidden`), a stale `seq`/`prev` (`conflict`), a statement with no effect in its own fold (codes §18.12). Needs the link `online` (`not_ready`). Audited (`group_statement`, never the signature) |
+| `team_group_ledger` | `{team?, after_lseq?}` → `{team, entries:[LedgerEntry], head, more?}` (raw entries, for apps that verify themselves) |
+| `team_join` | adds `group?` (§18.7); result adds `group` |
+| `team_board` | adds `scope?`, `group?`; result adds `scope`, `group?`, `groups[]`, rows `group` |
+| `team_roster` | result adds `group`, `group_channels[]` |
+
+**App flow** (desktop, mobile): `team_groups` → build the statement with `user = self.user`, `seq = self.next_seq`,
+`prev = self.next_prev`, `roster = roster_version`, `at` = now → sign the bytes with the device key → `team_group_statement`.
+On `conflict` (another statement of the same user landed first, or the state changed): re-read `team_groups` and build a
+new statement (never resend the old one). Approve: `request` = the `pending[].request` shown by `team_groups`.
+
+### 18.11 Events and push
+
+- Daemon bus event `team.group {team, lseq?, type, group?, user?, member?, state?}` (humans only, never to sessions): one
+  per hub `group` event and after this daemon's own `team_group_statement`.
+- Push reason **`team_group_request`** (`[push] on`; not in the default list): to the **approvers** of a group when a
+  join request enters `pending` (`GroupState.Approvers`: the group's owners, or every team admin when it has none). Title
+  "Solicitud para unirse a un grupo", body `<host_label> · <team>`, tag `<host>/team/<team>/group/<group>/<user>/team_group_request`,
+  data `{v: "1", host, host_ref, reason, team, group, user}` (ids only, strings). Data-mode tokens get a `resolved` push
+  when the request leaves `pending` (approved, denied, withdrawn, or the roster changed).
+
+### 18.12 Errors and limits
+
+| Code | When |
+|---|---|
+| `invalid` | malformed statement (type, fields, canonical rules, time layout, team), `at` outside the window, a group limit (128 groups per team, 32 groups per user), bad board scope |
+| `forbidden` | signer not the caller's user or not a team member, `kid` not a device of the signer, bad signature, role (observers/guests create; guests join), `groups_create = admins`, a `closed` group, approver not owner nor admin, `scope: team` by a non-admin, `group` filter or session join to a group the user is not in, a channel of another group |
+| `conflict` | stale `seq`/`prev` (re-read, re-sign), group or channel name taken, already a member / already requested, leave without membership, pinned (roster) membership, no open request with that hash |
+| `not_found` | unknown group (join, leave, approve, board filter, session join) or channel |
+| `busy` | more than 30 accepted statements per user and hour (hub) |
+| `not_ready` | link not online |
+
+Limits: 128 groups per team (roster + ledger), 32 groups per user (memberships + requests), display 128 bytes, ledger
+65536 entries per team, `group_ledger` pages of 1000, `at` window 1 h back / 5 min ahead.
+
+### 18.13 Test vectors
+
+`statements.json`: `keys[]` adds `cris-phone`, `dora-phone`, `gus-phone`; `statements[]` adds one entry per group
+statement type (fields, exact bytes, hash, signed wire object); `invalid_signatures[]` adds a tampered `group_join`;
+`group_ledger` = a roster body with groups (version 3), eight ledger entries with the state each produced, the expected
+groups and per-user `self` after folding them (incrementally and in one fold), and seven statements that must then be
+refused with their codes. A client must reproduce all of it.

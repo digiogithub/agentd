@@ -94,6 +94,11 @@ type Member struct {
 	Hosts   []Host   `json:"hosts,omitempty"`
 	Devices []Device `json:"devices,omitempty"`
 	Areas   []string `json:"areas,omitempty"`
+	// Since is the roster version that (re)added the member (0 = unset):
+	// group ledger statements of this user with a lower roster version are
+	// invalid, so statements made before a removal cannot be replayed after
+	// a re-add (design §18.4). Apps set it to N+1 whenever they add a member.
+	Since uint64 `json:"since,omitempty"`
 }
 
 // Channel is a team channel; member lists hold users or "*".
@@ -103,6 +108,29 @@ type Channel struct {
 	Post      []string `json:"post,omitempty"`
 	Observers []string `json:"observers,omitempty"`
 	Frozen    bool     `json:"frozen,omitempty"`
+	// Group makes the channel a group channel (design §18.6): only effective
+	// members of that group read or post, and the lists above apply among
+	// them ("*" = every group member). Empty = a team-wide channel.
+	Group string `json:"group,omitempty"`
+}
+
+// Group is a roster-declared group (design §18.2). Owners and Members are
+// the admin-managed baseline: they cannot leave through the ledger. Owners
+// are members too.
+type Group struct {
+	Name    string   `json:"name"`
+	Display string   `json:"display,omitempty"`
+	Owners  []string `json:"owners,omitempty"`
+	Members []string `json:"members,omitempty"`
+	Join    string   `json:"join,omitempty"` // open (default) | approval | closed
+}
+
+// EffectiveJoin is the group's join mode or the default (open).
+func (g *Group) EffectiveJoin() string {
+	if g.Join == "" {
+		return JoinOpen
+	}
+	return g.Join
 }
 
 // Resource is a shared resource agents lease.
@@ -122,6 +150,9 @@ type Policy struct {
 	ApprovalsRequireHW bool   `json:"approvals_require_hw,omitempty"`
 	Retention          string `json:"retention,omitempty"`
 	MaxMsgBytes        int    `json:"max_msg_bytes,omitempty"`
+	// GroupsCreate says who may create groups through the ledger: members
+	// (default: admins and members) or admins.
+	GroupsCreate string `json:"groups_create,omitempty"`
 }
 
 // RosterBody is the parsed roster body (design §6).
@@ -132,6 +163,7 @@ type RosterBody struct {
 	Members   []Member   `json:"members"`
 	Channels  []Channel  `json:"channels,omitempty"`
 	Resources []Resource `json:"resources,omitempty"`
+	Groups    []Group    `json:"groups,omitempty"`
 	Policy    Policy     `json:"policy"`
 }
 
@@ -256,6 +288,9 @@ func (b *RosterBody) Validate() error {
 				return rosterErr("user %s: area %q", m.User, a)
 			}
 		}
+		if m.Since > b.Version {
+			return rosterErr("user %s: since %d is after version %d", m.User, m.Since, b.Version)
+		}
 	}
 	if admins == 0 {
 		return rosterErr("no admin device")
@@ -271,6 +306,37 @@ func (b *RosterBody) Validate() error {
 	if len(b.Channels) > MaxChannels || len(b.Resources) > MaxResources {
 		return rosterErr("too many channels or resources")
 	}
+	if len(b.Groups) > MaxGroups {
+		return rosterErr("%d groups (at most %d)", len(b.Groups), MaxGroups)
+	}
+	groups := map[string]bool{}
+	for _, g := range b.Groups {
+		if !ValidName(g.Name) {
+			return rosterErr("group %q", g.Name)
+		}
+		if groups[g.Name] {
+			return rosterErr("duplicate group %q", g.Name)
+		}
+		groups[g.Name] = true
+		if !ValidGroupDisplay(g.Display) {
+			return rosterErr("group %s: display name", g.Name)
+		}
+		if g.Join != "" && !ValidJoinMode(g.Join) {
+			return rosterErr("group %s: join %q", g.Name, g.Join)
+		}
+		for what, list := range map[string][]string{"owners": g.Owners, "members": g.Members} {
+			seen := map[string]bool{}
+			for _, u := range list {
+				if !users[u] {
+					return rosterErr("group %s %s: unknown user %q", g.Name, what, u)
+				}
+				if seen[u] {
+					return rosterErr("group %s %s: duplicate user %q", g.Name, what, u)
+				}
+				seen[u] = true
+			}
+		}
+	}
 	chans := map[string]bool{}
 	for _, c := range b.Channels {
 		if !ValidName(c.Name) {
@@ -280,6 +346,12 @@ func (b *RosterBody) Validate() error {
 			return rosterErr("duplicate channel %q", c.Name)
 		}
 		chans[c.Name] = true
+		if c.Group != "" && !ValidName(c.Group) {
+			return rosterErr("channel %s: group %q", c.Name, c.Group)
+		}
+		if groups[c.Name] && c.Group != c.Name {
+			return rosterErr("channel %s has a group's name but is not that group's channel", c.Name)
+		}
 		for _, l := range [][]string{c.Members, c.Post, c.Observers} {
 			if err := refs("channel "+c.Name, l); err != nil {
 				return err
@@ -327,6 +399,11 @@ func (b *RosterBody) Validate() error {
 	if p.MaxMsgBytes < 0 || p.MaxMsgBytes > MaxPolicyMsg {
 		return rosterErr("policy max_msg_bytes %d", p.MaxMsgBytes)
 	}
+	switch p.GroupsCreate {
+	case "", GroupsCreateMembers, GroupsCreateAdmins:
+	default:
+		return rosterErr("policy groups_create %q", p.GroupsCreate)
+	}
 	return nil
 }
 
@@ -336,6 +413,24 @@ func (p Policy) EffectiveAskOutbound() string {
 		return AskOutboundDirect
 	}
 	return p.AskOutbound
+}
+
+// EffectiveGroupsCreate is the policy's groups_create or the default (members).
+func (p Policy) EffectiveGroupsCreate() string {
+	if p.GroupsCreate == "" {
+		return GroupsCreateMembers
+	}
+	return p.GroupsCreate
+}
+
+// GroupByName returns the roster-declared group with that name.
+func (b *RosterBody) GroupByName(name string) (*Group, bool) {
+	for i := range b.Groups {
+		if b.Groups[i].Name == name {
+			return &b.Groups[i], true
+		}
+	}
+	return nil, false
 }
 
 // EffectiveAskTTL is the policy's ask_ttl or DefaultAskTTL.

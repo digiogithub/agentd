@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 )
 
 // Vector file for the Dart client (agentd-app). Self-describing: every entry
@@ -60,6 +62,29 @@ type vecChain struct {
 	Rejected    []vecRoster `json:"rejected"`
 }
 
+type vecGroupEntry struct {
+	Name  string          `json:"name"`
+	Entry json.RawMessage `json:"entry"` // LedgerEntry: {lseq} + statement fields + kid + sig
+	State string          `json:"state"` // what accepting it produced
+}
+
+type vecGroupRefused struct {
+	Name      string          `json:"name"`
+	Statement json.RawMessage `json:"statement"` // statement fields + kid + sig
+	Code      string          `json:"code"`      // proto error code
+}
+
+type vecGroupLedger struct {
+	Description    string                `json:"description"`
+	Team           string                `json:"team"`
+	RosterVersion  uint64                `json:"roster_version"`
+	RosterBody     string                `json:"roster_body"` // exact body bytes as a string
+	Entries        []vecGroupEntry       `json:"entries"`
+	ExpectedGroups []GroupInfo           `json:"expected_groups"`
+	ExpectedSelf   map[string]GroupsSelf `json:"expected_self"`
+	Refused        []vecGroupRefused     `json:"refused"`
+}
+
 type vecFile struct {
 	Description string         `json:"description"`
 	Algorithm   string         `json:"algorithm"`
@@ -69,6 +94,7 @@ type vecFile struct {
 	Statements  []vecStatement `json:"statements"`
 	Invalid     []vecInvalid   `json:"invalid_signatures"`
 	Chain       vecChain       `json:"roster_chain"`
+	GroupLedger vecGroupLedger `json:"group_ledger"`
 }
 
 func mustJSON(t *testing.T, v any) json.RawMessage {
@@ -90,7 +116,7 @@ func buildVectors(t *testing.T) vecFile {
 		KIDRule:    "kid = \"k\" + lowercase base32 (RFC 4648, no padding) of SHA-256(SPKI DER), first 16 characters",
 		TimeLayout: TimeLayout,
 	}
-	for _, name := range []string{"ana-desktop", "beto-phone"} {
+	for _, name := range []string{"ana-desktop", "beto-phone", "cris-phone", "dora-phone", "gus-phone"} {
 		k := testKey(t, name)
 		d, _ := k.Bytes()
 		spki := spkiOf(t, k)
@@ -173,7 +199,88 @@ func buildVectors(t *testing.T) vecFile {
 		Versions: []vecRoster{rec(st1, raw1, "ana-desktop"), rec(st2, raw2, "ana-desktop")},
 		Rejected: []vecRoster{rec(st3, raw3, "beto-phone")},
 	}
+	buildGroupVectors(t, &vf, add)
 	return vf
+}
+
+// buildGroupVectors adds the group statements (design §18.3) and a ledger
+// folded against a roster with groups (§18.5).
+func buildGroupVectors(t *testing.T, vf *vecFile, add func(string, Statement, string, any) vecStatement) {
+	gf := newGroupFixture(t)
+	body := gf.body(t, 3)
+	raw := marshalBody(t, body)
+	parsed, err := ParseRosterBody(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newLedger(t, gf, &parsed)
+	gl := vecGroupLedger{
+		Description: "fold entries[] in order against roster_body (version roster_version): each entry is accepted with " +
+			"the state given; the result is expected_groups (sorted by name; members include owners) and expected_self " +
+			"(per user: groups, open requests, next seq/prev). Each refused[] statement must then be refused with its code.",
+		Team: "acme", RosterVersion: 3, RosterBody: string(raw),
+	}
+	step := func(name, user string, st func() GroupStatement) {
+		state, err := l.add(user, st())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		e := l.entries[len(l.entries)-1]
+		gl.Entries = append(gl.Entries, vecGroupEntry{Name: name, Entry: mustJSON(t, e), State: state})
+	}
+	step("beto creates web (open)", "beto", func() GroupStatement { return create("web", "Web", JoinOpen) })
+	step("cris joins web", "cris", func() GroupStatement { return join("web") })
+	step("beto asks to join ops (approval)", "beto", func() GroupStatement { return join("ops") })
+	step("cris (owner of ops) approves beto", "cris", func() GroupStatement {
+		return approve("ops", "beto", l.request("ops", "beto"), GroupDecisionApprove)
+	})
+	step("dora (observer) joins backend", "dora", func() GroupStatement { return join("backend") })
+	step("dora asks to join ops", "dora", func() GroupStatement { return join("ops") })
+	step("ana (admin) denies dora", "ana", func() GroupStatement {
+		return approve("ops", "dora", l.request("ops", "dora"), GroupDecisionDeny)
+	})
+	step("cris leaves web", "cris", func() GroupStatement { return leave("web") })
+	gl.ExpectedGroups = l.s.Groups()
+	gl.ExpectedSelf = map[string]GroupsSelf{}
+	for _, u := range groupUsers {
+		gl.ExpectedSelf[u.user] = l.s.SelfOf(u.user)
+	}
+	refuse := func(name, user string, st GroupStatement, mut func(*GroupStatement)) {
+		s := l.stmt(user, st)
+		if mut != nil {
+			mut(&s)
+		}
+		sst := l.sign(user, s)
+		_, err := l.s.Check(sst, time.Time{})
+		if err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+		gl.Refused = append(gl.Refused, vecGroupRefused{Name: name, Statement: mustJSON(t, sst), Code: GroupErrorCode(err)})
+	}
+	refuse("beto joins ops again (already a member)", "beto", join("ops"), nil)
+	refuse("beto leaves backend (roster member)", "beto", leave("backend"), nil)
+	refuse("dora (observer) creates a group", "dora", create("watch", "", JoinOpen), nil)
+	refuse("gus (guest) joins web", "gus", join("web"), nil)
+	refuse("beto joins sec (closed)", "beto", join("sec"), nil)
+	refuse("cris joins an unknown group", "cris", join("nope"), nil)
+	refuse("cris joins web with a stale seq", "cris", join("web"), func(s *GroupStatement) { s.Seq, s.Prev = 1, GenesisPrev })
+	vf.GroupLedger = gl
+
+	byName := map[string]int{}
+	for i, v := range gl.Entries {
+		byName[v.Name] = i
+	}
+	entry := func(name string) LedgerEntry { return l.entries[byName[name]] }
+	signer := map[string]string{"ana": "ana-desktop", "beto": "beto-phone", "cris": "cris-phone", "dora": "dora-phone"}
+	for _, n := range []string{"beto creates web (open)", "cris joins web", "beto asks to join ops (approval)",
+		"cris (owner of ops) approves beto", "ana (admin) denies dora", "cris leaves web"} {
+		e := entry(n)
+		add(e.Kind+": "+n, e.GroupStatement, signer[e.User], e.SignedGroupStatement)
+	}
+	tampered := entry("cris joins web").SignedGroupStatement
+	tampered.Group = "ops"
+	vf.Invalid = append(vf.Invalid, vecInvalid{"group_join with group changed after signing", TypeGroupJoin,
+		mustJSON(t, tampered), "bad_signature"})
 }
 
 // TestVectors checks (and with AGENTD_WRITE_VECTORS=1 rewrites) the statement
@@ -244,6 +351,9 @@ func checkVectorFile(t *testing.T, raw []byte) {
 		case TypeRoster:
 			var s RosterStatement
 			err, st = json.Unmarshal(b, &s), s
+		case TypeGroupCreate, TypeGroupJoin, TypeGroupLeave, TypeGroupApprove:
+			var s GroupStatement
+			err, st = json.Unmarshal(b, &s), s
 		}
 		if err != nil || st == nil {
 			t.Fatalf("decode %s: %v", typ, err)
@@ -298,6 +408,44 @@ func checkVectorFile(t *testing.T, raw []byte) {
 		body, _ := DecodeB64(v.BodyB64)
 		if err := c.Accept(st, body); err == nil {
 			t.Errorf("rejected v%d accepted", v.Version)
+		}
+	}
+
+	gl := vf.GroupLedger
+	body, err := ParseRosterBody([]byte(gl.RosterBody))
+	if err != nil || body.Version != gl.RosterVersion || body.Team != gl.Team {
+		t.Fatalf("group roster: %v", err)
+	}
+	incr := FoldGroups(&body, nil)
+	var entries []LedgerEntry
+	for _, v := range gl.Entries {
+		var e LedgerEntry
+		if err := json.Unmarshal(v.Entry, &e); err != nil {
+			t.Fatal(err)
+		}
+		state, err := incr.Append(e, time.Time{})
+		if err != nil || state != v.State {
+			t.Errorf("%s: %q %v, want %q", v.Name, state, err, v.State)
+		}
+		entries = append(entries, e)
+	}
+	for name, s := range map[string]*GroupState{"incremental": incr, "fold": FoldGroups(&body, entries)} {
+		if !reflect.DeepEqual(s.Groups(), gl.ExpectedGroups) || len(s.Problems()) != 0 {
+			t.Errorf("%s groups differ: %+v", name, s.Groups())
+		}
+		for u, want := range gl.ExpectedSelf {
+			if got := s.SelfOf(u); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s self %s: %+v, want %+v", name, u, got, want)
+			}
+		}
+	}
+	for _, v := range gl.Refused {
+		var st SignedGroupStatement
+		if err := json.Unmarshal(v.Statement, &st); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := incr.Check(st, time.Time{}); GroupErrorCode(err) != v.Code {
+			t.Errorf("%s: %v, want %s", v.Name, err, v.Code)
 		}
 	}
 }

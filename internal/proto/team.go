@@ -198,6 +198,9 @@ type TeamJoinSpec struct {
 	Caps     []string `json:"caps,omitempty"`     // empty = post, board
 	Delivery string   `json:"delivery,omitempty"` // mentions (default) | digest | all
 	Outbound string   `json:"outbound,omitempty"` // auto (default) | review
+	// Group is the one group the session joins ("" = none: team-wide
+	// channels only). Channels must be team-wide or the group's (design §18.7).
+	Group string `json:"group,omitempty"`
 }
 
 // TeamJoinArgs joins session Name to channels of a team. A session already
@@ -223,6 +226,7 @@ type TeamJoinResult struct {
 	Caps     []string `json:"caps"`
 	Delivery string   `json:"delivery"`
 	Outbound string   `json:"outbound"`
+	Group    string   `json:"group,omitempty"`
 }
 
 // TeamSessionInfo is SessionInfo.team.
@@ -230,6 +234,7 @@ type TeamSessionInfo struct {
 	Team     string   `json:"team"`
 	Channels []string `json:"channels"`
 	Caps     []string `json:"caps"`
+	Group    string   `json:"group,omitempty"`
 }
 
 // TeamOutboxItem is an outbound team message held for the owner's review.
@@ -294,6 +299,10 @@ type TeamRosterResult struct {
 	// FrozenChannels lists the channels an admin froze (roster `frozen: true`):
 	// the hub refuses posts to them (forbidden), reading and joining still work.
 	FrozenChannels []string `json:"frozen_channels,omitempty"`
+	// Group is the session's group ("" = none) and GroupChannels that
+	// group's channels (design §18.7).
+	Group         string   `json:"group,omitempty"`
+	GroupChannels []string `json:"group_channels,omitempty"`
 }
 
 // TeamOutboxEventData is the data of team.outbox. Reason is "secret" for a

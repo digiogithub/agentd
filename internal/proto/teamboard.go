@@ -17,6 +17,10 @@ const EvTeamBoard = "team.board"
 type TeamBoardArgs struct {
 	Team        string `json:"team,omitempty"`
 	SinceDigest string `json:"since_digest,omitempty"`
+	// Scope (TeamBoardScopeGroups default | TeamBoardScopeTeam, admins) and
+	// Group (one group the viewer belongs to) select rows (design §18.8).
+	Scope string `json:"scope,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 // TeamBoardEventData is the data of team.board.
@@ -36,6 +40,7 @@ type TeamBoardSession struct {
 	Counts    TaskCounts `json:"counts"`
 	Channels  []string   `json:"channels,omitempty"`
 	UpdatedAt string     `json:"updated_at,omitempty"`
+	Group     string     `json:"group,omitempty"` // the session's group (design §18.8)
 }
 
 // TeamBoardMember is one person on the board.
@@ -71,7 +76,12 @@ type TeamBoardLease struct {
 // TeamBoardResult answers team_board. A matching since_digest answers
 // {not_modified: true, digest} with empty lists.
 type TeamBoardResult struct {
-	Team        string            `json:"team,omitempty"`
+	Team string `json:"team,omitempty"`
+	// Scope/Group echo the query, Groups lists the viewer's groups (design
+	// §18.8; omitted by hubs without groups).
+	Scope       string            `json:"scope,omitempty"`
+	Group       string            `json:"group,omitempty"`
+	Groups      []string          `json:"groups,omitempty"`
 	Members     []TeamBoardMember `json:"members"`
 	Asks        []TeamBoardAsk    `json:"asks"`
 	Leases      []TeamBoardLease  `json:"leases"`

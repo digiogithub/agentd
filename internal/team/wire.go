@@ -282,6 +282,7 @@ type JoinResult struct {
 	Channels []string `json:"channels"`
 	Caps     []string `json:"caps"`
 	Delivery string   `json:"delivery,omitempty"`
+	Group    string   `json:"group,omitempty"` // design §18.7
 }
 
 // LoopPausedEvent is the data of loop.paused: traffic between two sessions
@@ -397,6 +398,9 @@ type JoinArgs struct {
 	Channels []string `json:"channels"`
 	Caps     []string `json:"caps"`
 	Delivery string   `json:"delivery,omitempty"`
+	// Group is the one group the session joins ("" = none: team-wide
+	// channels only); design §18.7.
+	Group string `json:"group,omitempty"`
 }
 
 // LeaveArgs removes a session from some (none = every) channel.
@@ -419,6 +423,9 @@ type BoardSession struct {
 	// Ignored on publish. Pinned by implementation (AGED-US-0060).
 	Channels  []string `json:"channels,omitempty"`
 	UpdatedAt string   `json:"updated_at,omitempty"`
+	// Group is the session's group, filled by the hub from the join record
+	// (design §18.8); ignored on publish.
+	Group string `json:"group,omitempty"`
 }
 
 // PublishResult answers publish: how many sessions were accepted (joined
@@ -435,6 +442,10 @@ type PublishArgs struct {
 // BoardArgs asks for the team board.
 type BoardArgs struct {
 	SinceDigest string `json:"since_digest,omitempty"`
+	// Scope (groups | team, "" = groups) and Group filter the rows (design
+	// §18.8, BoardQuery).
+	Scope string `json:"scope,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 // BoardMember is one person on the board.
@@ -463,6 +474,11 @@ type BoardLease struct {
 
 // BoardResult answers board.
 type BoardResult struct {
+	// Scope and Group echo the query (Scope "groups" by default); Groups
+	// lists the viewer's groups (design §18.8). Omitted by hubs without groups.
+	Scope       string        `json:"scope,omitempty"`
+	Group       string        `json:"group,omitempty"`
+	Groups      []string      `json:"groups,omitempty"`
 	Members     []BoardMember `json:"members"`
 	Asks        []BoardAsk    `json:"asks"`
 	Leases      []BoardLease  `json:"leases"`
