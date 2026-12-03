@@ -31,6 +31,7 @@ The daemon and the `agentd` CLI never import anything here:
 | `natives/` | libghostty-vt embedded per platform (go:embed); `Install` extracts it to `<user cache>/agentd-desktop/natives/<sha>/` and sets `$MYGO_GHOSTTY_VT` before the terminal loads | no |
 | `devicekey/` | This computer's team device key (ES256 / P-256): `Store` interface (`Load`, `Create`), `Keyring` store (OS keychain via go-keyring, service `agentd-desktop`, account `team-device-key`), `Default(dir)` (keychain, else the `File` store `team_device_key.pem`, PKCS#8, 0600, in `remote.Dir()`; `Located.Backend()` says which and why; a legacy file is migrated into the keychain once, removed only after a verified read-back), `Memory` store for tests and the fake mode. HW=false, level `software` | **no** |
 | `teamadmin/` | Pure roster work of Ajustes > Equipos: `ParseHead` (team_members answer to a verified roster), `CheckAdmin` (why this device cannot sign), `AddMember`/`AddDevice`/`AddChannel`/`RemoveChannel` (roster N+1), `GenesisBody`, `Sign` (roster statement with the device key; exact compact `json.Marshal` bytes kept for hashing and sending) | **no** |
+| `teamgroup/` | Pure signing of group statements (design team-channels §18): `Env{Priv, Head, Entries}` with `Create` / `Join` / `Leave` (also withdraws a request) / `Approve` (approve or deny a request, `request` = hash of the requester's group_join); seq/prev come from the signer's chain in the hub ledger, and each statement is checked with `team.GroupState.Check` against the roster head + ledger before returning | **no** |
 | `teamask/` | Pure signing of cross-ask decisions (design team-channels §5, §10): `SignReview` (approve / changes / reject over a `pending_reviewer` ask) and `SignConfirm` (owner confirmation over the stored review, or the `owner_first` pre-approval with review `-`), both with the device key and checked with `team.CheckReview` / `CheckConfirm` against the head roster before returning; `ErrKeyNotInRoster` / `ErrExpired` / `ErrStale` have Spanish UI messages | **no** |
 | `chatfmt/` | Pure Chat text parsing, no MyGo: `Split` finds tables in an assistant block (box-drawing light/heavy/double, columns from the border junctions, wrapped cell fragments joined with a space, header = first row before a separator, markdown pipe tables with alignment; anything inconsistent stays plain text), `Linkify`/`TrimURL` (http/https, trailing punctuation trimmed unless balanced), `OpenURL` (xdg-open / open, replaceable in tests) | no |
 | `kit/` | Palette of the mockups -> `ui.Theme`, embedded fonts (Inter, JetBrains Mono, Atkinson Hyperlegible Next, Literata; OFL 1.1, license texts in `kit/fonts/OFL-*.txt`, embedded too), lucide icon subset (`kit/icons`, ISC), base components | yes |
@@ -226,3 +227,17 @@ instruction, `Aprobar envío` for the pre-approval, Reenviar. Text from the othe
 inline on the card. Relay devices need `CapOperate` + `CapTeam`. `AttentionCount` adds the asks waiting for me (once
 per host/team/ask); the notifier (`Live.OnTeams`, `Settings.NotifyQuestion`) announces new ones after the baseline.
 Fake: `SeedTeamAsk`, `FailTeamAsk`, `TeamAskCalls` (the fake never signs).
+
+## Grupos de equipo (backend; design team-channels §18)
+
+`backend.Backend.TeamGroups / TeamGroupCreate / TeamGroupJoin / TeamGroupLeave / TeamGroupApprove`. `core` fetches the
+hub ledger (`team_group_ledger`, paged), folds it with the head roster, BUILDS and SIGNS the statement with
+`Options.DeviceKey` (`teamgroup`), refuses before any op what the daemon would refuse (conflict, forbidden, invalid;
+a key that is not a roster device = "este equipo no tiene registrada la clave...") and sends it with
+`team_group_statement`. `WatchTeams` carries `HostTeam.Groups` (op `team_groups`, refreshed on `team.group` events like
+the other `team.*` ones; a daemon without the op = `GroupsErr`, no retries) and `HostTeam.GroupRequests()` (open join
+requests of groups I own). `TeamBoard(…, scope, group, sinceDigest)` asks one board (`groups` default, `team` for team
+admins, or one group I belong to); `TeamBoardView` chooses the board `WatchTeams` keeps fresh for a team (the next
+`HostTeam.Board` is that view). `TeamJoin` takes `Group` (the session's group; its channels plus the team-wide ones) and
+`TeamLeaveGroup` takes a session out of its group only. Relay devices need `CapOperate` + `CapTeam` (the daemon enforces
+it). Fake: see the AGENTS.md row of `backend/fake`.

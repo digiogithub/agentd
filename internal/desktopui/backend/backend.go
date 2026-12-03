@@ -491,14 +491,41 @@ type Backend interface {
 	TeamResume(ctx context.Context, hostID, team string) (*proto.TeamStatus, error)
 	TeamJoinLink(ctx context.Context, hostID, link, user, display string) (*proto.TeamJoinLinkResult, error)
 	// TeamBoard asks the hub board of a team (op team_board); a matching
-	// sinceDigest answers NotModified with empty lists.
-	TeamBoard(ctx context.Context, hostID, team, sinceDigest string) (*proto.TeamBoardResult, error)
+	// sinceDigest answers NotModified with empty lists. scope is
+	// proto.TeamBoardScopeGroups ("" = default: the viewer's groups) or
+	// proto.TeamBoardScopeTeam (team admins only); group narrows the rows to
+	// one group the viewer belongs to (design §18.8).
+	TeamBoard(ctx context.Context, hostID, team, scope, group, sinceDigest string) (*proto.TeamBoardResult, error)
+	// TeamBoardView chooses the board WatchTeams keeps fresh for a team
+	// (scope and group as in TeamBoard; both "" = the default view). The
+	// next HostTeam.Board is the board of that view.
+	TeamBoardView(ctx context.Context, hostID, team, scope, group string) error
+	// TeamGroups is the daemon's fold of the team's groups and this user's
+	// part of it (op team_groups).
+	TeamGroups(ctx context.Context, hostID, team string) (*proto.TeamGroupsResult, error)
+	// TeamGroupCreate / Join / Leave / Approve BUILD and SIGN a group
+	// statement with this computer's device key (seq/prev from the hub's
+	// ledger, checked against the head roster and that ledger first: a
+	// statement the daemon would refuse is refused here before any op) and
+	// send it (op team_group_statement). join is proto.TeamGroupJoin*; Leave
+	// also withdraws a pending request; Approve decides the open request of
+	// user (approve = false denies it). The result's State says what
+	// happened (proto.TeamGroupState*).
+	TeamGroupCreate(ctx context.Context, hostID, team, group, display, join string) (*proto.TeamGroupStatementResult, error)
+	TeamGroupJoin(ctx context.Context, hostID, team, group string) (*proto.TeamGroupStatementResult, error)
+	TeamGroupLeave(ctx context.Context, hostID, team, group string) (*proto.TeamGroupStatementResult, error)
+	TeamGroupApprove(ctx context.Context, hostID, team, group, user string, approve bool) (*proto.TeamGroupStatementResult, error)
 	// TeamJoin joins session name to channels of a team (op team_join:
 	// channels are added, caps / delivery / outbound replace the old ones when
 	// given); TeamLeave removes it from channels (none = all). The result's
 	// Channels is empty once the session left.
 	TeamJoin(ctx context.Context, hostID string, args proto.TeamJoinArgs) (*proto.TeamJoinResult, error)
 	TeamLeave(ctx context.Context, hostID, name, team string, channels []string) (*proto.TeamJoinResult, error)
+	// TeamJoin with args.Group joins the session to that group (its channels
+	// plus the team-wide ones); TeamLeaveGroup takes the session out of its
+	// group only (team-wide channels stay; the group must be the session's
+	// current one, else conflict).
+	TeamLeaveGroup(ctx context.Context, hostID, name, team, group string) (*proto.TeamJoinResult, error)
 	// TeamRoster is what the session sees of its team (op team_roster):
 	// current join, members and every channel of the roster.
 	TeamRoster(ctx context.Context, hostID, name string) (*proto.TeamRosterResult, error)

@@ -59,6 +59,15 @@ type fakeDaemon struct {
 	noAsks  bool
 	askArgs []proto.TeamAsksArgs
 	askOps  []string
+	// Groups: groupsRes is what op team_groups answers (noGroups = a daemon
+	// without it); ledger is what team_group_ledger serves (pageSize > 0 =
+	// pages of that many entries with more); groupStmts are the statements
+	// team_group_statement received (raw).
+	groupsRes  proto.TeamGroupsResult
+	noGroups   bool
+	ledger     []team.LedgerEntry
+	pageSize   int
+	groupStmts []json.RawMessage
 }
 
 func newFakeDaemon(t *testing.T) *fakeDaemon {
@@ -243,6 +252,47 @@ func (f *fakeDaemon) serve(c net.Conn) {
 			} else {
 				resp, _ = proto.OKResponse(b)
 			}
+		case proto.OpTeamGroups:
+			f.mu.Lock()
+			res, no := f.groupsRes, f.noGroups
+			f.mu.Unlock()
+			if no {
+				resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "unknown op"))
+				break
+			}
+			resp, _ = proto.OKResponse(res)
+		case proto.OpTeamGroupLedger:
+			var a proto.TeamGroupLedgerArgs
+			_ = req.DecodeArgs(&a)
+			f.mu.Lock()
+			out := proto.TeamGroupLedgerResult{Team: "acme", Entries: []json.RawMessage{}}
+			for _, e := range f.ledger {
+				if e.LSeq <= a.AfterLSeq {
+					continue
+				}
+				if f.pageSize > 0 && len(out.Entries) == f.pageSize {
+					out.More = true
+					break
+				}
+				out.Entries = append(out.Entries, rawJSON(e))
+			}
+			if n := len(f.ledger); n > 0 {
+				out.Head = f.ledger[n-1].LSeq
+			}
+			f.mu.Unlock()
+			resp, _ = proto.OKResponse(out)
+		case proto.OpTeamGroupStatement:
+			var a proto.TeamGroupStatementArgs
+			_ = req.DecodeArgs(&a)
+			var st proto.TeamGroupStatement
+			_ = json.Unmarshal(a.Statement, &st)
+			f.mu.Lock()
+			f.groupStmts = append(f.groupStmts, a.Statement)
+			var signed team.SignedGroupStatement
+			_ = json.Unmarshal(a.Statement, &signed)
+			f.ledger = append(f.ledger, team.LedgerEntry{LSeq: uint64(len(f.ledger) + 1), SignedGroupStatement: signed})
+			f.mu.Unlock()
+			resp, _ = proto.OKResponse(proto.TeamGroupStatementResult{Team: st.Team, LSeq: 9, Type: st.Type, Group: st.Group, User: st.User, State: "member"})
 		case proto.OpTeamAsks:
 			var a proto.TeamAsksArgs
 			_ = req.DecodeArgs(&a)

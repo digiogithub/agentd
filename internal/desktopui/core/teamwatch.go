@@ -18,6 +18,10 @@ type teamState struct {
 	teams  []backend.TeamStatus
 	boards map[string]*teamBoardEntry // by team name
 	asks   map[string]*teamAsksEntry  // by team name
+	// views is the board view (scope, group) WatchTeams fetches per team;
+	// missing = the default one.
+	views  map[string]boardView
+	groups map[string]*teamGroupsEntry // by team name
 	// unsupported: the daemon has no team ops (or the device no CapTeam);
 	// asked again after the event stream reconnects.
 	unsupported bool
@@ -37,6 +41,42 @@ type teamAsksEntry struct {
 	err  string
 	// unsupported: this daemon has no op team_asks.
 	unsupported bool
+}
+
+// boardView is the scope and group a team's board is fetched with.
+type boardView struct{ scope, group string }
+
+// teamGroupsEntry is the groups of one team (op team_groups).
+type teamGroupsEntry struct {
+	res *proto.TeamGroupsResult
+	err string
+	// unsupported: this daemon has no op team_groups.
+	unsupported bool
+}
+
+// TeamBoardView implements backend.Backend (see there).
+func (b *Backend) TeamBoardView(ctx context.Context, hostID, teamName, scope, group string) error {
+	b.mu.Lock()
+	m := b.mons[hostID]
+	b.mu.Unlock()
+	if m == nil {
+		return proto.Errorf(proto.CodeNotFound, "unknown host %q", hostID)
+	}
+	m.mu.Lock()
+	if m.team.views == nil {
+		m.team.views = map[string]boardView{}
+	}
+	v := boardView{scope, group}
+	changed := m.team.views[teamName] != v
+	m.team.views[teamName] = v
+	if e := m.team.boards[teamName]; e != nil && changed {
+		e.res, e.err, e.unsupported = nil, "", false
+	}
+	m.mu.Unlock()
+	if changed {
+		kick(m.teamK)
+	}
+	return nil
 }
 
 // teamEvent reports whether an event kind may change the teams or a board.
@@ -116,6 +156,9 @@ func (m *hostMon) hostTeams() []backend.HostTeam {
 		}
 		if e := m.team.asks[st.Team]; e != nil {
 			ht.Asks, ht.AsksErr = e.asks, e.err
+		}
+		if e := m.team.groups[st.Team]; e != nil {
+			ht.Groups, ht.GroupsErr = e.res, e.err
 		}
 		out = append(out, ht)
 	}
@@ -198,12 +241,22 @@ func (m *hostMon) refreshTeams() {
 			delete(m.team.asks, name)
 		}
 	}
+	for name := range m.team.groups {
+		linked := false
+		for _, st := range sts {
+			linked = linked || st.Team == name
+		}
+		if !linked {
+			delete(m.team.groups, name)
+		}
+	}
 	m.mu.Unlock()
 	m.b.publishTeams() // statuses first: the tab can show before the boards arrive
 	asked := false
 	for _, st := range sts {
 		if st.State == proto.TeamOnline {
 			m.refreshTeamAsks(ctx, st.Team)
+			m.refreshTeamGroups(ctx, st.Team)
 			asked = true
 		}
 	}
@@ -230,11 +283,12 @@ func (m *hostMon) refreshTeamBoard(ctx context.Context, name string) {
 		since = e.res.Digest
 	}
 	skip := e.unsupported
+	view := m.team.views[name]
 	m.mu.Unlock()
 	if skip {
 		return
 	}
-	res, err := m.b.TeamBoard(ctx, m.id, name, since)
+	res, err := m.b.TeamBoard(ctx, m.id, name, view.scope, view.group, since)
 	if m.ctx.Err() != nil {
 		return
 	}
@@ -247,6 +301,8 @@ func (m *hostMon) refreshTeamBoard(ctx context.Context, name string) {
 			e.unsupported = true
 		}
 		m.b.log.Debug("team board", "host", m.id, "team", name, "err", err)
+	case m.team.views[name] != view:
+		// The view changed while asking: the next refresh fetches the new one.
 	case res.NotModified && e.res != nil:
 		e.err, e.updated = "", time.Now()
 	default:
@@ -309,4 +365,37 @@ func (m *hostMon) refreshTeamAsks(ctx context.Context, name string) {
 		return
 	}
 	e.asks, e.err = all, ""
+}
+
+func (m *hostMon) refreshTeamGroups(ctx context.Context, name string) {
+	m.mu.Lock()
+	if m.team.groups == nil {
+		m.team.groups = map[string]*teamGroupsEntry{}
+	}
+	e := m.team.groups[name]
+	if e == nil {
+		e = &teamGroupsEntry{}
+		m.team.groups[name] = e
+	}
+	skip := e.unsupported
+	m.mu.Unlock()
+	if skip {
+		return
+	}
+	res, err := m.b.TeamGroups(ctx, m.id, name)
+	if m.ctx.Err() != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		e.res, e.err = nil, err.Error()
+		// A daemon without groups (invalid) or a device without access.
+		if code := client.ErrorCode(err); code == proto.CodeInvalid || code == proto.CodeForbidden {
+			e.unsupported = true
+		}
+		m.b.log.Debug("team groups", "host", m.id, "team", name, "err", err)
+		return
+	}
+	e.res, e.err = res, ""
 }

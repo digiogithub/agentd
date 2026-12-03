@@ -2,7 +2,7 @@
 id: AGED-US-0073
 type: story
 title: "Desktop backend: sign group statements, backend contract, core and fake"
-status: backlog
+status: done
 priority: medium
 parent: AGED-EP-0009
 author: mcp

@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"slices"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/proto"
@@ -34,6 +35,41 @@ type HostTeam struct {
 	// team_asks, a device without access); Asks is empty then.
 	Asks    []HostAsk
 	AsksErr string
+	// Groups is the team's groups and this user's part (op team_groups),
+	// refreshed on team.group events; nil until the first answer or when it
+	// cannot be had (GroupsErr says why; a daemon without groups).
+	Groups    *proto.TeamGroupsResult
+	GroupsErr string
+}
+
+// GroupRequestForMe is a join request waiting for this user's decision as
+// owner of a group (or an admin approver the daemon lists it for).
+type GroupRequestForMe struct {
+	Group   proto.TeamGroup
+	Request proto.TeamGroupRequest
+}
+
+// GroupRequests lists the open join requests of groups this user owns, not
+// the user's own. Admins decide any request, but only the groups the user
+// owns are counted as attention (the daemon pushes team_group_request to the
+// approvers; owners are the ones a person expects).
+func (t HostTeam) GroupRequests() []GroupRequestForMe {
+	if t.Groups == nil {
+		return nil
+	}
+	var out []GroupRequestForMe
+	me := t.Groups.Self.User
+	for _, g := range t.Groups.Groups {
+		if !slices.Contains(g.Owners, me) {
+			continue
+		}
+		for _, r := range g.Pending {
+			if r.User != me {
+				out = append(out, GroupRequestForMe{Group: g, Request: r})
+			}
+		}
+	}
+	return out
 }
 
 // Roles of this user in a cross ask (the team_asks roles).

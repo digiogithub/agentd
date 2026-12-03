@@ -135,10 +135,10 @@ func (b *Backend) TeamJoinLink(ctx context.Context, hostID, link, user, display 
 }
 
 // TeamBoard asks the hub board of a team through the host's daemon.
-func (b *Backend) TeamBoard(ctx context.Context, hostID, team, sinceDigest string) (*proto.TeamBoardResult, error) {
+func (b *Backend) TeamBoard(ctx context.Context, hostID, team, scope, group, sinceDigest string) (*proto.TeamBoardResult, error) {
 	var out proto.TeamBoardResult
 	err := b.withClient(ctx, hostID, func(c *client.Client) (err error) {
-		out, err = c.TeamBoard(proto.TeamBoardArgs{Team: team, SinceDigest: sinceDigest})
+		out, err = c.TeamBoard(proto.TeamBoardArgs{Team: team, SinceDigest: sinceDigest, Scope: scope, Group: group})
 		return err
 	})
 	if err != nil {
@@ -166,6 +166,20 @@ func (b *Backend) TeamLeave(ctx context.Context, hostID, name, team string, chan
 	var out proto.TeamJoinResult
 	err := b.withClient(ctx, hostID, func(c *client.Client) (err error) {
 		out, err = c.TeamLeave(proto.TeamLeaveArgs{Name: name, Team: team, Channels: channels})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	b.kickTeams(hostID)
+	return &out, nil
+}
+
+// TeamLeaveGroup takes a session out of its group only.
+func (b *Backend) TeamLeaveGroup(ctx context.Context, hostID, name, team, group string) (*proto.TeamJoinResult, error) {
+	var out proto.TeamJoinResult
+	err := b.withClient(ctx, hostID, func(c *client.Client) (err error) {
+		out, err = c.TeamLeave(proto.TeamLeaveArgs{Name: name, Team: team, Group: group})
 		return err
 	})
 	if err != nil {

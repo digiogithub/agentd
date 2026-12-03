@@ -31,6 +31,7 @@ type teamExtras struct {
 	outbox   []proto.TeamOutboxItem
 	joined   map[string]*proto.TeamJoinResult // by session name
 	hubAsks  []fakeAsk                        // cross asks (SeedTeamAsk)
+	groups   []proto.TeamGroup                // team groups (SeedTeamGroups)
 }
 
 // TeamJoinCall is one recorded TeamJoin / TeamLeave.
@@ -56,6 +57,10 @@ type teamBoardState struct {
 	askCalls []TeamAskCall
 	askErr   error // returned by the next ask action (FailTeamAsk)
 	askSeq   int
+	// groupCalls are the recorded group actions; views the board view per
+	// host + "/" + team (TeamBoardView).
+	groupCalls []TeamGroupCall
+	views      map[string]boardView
 }
 
 func (t *fakeTeam) key() string { return t.host + "/" + t.st.Team }
@@ -130,7 +135,7 @@ func (f *Fake) seedTeamBoards(now time.Time) {
 	x.asks = []proto.TeamBoardAsk{{Ask: "a1", From: "ana/claude@db", To: "jose/pando@agentd", State: "open", Age: 540}}
 	x.outbox = []proto.TeamOutboxItem{{ID: 7, Team: "acme", Name: "pando@agentd", To: "acme/ana", Subject: "Esquema del buzón",
 		Body: "¿Puedes revisar la migración v4 antes de publicarla?", CreatedAt: ago(3 * time.Minute)}}
-	f.joinLocked("estudio", t, "pando@agentd", proto.TeamJoinSpec{Channels: []string{"general", "backend"}})
+	f.joinLocked("estudio", t, "pando@agentd", proto.TeamJoinSpec{Channels: []string{"general", "backend"}, Group: "backend"})
 }
 
 // joinLocked records a join of a session of this daemon and mirrors it into
@@ -141,6 +146,15 @@ func (f *Fake) joinLocked(hostID string, t *fakeTeam, name string, spec proto.Te
 	if res == nil {
 		res = &proto.TeamJoinResult{Name: name, Team: t.st.Team, Caps: []string{"post", "board"}, Delivery: "mentions", Outbound: "auto"}
 		x.joined[name] = res
+	}
+	if spec.Group != "" && spec.Group != res.Group {
+		// Another group replaces the old one with its channels.
+		if res.Group != "" {
+			if gi := groupIndex(x.groups, res.Group); gi >= 0 {
+				res.Channels = slices.DeleteFunc(res.Channels, func(c string) bool { return slices.Contains(x.groups[gi].Channels, c) })
+			}
+		}
+		res.Group = spec.Group
 	}
 	for _, c := range spec.Channels {
 		if !slices.Contains(res.Channels, c) {
@@ -168,7 +182,7 @@ func (f *Fake) syncTeamInfoLocked(hostID, name string, res *proto.TeamJoinResult
 		if res == nil || len(res.Channels) == 0 {
 			r.s.Info.Team = nil
 		} else {
-			r.s.Info.Team = &proto.TeamSessionInfo{Team: res.Team, Channels: slices.Clone(res.Channels), Caps: slices.Clone(res.Caps)}
+			r.s.Info.Team = &proto.TeamSessionInfo{Team: res.Team, Channels: slices.Clone(res.Channels), Caps: slices.Clone(res.Caps), Group: res.Group}
 		}
 	}
 }
@@ -207,6 +221,28 @@ func counts(ts []proto.Task) proto.TaskCounts {
 // teamBoardLocked builds the board of a team: this daemon's user with the
 // joined sessions (live statuses and task lists), then the seeded members.
 func (f *Fake) teamBoardLocked(t *fakeTeam) proto.TeamBoardResult {
+	v := f.teamBoard.views[t.key()]
+	res, err := f.teamBoardQueryLocked(t, v.scope, v.group)
+	if err != nil {
+		// A view the user no longer fits (left the group): the default one.
+		res, _ = f.teamBoardQueryLocked(t, "", "")
+	}
+	return res
+}
+
+func (f *Fake) teamBoardQueryLocked(t *fakeTeam, scope, group string) (proto.TeamBoardResult, error) {
+	if err := f.checkBoardQueryLocked(t, f.extrasLocked(t), scope, group); err != nil {
+		return proto.TeamBoardResult{}, err
+	}
+	res := f.fullBoardLocked(t)
+	f.filterBoardLocked(t, f.extrasLocked(t), &res, scope, group)
+	raw, _ := json.Marshal(res)
+	sum := sha256.Sum256(raw)
+	res.Digest = "t" + hex.EncodeToString(sum[:8])
+	return res, nil
+}
+
+func (f *Fake) fullBoardLocked(t *fakeTeam) proto.TeamBoardResult {
 	x := f.extrasLocked(t)
 	res := proto.TeamBoardResult{Team: t.st.Team, Members: []proto.TeamBoardMember{}, Asks: slices.Clone(x.asks), Leases: slices.Clone(x.leases)}
 	if res.Asks == nil {
@@ -231,7 +267,7 @@ func (f *Fake) teamBoardLocked(t *fakeTeam) proto.TeamBoardResult {
 				continue
 			}
 			bs := proto.TeamBoardSession{Name: n, Status: r.s.Status, Attention: r.s.Attention, Tasks: slices.Clone(r.tasks),
-				Counts: counts(r.tasks), Channels: slices.Clone(j.Channels), UpdatedAt: r.s.Updated.UTC().Format(time.RFC3339)}
+				Counts: counts(r.tasks), Channels: slices.Clone(j.Channels), UpdatedAt: r.s.Updated.UTC().Format(time.RFC3339), Group: j.Group}
 			if bs.Tasks == nil {
 				bs.Tasks = []proto.Task{}
 			}
@@ -259,6 +295,7 @@ func (f *Fake) hostTeamsLocked() []backend.HostTeam {
 		}
 		ht := backend.HostTeam{HostID: t.host, Status: backend.TeamStatus{TeamStatus: t.st, HostKey: t.hostKey, HostLabel: t.hostLabel}, Updated: now}
 		ht.Asks = f.waitingAsksLocked(t)
+		ht.Groups = f.groupsResultLocked(t)
 		if t.chain != nil {
 			b := f.teamBoardLocked(t)
 			ht.Board = &b
@@ -308,7 +345,7 @@ func (f *Fake) TeamBoardWatchers() int {
 }
 
 // TeamBoard implements backend.Backend.
-func (f *Fake) TeamBoard(ctx context.Context, hostID, name, since string) (*proto.TeamBoardResult, error) {
+func (f *Fake) TeamBoard(ctx context.Context, hostID, name, scope, group, since string) (*proto.TeamBoardResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.allowTeamLocked(hostID); err != nil {
@@ -321,7 +358,10 @@ func (f *Fake) TeamBoard(ctx context.Context, hostID, name, since string) (*prot
 	if t.chain == nil {
 		return nil, proto.Errorf(proto.CodeNotReady, "team %s: no roster yet", t.st.Team)
 	}
-	b := f.teamBoardLocked(t)
+	b, err := f.teamBoardQueryLocked(t, scope, group)
+	if err != nil {
+		return nil, err
+	}
 	if since != "" && since == b.Digest {
 		return &proto.TeamBoardResult{Team: b.Team, Digest: b.Digest, NotModified: true,
 			Members: []proto.TeamBoardMember{}, Asks: []proto.TeamBoardAsk{}, Leases: []proto.TeamBoardLease{}}, nil
@@ -361,6 +401,27 @@ func (f *Fake) TeamJoin(ctx context.Context, hostID string, a proto.TeamJoinArgs
 	}
 	if err := checkSet("channel", a.Channels, x.channels); err != nil {
 		return nil, err
+	}
+	if a.Group != "" {
+		gi := groupIndex(x.groups, a.Group)
+		if gi < 0 {
+			return nil, proto.Errorf(proto.CodeNotFound, "no group %q", a.Group)
+		}
+		if !slices.Contains(x.groups[gi].Members, t.st.User) {
+			return nil, proto.Errorf(proto.CodeForbidden, "you are not in group %q", a.Group)
+		}
+	}
+	// Channels must be team-wide or the (new or current) group's.
+	group := a.Group
+	if group == "" && x.joined[a.Name] != nil {
+		group = x.joined[a.Name].Group
+	}
+	for _, c := range a.Channels {
+		for _, g := range x.groups {
+			if slices.Contains(g.Channels, c) && g.Name != group {
+				return nil, proto.Errorf(proto.CodeInvalid, "channel %q belongs to group %q", c, g.Name)
+			}
+		}
 	}
 	if err := checkSet("cap", a.Caps, teamCaps); err != nil {
 		return nil, err
@@ -437,6 +498,10 @@ func (f *Fake) TeamRoster(ctx context.Context, hostID, name string) (*proto.Team
 		Delivery: "mentions", Outbound: "auto", Members: []proto.TeamRosterMember{}, TeamChannels: slices.Clone(x.channels)}
 	if j := x.joined[name]; j != nil {
 		res.Channels, res.Caps, res.Delivery, res.Outbound = slices.Clone(j.Channels), slices.Clone(j.Caps), j.Delivery, j.Outbound
+		res.Group = j.Group
+		if gi := groupIndex(x.groups, j.Group); gi >= 0 {
+			res.GroupChannels = slices.Clone(x.groups[gi].Channels)
+		}
 	}
 	for _, m := range t.chain.Head().Body.Members {
 		res.Members = append(res.Members, proto.TeamRosterMember{User: m.User, Display: m.Display, Role: m.Role, Areas: m.Areas})

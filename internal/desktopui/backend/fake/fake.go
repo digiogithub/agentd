@@ -101,6 +101,7 @@ func New() *Fake {
 	f.seedNotes(now)
 	f.seedTeams()
 	f.seedTeamBoards(now)
+	f.seedGroups()
 	return f
 }
 
