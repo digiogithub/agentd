@@ -20,13 +20,22 @@ pages/
                     panel-mobile, panel-mobile-answer, panel-mobile-agent (780x1688)
 ```
 
+The `#team` section (Team mode) holds the only diagram of the site: `figure.team-map` with two inline
+SVGs of the same drawing, `.tm-wide` (viewBox 1160x600) and `.tm-tall` (stacked, shown under 820 px).
+Shapes sit in `<g filter="url(#wobble)">` groups, text outside them (classes `tm-hand`, `tm-body`,
+`tm-mono`); the `.tm-env` envelopes follow the tunnels with CSS `offset-path` (paths repeated in
+`site.css`, keep them equal to the tunnel paths) and stay hidden under `prefers-reduced-motion`.
+Both SVGs carry the same `<title>`/`<desc>` in the page's language. The team servers block
+(`#download-servers`: `agentd-relay` / `agentd-hub` `.deb`, container images, Helm chart) uses the
+`relay-deb-*` / `hub-deb-*` asset patterns of `site.js`.
+
 The screenshots are renders of the Panel design artboards (Spanish UI, sample data), exported at 2x
 and saved as webp (quality 84, under 250 KB each). Both languages use the same files; every `<img>`
 carries `width`/`height` and an `alt` in the page's language.
 
 Download links are filled at run time from the GitHub API
 (`repos/digiogithub/agentd/releases/latest`), matched by asset name pattern (`.deb` amd64/arm64,
-Linux `tar.gz`, macOS `.pkg`/`.zip`, `SHA256SUMS`). Without JavaScript, or when the API is rate
+Linux `tar.gz`, macOS `.pkg`/`.zip`, `SHA256SUMS`, the server `.deb`s). Without JavaScript, or when the API is rate
 limited, every link points at the releases page, so a new release needs no redeploy. The desktop app
 assets (`agentd-full_*.deb`, `agentd-desktop_*_linux_*.tar.gz`, `agentd-desktop_*_darwin_universal.zip`) come
 from the same release. The Android APKs (`agentd-app-<v>-<abi>.apk`, `SHA256SUMS`) come from a second fetch of

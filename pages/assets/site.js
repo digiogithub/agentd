@@ -77,6 +77,11 @@
     "desk-tar-amd64": /^agentd-desktop_[^_]+_linux_amd64\.tar\.gz$/,
     "desk-tar-arm64": /^agentd-desktop_[^_]+_linux_arm64\.tar\.gz$/,
     "desk-zip": /^agentd-desktop_[^_]+_darwin_universal\.zip$/,
+    // team servers (relay and hub)
+    "relay-deb-amd64": /^agentd-relay_[^_]+_amd64\.deb$/,
+    "relay-deb-arm64": /^agentd-relay_[^_]+_arm64\.deb$/,
+    "hub-deb-amd64": /^agentd-hub_[^_]+_amd64\.deb$/,
+    "hub-deb-arm64": /^agentd-hub_[^_]+_arm64\.deb$/,
   };
   const APP_PATTERNS = {
     "apk-arm64": /^agentd-app-[^-]+-arm64-v8a\.apk$/,
