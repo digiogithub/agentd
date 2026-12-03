@@ -178,3 +178,14 @@ func BacklogPath() (string, error) { return inStateDir(backlogName) }
 
 // PushDir is $STATE/push: the registered FCM tokens.
 func PushDir() (string, error) { return inStateDir("push") }
+
+// TeamRootDir is $STATE/team: one directory per team plus joins.json.
+func TeamRootDir() (string, error) { return inStateDir("team") }
+
+// TeamDir is $STATE/team/<name>: link.json and roster.json of one team.
+func TeamDir(name string) (string, error) {
+	if err := validTeamName(name); err != nil {
+		return "", err
+	}
+	return inStateDir("team", name)
+}

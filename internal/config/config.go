@@ -245,6 +245,9 @@ type Config struct {
 	// Push is [push]: FCM push notifications to registered apps (push.go).
 	Push PushConfig `toml:"push"`
 
+	// Team is [team.<name>]: per-team daemon settings (team.go).
+	Team map[string]TeamConfig `toml:"team"`
+
 	// Path is the file the config was loaded from ("" for defaults).
 	Path string `toml:"-"`
 	// Loaded reports whether the file existed.
@@ -481,6 +484,16 @@ func (c *Config) init() error {
 	c.Push.applyDefaults()
 	if err := c.Push.validate(); err != nil {
 		return err
+	}
+	for name, tc := range c.Team {
+		if err := validTeamName(name); err != nil {
+			return fmt.Errorf("team: %w", err)
+		}
+		tc.applyDefaults()
+		if err := tc.validate(); err != nil {
+			return fmt.Errorf("team.%s: %w", name, err)
+		}
+		c.Team[name] = tc
 	}
 	for name, pc := range c.Profiles {
 		if err := pc.validate(); err != nil {
