@@ -1,0 +1,42 @@
+# agentd-hub as a systemd system service (self-hosted team hub, see
+# docs/design/team-channels.md).
+#
+#   sudo install -m 0755 agentd-hub /usr/local/bin/agentd-hub
+#   sudo install -d -m 0700 /etc/agentd-hub
+#   echo 'AGENTD_HUB_JOIN_TOKEN=<one of the relay join tokens>' | sudo tee /etc/agentd-hub/env >/dev/null
+#   sudo chmod 0600 /etc/agentd-hub/env
+#   sudo install -m 0644 agentd-hub.service /etc/systemd/system/
+#   # one-time init (prints the bootstrap invite link), as the same dynamic user:
+#   sudo systemd-run --pipe --wait -p DynamicUser=yes -p StateDirectory=agentd-hub \
+#     -p EnvironmentFile=/etc/agentd-hub/env /usr/local/bin/agentd-hub init \
+#     --state /var/lib/agentd-hub --team acme --relay https://relay.example.com \
+#     --join-token-env AGENTD_HUB_JOIN_TOKEN
+#   sudo systemctl daemon-reload && sudo systemctl enable --now agentd-hub
+#
+# The hub registers its own route on the agentd-relay (outbound only, no
+# listening port). Member daemons reach it through the relay, end-to-end
+# encrypted (Noise); the hub keeps its state (hub.db, audit.log) in
+# /var/lib/agentd-hub.
+
+[Unit]
+Description=agentd-hub - team channels hub for agentd daemons
+Documentation=https://github.com/digiogithub/agentd
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/agentd-hub/env
+ExecStart=/usr/local/bin/agentd-hub serve --state /var/lib/agentd-hub
+DynamicUser=yes
+StateDirectory=agentd-hub
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
