@@ -164,8 +164,9 @@ func TestTools(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"agentd_ask", "agentd_claim", "agentd_inbox", "agentd_peers", "agentd_queue", "agentd_read", "agentd_reply", "agentd_send",
-		"agentd_task_update", "agentd_tasks_set"}
+	want := []string{"agentd_ask", "agentd_claim", "agentd_inbox", "agentd_lease_acquire", "agentd_lease_release",
+		"agentd_lease_renew", "agentd_lease_respond", "agentd_leases", "agentd_peers", "agentd_queue", "agentd_read", "agentd_reply", "agentd_send",
+		"agentd_task_update", "agentd_tasks_set", "agentd_team_ask", "agentd_team_roster", "agentd_team_send"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}
@@ -291,6 +292,8 @@ func TestNoIdentity(t *testing.T) {
 		"agentd_queue":       {},
 		"agentd_tasks_set":   {"tasks": []any{map[string]any{"title": "x"}}},
 		"agentd_task_update": {"id": "t1", "status": "done"},
+		"agentd_team_send":   {"to": "#backend", "body": "hi"},
+		"agentd_team_roster": {},
 	} {
 		res := call(t, anon, name, args, nil)
 		if !res.IsError || !strings.Contains(errText(res), "not inside an agentd session") {

@@ -29,7 +29,7 @@ func askCmd() *cobra.Command {
 // handling can be tested without a daemon.
 func newAskCmd(do func(proto.SendArgs) (proto.Message, error)) *cobra.Command {
 	var options []string
-	var task, to string
+	var task, to, teamName string
 	cmd := &cobra.Command{
 		Use:   "ask TEXT...",
 		Short: "Ask the human a question, with optional answer options (sessions only)",
@@ -37,9 +37,16 @@ func newAskCmd(do func(proto.SendArgs) (proto.Message, error)) *cobra.Command {
 ordinary reply, typed into this session when it is idle (the reply body is the
 chosen option or free text). Only sessions may ask; --to defaults to the human
 the daemon runs as (human:<daemon user>). At most 8 --option values of 1..80
-characters. --task ties the question to one of your task ids.`,
+characters. --task ties the question to one of your task ids.
+
+With --team [TEAM] the question goes to a person of your team instead
+(--to @user or --to area:<area>; needs cap ask): a reviewer answers, your
+owner confirms, and only then the verified answer is typed in here.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("team") {
+				return runTeamAsk(cmd, teamName, to, strings.Join(args, " "), options, task) // teamask.go
+			}
 			m, err := do(proto.SendArgs{
 				To: to, Body: strings.Join(args, " "), Kind: mailbox.KindQuestion, Options: options, Task: task,
 			})
@@ -52,7 +59,9 @@ characters. --task ties the question to one of your task ids.`,
 	}
 	cmd.Flags().StringArrayVar(&options, "option", nil, "an answer option (repeatable, at most 8)")
 	cmd.Flags().StringVar(&task, "task", "", "task id this question relates to")
-	cmd.Flags().StringVar(&to, "to", "", `recipient "human:<name>" (default: the daemon's own user)`)
+	cmd.Flags().StringVar(&to, "to", "", `recipient "human:<name>" (default: the daemon's own user); with --team: @user or area:<area>`)
+	cmd.Flags().StringVar(&teamName, "team", "", "ask your team instead of your human (TEAM optional: the session's team)")
+	cmd.Flags().Lookup("team").NoOptDefVal = teamAskOwnTeam
 	return cmd
 }
 

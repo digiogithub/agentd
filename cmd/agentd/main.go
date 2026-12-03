@@ -37,6 +37,10 @@ func main() {
 		os.Exit(hcMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if err := newRootCmd().Execute(); err != nil {
+		var ec exitCodeError
+		if errors.As(err, &ec) {
+			os.Exit(ec.code) // a child's exit code (agentd lease exec), already reported
+		}
 		fmt.Fprintln(os.Stderr, "agentd:", err)
 		os.Exit(1)
 	}
@@ -53,7 +57,7 @@ func newRootCmd() *cobra.Command {
 		daemonCmd(), runCmd(), lsCmd(), attachCmd(), dumpCmd(), viewCmd(), chatCmd(), eventsCmd(), typeCmd(), actCmd(), killCmd(), rmCmd(),
 		sendCmd(), askCmd(), inboxCmd(), readCmd(), replyCmd(), peersCmd(), aliasesCmd(), shutdownCmd(),
 		versionCmd(), mcpCmd(), whoamiCmd(), purgeCmd(), serveCmd(), hcCmd(), turnsCmd(),
-		claimCmd(), queueCmd(), relayCmd(), taskCmd(), hooksCmd(), boardCmd(), noteCmd(), pushCmd(),
+		claimCmd(), queueCmd(), relayCmd(), teamCmd(), leaseCmd(), taskCmd(), hooksCmd(), boardCmd(), noteCmd(), pushCmd(),
 	)
 	return root
 }
@@ -148,6 +152,8 @@ func daemonCmd() *cobra.Command {
 func runCmd() *cobra.Command {
 	var harness, name, profile, size string
 	var envs []string
+	var teamSpec proto.TeamJoinSpec
+	var teamChannels, teamCaps []string
 	cmd := &cobra.Command{
 		Use:   "run [alias|path] [--harness claude|codex|pando|<bin>] [--name NAME] [--profile P] [--size COLSxROWS] [-- cmd...]",
 		Short: "Start an agent session in a project directory",
@@ -192,14 +198,27 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 			defer c.Close()
 			// The daemon resolves target + harness (aliases, label, default
 			// name/command/profile) so the CLI and the API share one path.
-			info, err := c.Run(proto.RunArgs{
+			ra := proto.RunArgs{
 				Name: name, Target: target, Harness: harness, Cwd: cwd, Cmd: argv,
 				EnvBase: os.Environ(), Env: env, Profile: profile, Cols: cols, Rows: rows,
-			})
+			}
+			if teamSpec.Team != "" || len(teamChannels) > 0 {
+				spec := teamSpec
+				spec.Channels, spec.Caps = splitList(teamChannels), splitList(teamCaps)
+				if len(spec.Channels) == 0 {
+					return fmt.Errorf("--team needs at least one --channel")
+				}
+				ra.Team = &spec
+			}
+			info, err := c.Run(ra)
 			if err != nil {
 				return runHint(err)
 			}
 			fmt.Printf("started %s (pid %d, profile %s) in %s\n", info.Name, info.Pid, info.Profile, info.Cwd)
+			if info.Team != nil {
+				fmt.Printf("joined team %s: #%s (caps %s)\n", info.Team.Team, strings.Join(info.Team.Channels, ", #"),
+					strings.Join(info.Team.Caps, ","))
+			}
 			return nil
 		},
 	}
@@ -209,6 +228,7 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 	f.StringVar(&profile, "profile", "", "harness profile for idle detection/injection (default: harness name)")
 	f.StringVar(&size, "size", "", "terminal size COLSxROWS (default: the profile's cols/rows, 160x50)")
 	f.StringArrayVarP(&envs, "env", "e", nil, "extra environment variable KEY=VALUE (repeatable)")
+	teamJoinFlags(cmd, &teamSpec, &teamChannels, &teamCaps, true)
 	return cmd
 }
 

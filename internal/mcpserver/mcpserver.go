@@ -11,7 +11,12 @@
 //     process; AGENTD_TOKEN as a fallback), so AGENTD_ID is not required and
 //     harnesses that start MCP servers with a filtered environment work;
 //   - agentd_tasks_set, agentd_task_update: the calling session reports its
-//     plan (task list) to the daemon (sessions only, like the mailbox tools).
+//     plan (task list) to the daemon (sessions only, like the mailbox tools);
+//   - agentd_team_send, agentd_team_roster, agentd_team_ask, agentd_lease_acquire,
+//     agentd_lease_renew, agentd_lease_release, agentd_lease_respond, agentd_leases: team channels
+//     and shared resources (advisory leases), registered always;
+//     the daemon answers forbidden "not joined to a team" for sessions that
+//     are not joined.
 //
 // There is deliberately no run/kill/type/attach over MCP: an agent must not
 // spawn or drive other agents' terminals directly.
@@ -230,6 +235,36 @@ type TasksOutput struct {
 	Tasks    []TaskItem `json:"tasks"`
 }
 
+// TeamSendInput is the input of agentd_team_send.
+type TeamSendInput struct {
+	To      string `json:"to" jsonschema:"team target: #<channel> (cap post), <user>/<session> or @<user> (cap direct), or a full team:<team>/... address"`
+	Body    string `json:"body" jsonschema:"message text (never secrets: outbound team messages are filtered and blocked)"`
+	Subject string `json:"subject,omitempty" jsonschema:"optional short subject"`
+}
+
+// TeamRosterInput is the (empty) input of agentd_team_roster.
+type TeamRosterInput struct{}
+
+// TeamRosterOutput is the output of agentd_team_roster (never keys).
+type TeamRosterOutput struct {
+	Team         string             `json:"team"`
+	Owner        string             `json:"owner" jsonschema:"your owner's team user name"`
+	Self         string             `json:"self" jsonschema:"your address in the team: <owner>/<session>"`
+	Channels     []string           `json:"channels" jsonschema:"channels you joined"`
+	Caps         []string           `json:"caps" jsonschema:"what you may do: post (channels), direct (people and sessions), ask, resources, board"`
+	Delivery     string             `json:"delivery"`
+	Members      []TeamMemberOutput `json:"members"`
+	TeamChannels []string           `json:"team_channels" jsonschema:"every channel of the team"`
+}
+
+// TeamMemberOutput is one team member.
+type TeamMemberOutput struct {
+	User    string   `json:"user"`
+	Display string   `json:"display,omitempty"`
+	Role    string   `json:"role"`
+	Areas   []string `json:"areas,omitempty" jsonschema:"areas this person reviews"`
+}
+
 // ---- descriptions (what the model reads) ----
 
 const (
@@ -266,6 +301,12 @@ const (
 	descTasksSet = "Report your plan (task list) to agentd so the human sees what you are doing on their dashboard. " +
 		"Replaces your whole list, in order (at most 50 tasks; status pending, in_progress, blocked, done or " +
 		"cancelled). Call it when you make or change your plan; keep ids stable. Use agentd_task_update for one task."
+	descTeamSend = "Send a message to your team (only when your owner joined you to a team): to #<channel> to post " +
+		"to a channel you joined, <user>/<session> or @<user> for a direct message (needs cap direct). It leaves " +
+		"this computer through the team hub and reaches other people's agents. Never include secrets, tokens or " +
+		"credentials: such messages are blocked. Replies come back like any message; answer team messages with agentd_reply."
+	descTeamRoster = "Show your team (only when your owner joined you to one): members with display name, role and " +
+		"areas, the channels you joined, your caps and every channel of the team. No keys."
 	descTaskUpdate = "Change one task of your reported plan: its status (e.g. in_progress when you start it, done " +
 		"when finished, blocked with a note saying what you need) and/or its note."
 )
@@ -301,6 +342,22 @@ func New(opts Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: &closedWorld}}, h.tasksSet)
 	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_task_update", Description: descTaskUpdate,
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: &closedWorld}}, h.taskUpdate)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_send", Description: descTeamSend,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.teamSend)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_roster", Description: descTeamRoster,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.teamRoster)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_ask", Description: descTeamAsk,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.teamAsk) // teamask.go
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_lease_acquire", Description: descLeaseAcquire,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.leaseAcquire) // teamlease.go
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_lease_renew", Description: descLeaseRenew,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.leaseRenew)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_lease_release", Description: descLeaseRelease,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.leaseRelease)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_lease_respond", Description: descLeaseRespond,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.leaseRespond)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_leases", Description: descLeases,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.leases)
 	if h.agentViewEnabled() {
 		mcp.AddTool(srv, &mcp.Tool{Name: "agentd_view", Description: descView,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.view)
@@ -597,4 +654,52 @@ func humanDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
+}
+
+// teamSend posts a team message. A relative target is completed with the
+// caller's team (from team_roster, which answers forbidden "not joined to a
+// team" for sessions that are not joined).
+func (h *handlers) teamSend(_ context.Context, _ *mcp.CallToolRequest, in TeamSendInput) (*mcp.CallToolResult, SendOutput, error) {
+	var out SendOutput
+	in.To = strings.TrimSpace(in.To)
+	if in.To == "" {
+		return nil, out, errors.New("'to' is required: #<channel>, <user>/<session> or @<user> (see agentd_team_roster)")
+	}
+	if strings.TrimSpace(in.Body) == "" {
+		return nil, out, errors.New("'body' is required")
+	}
+	err := h.asSession(func(c *client.Client) error {
+		r, err := c.TeamRoster("")
+		if err != nil {
+			return err
+		}
+		to := in.To
+		if !strings.HasPrefix(to, "team:") {
+			to = "team:" + r.Team + "/" + to
+		}
+		m, err := c.Send(proto.SendArgs{To: to, Subject: in.Subject, Body: in.Body})
+		out = SendOutput{ID: m.ID, To: m.Recipient, State: m.TeamState}
+		if out.State == "review" {
+			out.Warning = "held until your owner approves it"
+		}
+		return err
+	})
+	return nil, out, err
+}
+
+func (h *handlers) teamRoster(_ context.Context, _ *mcp.CallToolRequest, _ TeamRosterInput) (*mcp.CallToolResult, TeamRosterOutput, error) {
+	var out TeamRosterOutput
+	err := h.asSession(func(c *client.Client) error {
+		r, err := c.TeamRoster("")
+		if err != nil {
+			return err
+		}
+		out = TeamRosterOutput{Team: r.Team, Owner: r.User, Self: r.User + "/" + r.Name, Channels: r.Channels, Caps: r.Caps,
+			Delivery: r.Delivery, Members: []TeamMemberOutput{}, TeamChannels: r.TeamChannels}
+		for _, m := range r.Members {
+			out.Members = append(out.Members, TeamMemberOutput{User: m.User, Display: m.Display, Role: m.Role, Areas: m.Areas})
+		}
+		return nil
+	})
+	return nil, out, err
 }
