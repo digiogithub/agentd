@@ -416,6 +416,9 @@ type RunArgs struct {
 	Rows    uint16            `json:"rows,omitempty"`
 	// Labels are free key=value tags kept with the session (see op label).
 	Labels map[string]string `json:"labels,omitempty"`
+	// Team joins the session to team channels right after it starts
+	// (humans only; see team_join).
+	Team *TeamJoinSpec `json:"team,omitempty"`
 }
 
 // SessionInfo describes a session (result of run, element of ls).
@@ -462,6 +465,8 @@ type SessionInfo struct {
 	// Tasks summarizes the plan the agent reported (op tasks_set); nil
 	// when it never reported one.
 	Tasks *TaskSummary `json:"tasks,omitempty"`
+	// Team is the session's team membership (nil when not joined).
+	Team *TeamSessionInfo `json:"team,omitempty"`
 }
 
 // TurnRecord is one finished turn of a session (op turns, event
@@ -787,6 +792,12 @@ type Message struct {
 	Kind    string   `json:"kind,omitempty"`
 	Options []string `json:"options,omitempty"`
 	Task    string   `json:"task,omitempty"`
+	// Origin is the team address of an inbound team message, Channel its
+	// channel; TeamState the state of an outbound one (pending, review,
+	// sent, failed).
+	Origin    string `json:"origin,omitempty"`
+	Channel   string `json:"channel,omitempty"`
+	TeamState string `json:"team_state,omitempty"`
 	// Warning is set by the daemon when the operation succeeded with a caveat
 	// (e.g. a reply to a sender that is not a known mailbox).
 	Warning string `json:"warning,omitempty"`
