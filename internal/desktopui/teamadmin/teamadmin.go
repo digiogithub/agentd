@@ -225,8 +225,87 @@ func AddDevice(head *team.Roster, d proto.TeamPendingDevice) (Update, error) {
 	})
 }
 
+// GeneralChannel is the channel every genesis roster declares.
+const GeneralChannel = "general"
+
+// ChannelOption adjusts the channel AddChannel creates.
+type ChannelOption func(*team.Channel)
+
+// WithMembers restricts the channel to these users ("*" = everyone).
+func WithMembers(users ...string) ChannelOption {
+	return func(c *team.Channel) { c.Members = users }
+}
+
+// AddChannel returns head's body + a channel as version+1. The default is a
+// team-wide channel the whole team reads and posts to (members and post
+// "*", as the genesis #general). Unknown fields of the head body are kept.
+func AddChannel(head *team.Roster, name string, opts ...ChannelOption) (Update, error) {
+	if !team.ValidName(name) {
+		return Update{}, fmt.Errorf("nombre de canal %q no válido: usa a-z, 0-9, punto, guion o guion bajo (máx. 64)", name)
+	}
+	for _, c := range head.Body.Channels {
+		if c.Name == name {
+			return Update{}, fmt.Errorf("el canal #%s ya existe", name)
+		}
+	}
+	ch := team.Channel{Name: name, Members: []string{"*"}, Post: []string{"*"}}
+	for _, o := range opts {
+		o(&ch)
+	}
+	cr, err := json.Marshal(ch)
+	if err != nil {
+		return Update{}, err
+	}
+	return patch(head, func(o rawObj) error {
+		var chans []json.RawMessage
+		if raw, ok := o["channels"]; ok {
+			if err := json.Unmarshal(raw, &chans); err != nil {
+				return err
+			}
+		}
+		var err error
+		o["channels"], err = json.Marshal(append(chans, cr))
+		return err
+	})
+}
+
+// RemoveChannel returns head's body without the channel as version+1.
+// Unknown fields of the head body and of the other channels are kept.
+func RemoveChannel(head *team.Roster, name string) (Update, error) {
+	return patch(head, func(o rawObj) error {
+		var chans []json.RawMessage
+		if raw, ok := o["channels"]; ok {
+			if err := json.Unmarshal(raw, &chans); err != nil {
+				return err
+			}
+		}
+		var kept []json.RawMessage
+		for _, cr := range chans {
+			co, err := decodeObj(cr)
+			if err != nil {
+				return err
+			}
+			var n string
+			_ = json.Unmarshal(co["name"], &n)
+			if n != name {
+				kept = append(kept, cr)
+			}
+		}
+		if len(kept) == len(chans) {
+			return fmt.Errorf("el canal #%s no existe", name)
+		}
+		if len(kept) == 0 {
+			delete(o, "channels")
+			return nil
+		}
+		var err error
+		o["channels"], err = json.Marshal(kept)
+		return err
+	})
+}
+
 // GenesisBody is roster version 1: this user as admin with this daemon's host
-// key and this computer as admin device.
+// key and this computer as admin device, plus a team-wide #general channel.
 func GenesisBody(teamName, user, display, hostKey, hostLabel string, dev devicekey.Info, devName string) (team.RosterBody, error) {
 	if hostKey == "" {
 		return team.RosterBody{}, ErrNoHost
@@ -235,7 +314,10 @@ func GenesisBody(teamName, user, display, hostKey, hostLabel string, dev devicek
 		User: user, Display: display, Role: team.RoleAdmin,
 		Hosts:   []team.Host{{Key: hostKey, Label: hostLabel}},
 		Devices: []team.Device{{KID: dev.KID, Pub: dev.Pub(), Name: devName, HW: dev.HW, Level: dev.Level, Admin: true}},
-	}}}
+	}},
+		// Same as the mobile app's genesis: a team-wide #general, so agents can
+		// join a channel right away.
+		Channels: []team.Channel{{Name: GeneralChannel, Members: []string{"*"}, Post: []string{"*"}}}}
 	return b, b.Validate()
 }
 

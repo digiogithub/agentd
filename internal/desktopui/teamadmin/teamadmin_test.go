@@ -186,3 +186,42 @@ func TestPatchKeepsUnknownFields(t *testing.T) {
 		t.Errorf("devices %d", n)
 	}
 }
+
+func TestGenesisHasGeneralAndChannelsChain(t *testing.T) {
+	c, info, m := genesis(t)
+	head := c.Head()
+	if len(head.Body.Channels) != 1 || head.Body.Channels[0].Name != "general" || head.Body.Channels[0].Members[0] != "*" {
+		t.Fatalf("channels %+v", head.Body.Channels)
+	}
+	k, _, _ := m.Load()
+	_ = info
+	u, err := AddChannel(head, "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Body.Version != 2 || len(u.Body.Channels) != 2 || u.Body.Channels[1].Name != "ops" {
+		t.Fatalf("body %+v", u.Body)
+	}
+	n, err := Sign(k, head, u, time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := team.SignedRoster{
+		RosterStatement: team.RosterStatement{Team: n.Statement.Team, Version: 2, Prev: n.Statement.Prev, Body: n.Statement.Body, IssuedAt: n.Statement.IssuedAt},
+		Signature:       team.Signature{KID: n.Statement.KID, Sig: n.Statement.Sig}}
+	if err := c.Accept(st, n.Raw); err != nil {
+		t.Fatalf("Accept: %v", err)
+	}
+	for _, bad := range []string{"general", "Bad Name", "", "x/y"} {
+		if _, err := AddChannel(c.Head(), bad); err == nil {
+			t.Errorf("AddChannel(%q) accepted", bad)
+		}
+	}
+	r, err := RemoveChannel(c.Head(), "ops")
+	if err != nil || len(r.Body.Channels) != 1 || r.Body.Version != 3 {
+		t.Fatalf("remove: %v %+v", err, r.Body)
+	}
+	if _, err := RemoveChannel(c.Head(), "nope"); err == nil {
+		t.Error("removed a missing channel")
+	}
+}

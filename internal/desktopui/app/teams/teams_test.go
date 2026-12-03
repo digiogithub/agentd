@@ -343,3 +343,42 @@ func TestKeyLocationNote(t *testing.T) {
 		e.Has(tc.want)
 	}
 }
+
+func TestAddChannelSignsNextRoster(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("CANALES") })
+	e.Has("Sin canales")
+	e.Click("Añadir canal a acme")
+	e.Has("roster v2")
+	e.Fill("Nombre del canal", "general")
+	e.Click("Confirmar firmar y añadir canal")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 })
+	props := e.F.TeamProposals()
+	if len(props) != 1 || !props[0].Accepted || props[0].Statement.Version != 2 {
+		t.Fatalf("proposals %+v", props)
+	}
+	c := e.F.TeamChain("estudio", "acme")
+	if ch := c.Head().Body.Channels; len(ch) != 1 || ch[0].Name != "general" {
+		t.Fatalf("channels %+v", ch)
+	}
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("#general") && e.UI.HasText("todo el equipo") }) {
+		t.Fatalf("channel not listed; texts %q", e.UI.Texts())
+	}
+}
+
+func TestNonAdminCannotAddChannel(t *testing.T) {
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		boss, _ := team.GenerateDeviceKey()
+		spki, _ := team.MarshalPublicKey(&boss.PublicKey)
+		adm := team.Member{User: "boss", Role: team.RoleAdmin, Hosts: []team.Host{{Key: fake.FakeHostKey(9), Label: "boss-pc"}},
+			Devices: []team.Device{{KID: team.KeyID(spki), Pub: team.EncodeB64(spki), Name: "boss", Level: team.LevelSoftware, Admin: true}}}
+		if err := e.F.SeedTeam(fake.TeamSeed{Host: "estudio", Team: "solo", User: "luis", Role: team.RoleMember, HostKey: fake.FakeHostKey(7),
+			HostLabel: "estudio", Admin: boss, Members: []team.Member{adm}}); err != nil {
+			e.T.Fatal(err)
+		}
+	})
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("solo") && e.UI.HasText("CANALES") })
+	if e.UI.HasText("Añadir canal a solo") {
+		t.Fatal("a member sees Añadir canal")
+	}
+}

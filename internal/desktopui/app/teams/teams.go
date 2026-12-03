@@ -65,6 +65,7 @@ const (
 	dApproveMember
 	dApproveDevice
 	dGenesis
+	dChannel
 )
 
 // dialogState is the one open dialog.
@@ -80,6 +81,7 @@ type dialogState struct {
 	user   string
 	disp   string
 	expiry string
+	chName string // dChannel: the new channel's name
 	busy   bool
 	err    string
 }
@@ -380,6 +382,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 		})
 		if tv.roster != nil {
 			v.membersTable(c, t, tv.roster)
+			v.channelsSection(c, t, h, tv, isAdmin)
 		} else if tv.rosterErr != "" {
 			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
 		}
@@ -647,6 +650,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.approveDialog(c, t, d, &open)
 	case dGenesis:
 		v.genesisDialog(c, t, d, &open)
+	case dChannel:
+		v.channelDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil
@@ -932,6 +937,131 @@ func (v *View) doGenesis(d *dialogState) {
 				v.dlg = nil
 			}
 			a.Toasts.Success("Equipo creado: roster v1 firmado")
+			v.load(host.ID)
+		})
+	})
+}
+
+// channelDetail describes who a channel is for.
+func channelDetail(ch team.Channel) string {
+	who := "todo el equipo"
+	if !(len(ch.Members) == 0 || (len(ch.Members) == 1 && ch.Members[0] == "*")) {
+		who = "Miembros: " + strings.Join(ch.Members, ", ")
+	}
+	if ch.Group != "" {
+		who += " · grupo " + ch.Group
+	}
+	if ch.Frozen {
+		who += " · congelado"
+	}
+	return who
+}
+
+// channelsSection lists the roster channels; admins can add one.
+func (v *View) channelsSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView, isAdmin bool) {
+	ui.Row(c).Padding(8, 14, 4, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "CANALES").FontSize(11).FontWeight(600).TextColor(t.Muted).Grow(1)
+		if isAdmin && kit.Button(c.Key("addchan"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconPlus, Label: "Añadir canal", Height: 32,
+			Aria: "Añadir canal a " + tv.st.Team}).Clicked() {
+			v.dlg = &dialogState{kind: dChannel, host: h, team: tv}
+		}
+	})
+	if len(tv.roster.Body.Channels) == 0 {
+		ui.Text(c, "Sin canales: los agentes no pueden unirse a ninguno todavía.").FontSize(12).TextColor(t.Muted).Padding(0, 14, 8, 14)
+		return
+	}
+	for _, ch := range tv.roster.Body.Channels {
+		cc := c.Key("ch:" + ch.Name)
+		ui.Row(cc).MinHeight(40).Padding(6, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Text(cc, "#"+ch.Name).FontSize(14).Font(kit.MonoFamily())
+			ui.Text(cc, channelDetail(ch)).FontSize(12).TextColor(t.Muted)
+		})
+	}
+}
+
+func (v *View) channelDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	var notAdmin error
+	if d.team.roster != nil && v.key.has {
+		notAdmin = teamadmin.CheckAdmin(d.team.roster, v.key.info.KID)
+	} else if !v.key.has {
+		notAdmin = &teamadmin.NotAdminError{Reason: "Este equipo aún no tiene clave de dispositivo: regístralo primero con «Registrar este equipo»."}
+	}
+	kit.Dialog(c.Key("channel-dialog"), open, kit.DialogOpts{Title: "Añadir canal a " + d.team.st.Team, Width: 520,
+		Description: "Se firmará el roster v" + strconv.FormatUint(d.team.roster.Body.Version+1, 10) +
+			" con la clave de este equipo. El canal es de todo el equipo.",
+		Body: func() {
+			if notAdmin != nil {
+				ui.Text(c, notAdmin.Error()).FontSize(13).TextColor(t.Danger)
+				return
+			}
+			kit.Field(c, "Nombre del canal (a-z, 0-9, . _ -)", func() {
+				kit.Input(c.Key("channel-name"), &d.chName, "general", true).Label("Nombre del canal")
+			})
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Firmar y añadir"
+			if d.busy {
+				label = "Firmando…"
+			}
+			if kit.Button(c.Key("channel-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Aria: "Confirmar firmar y añadir canal", Height: 36,
+				Disabled: d.busy || notAdmin != nil}).Clicked() && !d.busy && notAdmin == nil {
+				v.doChannel(d)
+			}
+		}})
+}
+
+func (v *View) doChannel(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	host, tv, name := d.host, d.team, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d.chName), "#"))
+	now := v.Now()
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		err := func() error {
+			priv, info, err := v.ensureKey()
+			if err != nil {
+				return err
+			}
+			res, err := a.Backend.TeamMembers(ctx, host.ID, tv.st.Team)
+			if err != nil {
+				return err
+			}
+			head, err := teamadmin.ParseHead(res)
+			if err != nil {
+				return err
+			}
+			if err := teamadmin.CheckAdmin(head, info.KID); err != nil {
+				return err
+			}
+			body, err := teamadmin.AddChannel(head, name)
+			if err != nil {
+				return err
+			}
+			next, err := teamadmin.Sign(priv, head, body, now)
+			if err != nil {
+				return err
+			}
+			_, err = a.Backend.TeamRosterPropose(ctx, host.ID, tv.st.Team, next.Statement, next.Body)
+			return err
+		}()
+		a.Update(func() {
+			d.busy = false
+			if err != nil {
+				d.err = app.ErrorText(err)
+				var na *teamadmin.NotAdminError
+				if errors.As(err, &na) {
+					d.err = na.Reason
+				}
+				a.Toasts.Error("No se pudo añadir el canal", d.err)
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			a.Toasts.Success("Canal #" + name + " añadido: roster firmado y enviado")
 			v.load(host.ID)
 		})
 	})

@@ -30,7 +30,7 @@ The daemon and the `agentd` CLI never import anything here:
 | `provision/` | Detect script, install plan and steps (agentd `install.sh` + `SHA256SUMS`, systemd user unit, `[herdr] listen`, MCP snippets, agent CLIs); port of agentd-app `lib/src/provision` | no |
 | `natives/` | libghostty-vt embedded per platform (go:embed); `Install` extracts it to `<user cache>/agentd-desktop/natives/<sha>/` and sets `$MYGO_GHOSTTY_VT` before the terminal loads | no |
 | `devicekey/` | This computer's team device key (ES256 / P-256): `Store` interface (`Load`, `Create`), `Keyring` store (OS keychain via go-keyring, service `agentd-desktop`, account `team-device-key`), `Default(dir)` (keychain, else the `File` store `team_device_key.pem`, PKCS#8, 0600, in `remote.Dir()`; `Located.Backend()` says which and why; a legacy file is migrated into the keychain once, removed only after a verified read-back), `Memory` store for tests and the fake mode. HW=false, level `software` | **no** |
-| `teamadmin/` | Pure roster work of Ajustes > Equipos: `ParseHead` (team_members answer to a verified roster), `CheckAdmin` (why this device cannot sign), `AddMember`/`AddDevice` (roster N+1), `GenesisBody`, `Sign` (roster statement with the device key; exact compact `json.Marshal` bytes kept for hashing and sending) | **no** |
+| `teamadmin/` | Pure roster work of Ajustes > Equipos: `ParseHead` (team_members answer to a verified roster), `CheckAdmin` (why this device cannot sign), `AddMember`/`AddDevice`/`AddChannel`/`RemoveChannel` (roster N+1), `GenesisBody`, `Sign` (roster statement with the device key; exact compact `json.Marshal` bytes kept for hashing and sending) | **no** |
 | `teamask/` | Pure signing of cross-ask decisions (design team-channels §5, §10): `SignReview` (approve / changes / reject over a `pending_reviewer` ask) and `SignConfirm` (owner confirmation over the stored review, or the `owner_first` pre-approval with review `-`), both with the device key and checked with `team.CheckReview` / `CheckConfirm` against the head roster before returning; `ErrKeyNotInRoster` / `ErrExpired` / `ErrStale` have Spanish UI messages | **no** |
 | `chatfmt/` | Pure Chat text parsing, no MyGo: `Split` finds tables in an assistant block (box-drawing light/heavy/double, columns from the border junctions, wrapped cell fragments joined with a space, header = first row before a separator, markdown pipe tables with alignment; anything inconsistent stays plain text), `Linkify`/`TrimURL` (http/https, trailing punctuation trimmed unless balanced), `OpenURL` (xdg-open / open, replaceable in tests) | no |
 | `kit/` | Palette of the mockups -> `ui.Theme`, embedded fonts (Inter, JetBrains Mono, Atkinson Hyperlegible Next, Literata; OFL 1.1, license texts in `kit/fonts/OFL-*.txt`, embedded too), lucide icon subset (`kit/icons`, ISC), base components | yes |
@@ -204,7 +204,11 @@ teams (state, role, roster version, members with devices, hosts and areas), `Uni
 link is shown as copyable text), `Pausar` / `Reanudar`. Admins see the pending members and devices; `Aprobar` builds
 roster N+1, signs it with this computer's device key (which must be an admin device of the current roster, else the
 dialog explains why) and calls `TeamRosterPropose`. `Crear equipo` signs the genesis roster of a team that has none
-(this user as admin, this daemon's host key, this computer as admin device). Known gap: the daemon does not expose its
+(this user as admin, this daemon's host key, this computer as admin device, plus a team-wide `#general` channel with
+members and post `*`, the same genesis as the mobile app). **Canales**: under the members, the roster channels (`#name`,
+"todo el equipo" or the member list, grupo, congelado); admins get `Añadir canal` (name `[a-z0-9._-]{1,64}`, unique),
+which builds roster N+1 with `teamadmin.AddChannel` and signs and proposes it like `Aprobar`; others see the list
+read-only. Known gap: the daemon does not expose its
 own host key (`team_pending` is admin-only and a team without roster has no admin), so `Crear equipo` reports that
 instead of guessing. Ask cards come with the cross-ask story.
 
