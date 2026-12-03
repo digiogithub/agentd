@@ -39,7 +39,7 @@ func TestMigrateV3Database(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	if v, err := s.SchemaVersion(ctx); err != nil || v != 4 {
+	if v, err := s.SchemaVersion(ctx); err != nil || v != len(migrations) {
 		t.Fatalf("schema version = %d, %v", v, err)
 	}
 	m2, err := s.Get(ctx, 2)

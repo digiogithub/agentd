@@ -393,7 +393,7 @@ func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
 func (l *Loop) inject(ctx context.Context, tgt Target, p config.Profile, m mailbox.Message, log *slog.Logger) error {
 	start := l.now()
 	res, err := inject.Input(ctx, tgt, p, inject.Request{
-		Text:   FormatNotice(m, p),
+		Text:   NoticeFor(m, p),
 		Needle: noticePrefix(m),
 		Submit: true,
 		Guard: func() error {
@@ -417,7 +417,33 @@ var errNotIdle = errors.New("target no longer idle")
 
 // noticePrefix is the start of m's notice, used to verify a paste.
 func noticePrefix(m mailbox.Message) string {
+	if m.Kind == mailbox.KindTeamAnswer {
+		return TeamAskNoticePrefix(m)
+	}
+	if m.Kind == mailbox.KindTeamNotice {
+		return TeamNoticePrefix(m)
+	}
+	if m.Origin != "" {
+		return fmt.Sprintf("[agentd team #%d from", m.ID)
+	}
 	return fmt.Sprintf("[agentd msg #%d from", m.ID)
+}
+
+// NoticeFor is the notice of m: FormatTeamNotice for a message with a team
+// origin (from = the origin without "team:<team>/": "<user>/<session>" or
+// "@<user>"), FormatNotice otherwise.
+func NoticeFor(m mailbox.Message, p config.Profile) string {
+	if m.Kind == mailbox.KindTeamAnswer || m.Kind == mailbox.KindTeamNotice {
+		return Sanitize(m.Body) // composed by the daemon from verified parts (team ask answer, lease notice)
+	}
+	if m.Origin == "" {
+		return FormatNotice(m, p)
+	}
+	from := strings.TrimPrefix(m.Origin, mailbox.TeamPrefix)
+	if _, rest, ok := strings.Cut(from, "/"); ok {
+		from = rest
+	}
+	return FormatTeamNotice(m, from, m.Channel, p)
 }
 
 // PasteVisible reports whether needle appears in screen, ignoring all

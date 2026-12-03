@@ -70,6 +70,15 @@ type Message struct {
 	Kind    string   `json:"kind,omitempty"`
 	Options []string `json:"options,omitempty"`
 	Task    string   `json:"task,omitempty"`
+	// Origin is the team address a message came from (team messages only).
+	// GID is its global id (inbound: hub id; outbound: client gid). TeamState
+	// is the outbound state: pending|review|sent|failed ("" = not a team message).
+	Origin    string `json:"origin,omitempty"`
+	GID       string `json:"gid,omitempty"`
+	TeamState string `json:"team_state,omitempty"`
+	// Channel is the team channel an inbound team message was posted to
+	// (without "#"; "" for direct messages and local mail).
+	Channel string `json:"channel,omitempty"`
 }
 
 // KindQuestion is the Message.Kind of a question to a human.
@@ -220,6 +229,24 @@ var migrations = []string{
 	ALTER TABLE messages ADD COLUMN options TEXT;
 	ALTER TABLE messages ADD COLUMN task TEXT;
 	CREATE INDEX messages_kind_state ON messages(kind, state) WHERE kind <> '';`,
+
+	// v5: team messages. Plain ADD COLUMNs again (ids and the AUTOINCREMENT
+	// counter untouched) plus the outbound queue.
+	`ALTER TABLE messages ADD COLUMN origin TEXT;
+	ALTER TABLE messages ADD COLUMN gid TEXT;
+	ALTER TABLE messages ADD COLUMN team_state TEXT;
+	CREATE UNIQUE INDEX messages_gid ON messages(gid) WHERE gid IS NOT NULL;
+	CREATE TABLE team_outbox (
+		id         INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+		team       TEXT NOT NULL,
+		attempts   INTEGER NOT NULL DEFAULT 0,
+		next_at    INTEGER NOT NULL,
+		last_error TEXT
+	);
+	CREATE INDEX team_outbox_next_at ON team_outbox(next_at);`,
+
+	// v6: the channel an inbound team message was posted to (notice text).
+	`ALTER TABLE messages ADD COLUMN channel TEXT;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -295,13 +322,17 @@ func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 }
 
 const selectCols = `id, sender, recipient, subject, body, reply_to, state, attempts,
-	created_at, delivered_at, read_at, replied_at, queue, claimed_at, kind, options, task`
+	created_at, delivered_at, read_at, replied_at, queue, claimed_at, kind, options, task,
+	origin, gid, team_state, channel`
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanMessage(r rowScanner) (Message, error) {
+func scanMessage(r rowScanner) (Message, error) { return scanMessageWith(r) }
+
+// scanMessageWith scans a message row followed by extra destination columns.
+func scanMessageWith(r rowScanner, extra ...any) (Message, error) {
 	var (
 		m                     Message
 		replyTo               sql.NullInt64
@@ -311,10 +342,13 @@ func scanMessage(r rowScanner) (Message, error) {
 		queue                 sql.NullString
 		claimed               sql.NullInt64
 		options, task         sql.NullString
+		origin, gid, tstate   sql.NullString
+		channel               sql.NullString
 	)
-	if err := r.Scan(&m.ID, &m.Sender, &m.Recipient, &m.Subject, &m.Body, &replyTo,
+	dest := []any{&m.ID, &m.Sender, &m.Recipient, &m.Subject, &m.Body, &replyTo,
 		&state, &m.Attempts, &created, &delivered, &read, &repl, &queue, &claimed,
-		&m.Kind, &options, &task); err != nil {
+		&m.Kind, &options, &task, &origin, &gid, &tstate, &channel}
+	if err := r.Scan(append(dest, extra...)...); err != nil {
 		return Message{}, err
 	}
 	if replyTo.Valid {
@@ -332,6 +366,7 @@ func scanMessage(r rowScanner) (Message, error) {
 		_ = json.Unmarshal([]byte(options.String), &m.Options)
 	}
 	m.Task = task.String
+	m.Origin, m.GID, m.TeamState, m.Channel = origin.String, gid.String, tstate.String, channel.String
 	return m, nil
 }
 
