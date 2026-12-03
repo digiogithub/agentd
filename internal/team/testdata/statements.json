@@ -1,0 +1,319 @@
+{
+  "description": "agentd team statements (docs/design/team-channels.md §4-§6). statement = bytes to sign/hash (UTF-8, every line ends with \\n); every hash is over the statement bytes only, never the wire object. Signatures are RFC 6979 deterministic here; real signatures are randomized.",
+  "algorithm": "ES256: ECDSA P-256 over SHA-256(statement), ASN.1 DER signature, base64url without padding",
+  "kid_rule": "kid = \"k\" + lowercase base32 (RFC 4648, no padding) of SHA-256(SPKI DER), first 16 characters",
+  "time_layout": "2006-01-02T15:04:05Z",
+  "keys": [
+    {
+      "name": "ana-desktop",
+      "private_scalar_hex": "f3280aaefed1e7a747fddf8fdf60e230fa5ad3054d4fa0a9216b4b155ac6e052",
+      "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6bcKeIy-zGGqtR4io-QGPVBmrmfIeLnHd7HW4jZQASE2TVfiIB2EoU7uApcZNngrZwPlymx8CWZGzuAOAh1Xg",
+      "kid": "k3aw3phacxi7dppbj"
+    },
+    {
+      "name": "beto-phone",
+      "private_scalar_hex": "81874924bdb679c0a94b1a607c478b909d917b9489cce69c1611cec674ca0d1d",
+      "spki_der_b64url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8VIQhfhnSCvbLM_VwhR88_-NIKFLGXn7E3ceN1jvixfAOoVwLnbvWDBNhW2ES_fo0Rnfe3GXBjoDqOL5nsaoDw",
+      "kid": "kuep77d22bucwp53m"
+    }
+  ],
+  "statements": [
+    {
+      "name": "ask with options and task",
+      "type": "ask",
+      "fields": {
+        "team": "acme",
+        "ask": "a17",
+        "from": "ana/claude@api",
+        "to": "area:db",
+        "question": "May I add an index on users(email)?\nIt locks for ~2s.",
+        "options": [
+          "yes",
+          "no"
+        ],
+        "task": "t3",
+        "created": "2026-12-02T10:00:00Z"
+      },
+      "statement": "agentd-team/1 ask\nteam=acme\nask=a17\nfrom=ana/claude@api\nto=area:db\nquestion=bf57eeaeaa294d6a153a2fceb42c293b5ea0e223dff1ef7a15522dca5ffe0f62\noptions=d1bc17d6f2effe97545e86e45222573cf80ee7ac58531c8830961a863d1bae3f\ntask=t3\ncreated=2026-12-02T10:00:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312061736b0a7465616d3d61636d650a61736b3d6131370a66726f6d3d616e612f636c61756465406170690a746f3d617265613a64620a7175657374696f6e3d626635376565616561613239346436613135336132666365623432633239336235656130653232336466663165663761313535323264636135666665306636320a6f7074696f6e733d643162633137643666326566666539373534356538366534353232323537336366383065653761633538353331633838333039363161383633643162616533660a7461736b3d74330a637265617465643d323032362d31322d30325431303a30303a30305a0a",
+      "statement_sha256": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+      "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a"
+    },
+    {
+      "name": "ask without options or task (empty values)",
+      "type": "ask",
+      "fields": {
+        "team": "acme",
+        "ask": "a18",
+        "from": "ana/codex@web",
+        "to": "@beto",
+        "question": "¿Puedo borrar la caché?",
+        "created": "2026-12-02T10:01:00Z"
+      },
+      "statement": "agentd-team/1 ask\nteam=acme\nask=a18\nfrom=ana/codex@web\nto=@beto\nquestion=1dc142981608ac81e3b031b1060582553e70895d37dafc1c8eeb056faf7f391d\noptions=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\ntask=\ncreated=2026-12-02T10:01:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f312061736b0a7465616d3d61636d650a61736b3d6131380a66726f6d3d616e612f636f646578407765620a746f3d406265746f0a7175657374696f6e3d316463313432393831363038616338316533623033316231303630353832353533653730383935643337646166633163386565623035366661663766333931640a6f7074696f6e733d653362306334343239386663316331343961666266346338393936666239323432376165343165343634396239333463613439353939316237383532623835350a7461736b3d0a637265617465643d323032362d31322d30325431303a30313a30305a0a",
+      "statement_sha256": "0a554facd7dc51eebcda53fd45d36b084fa373441b6acd015134920ff6dd8e9e",
+      "qhash": "0a554facd7dc51eebcda53fd45d36b084fa373441b6acd015134920ff6dd8e9e"
+    },
+    {
+      "name": "review approve (text = sha256 of \"OK, run it after 22:00\")",
+      "type": "review",
+      "fields": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "approve",
+        "text": "5a1653e181f8649d8130239c21a21897b505611c4ed162c1c6af8bc9e377643f",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z"
+      },
+      "statement": "agentd-team/1 review\nteam=acme\nask=a17\nqhash=9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a\nreviewer=beto\ndecision=approve\ntext=5a1653e181f8649d8130239c21a21897b505611c4ed162c1c6af8bc9e377643f\nat=2026-12-02T10:05:00Z\nexpires=2026-12-03T10:00:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f31207265766965770a7465616d3d61636d650a61736b3d6131370a71686173683d396266313462653739343536303533623432643666636564323764333664353362643930633562303361363363313935396338373962303534353261343636610a72657669657765723d6265746f0a6465636973696f6e3d617070726f76650a746578743d356131363533653138316638363439643831333032333963323161323138393762353035363131633465643136326331633661663862633965333737363433660a61743d323032362d31322d30325431303a30353a30305a0a657870697265733d323032362d31322d30335431303a30303a30305a0a",
+      "statement_sha256": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+      "signer": "beto-phone",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "approve",
+        "text": "5a1653e181f8649d8130239c21a21897b505611c4ed162c1c6af8bc9e377643f",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z",
+        "kid": "kuep77d22bucwp53m",
+        "sig": "MEUCIQChQl6RWQKOtfrGrIrbUNO0KiwKyjluvRI6lJAuAa9tqAIgbfVH6AlVpEm3XQ63yYZFcWCGQYnXl9PQUx71GcXg-Jo"
+      }
+    },
+    {
+      "name": "review changes with empty text",
+      "type": "review",
+      "fields": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "changes",
+        "text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z"
+      },
+      "statement": "agentd-team/1 review\nteam=acme\nask=a17\nqhash=9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a\nreviewer=beto\ndecision=changes\ntext=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nat=2026-12-02T10:05:00Z\nexpires=2026-12-03T10:00:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f31207265766965770a7465616d3d61636d650a61736b3d6131370a71686173683d396266313462653739343536303533623432643666636564323764333664353362643930633562303361363363313935396338373962303534353261343636610a72657669657765723d6265746f0a6465636973696f6e3d6368616e6765730a746578743d653362306334343239386663316331343961666266346338393936666239323432376165343165343634396239333463613439353939316237383532623835350a61743d323032362d31322d30325431303a30353a30305a0a657870697265733d323032362d31322d30335431303a30303a30305a0a",
+      "statement_sha256": "d4ec4c18b6d01df23adc52c77abbf20c1342ed3d9643c8a0348b04afbf9d7f9b",
+      "signer": "beto-phone",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "changes",
+        "text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z",
+        "kid": "kuep77d22bucwp53m",
+        "sig": "MEUCIQD-tROX-uUROzF-OFJcBSRj5YeKjnLkTjegloE5ukMRWwIgN3RKNU4eqsn-AeHjcclIV78mS6oR7g38dwT-w1mE0gM"
+      }
+    },
+    {
+      "name": "confirm of the approve review, no owner text",
+      "type": "confirm",
+      "fields": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "owner": "ana",
+        "review": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+        "decision": "confirm",
+        "text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "at": "2026-12-02T10:06:00Z"
+      },
+      "statement": "agentd-team/1 confirm\nteam=acme\nask=a17\nqhash=9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a\nowner=ana\nreview=57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e\ndecision=confirm\ntext=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nat=2026-12-02T10:06:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f3120636f6e6669726d0a7465616d3d61636d650a61736b3d6131370a71686173683d396266313462653739343536303533623432643666636564323764333664353362643930633562303361363363313935396338373962303534353261343636610a6f776e65723d616e610a7265766965773d353732333264663538666335316433383363643963373833363834313065353837636336376638336238393436633138613133363461643863383662326331650a6465636973696f6e3d636f6e6669726d0a746578743d653362306334343239386663316331343961666266346338393936666239323432376165343165343634396239333463613439353939316237383532623835350a61743d323032362d31322d30325431303a30363a30305a0a",
+      "statement_sha256": "9af6ba1c9c78a04fcac60ab77cb86bde63cc91641f3ec141e5df9478a82225e2",
+      "signer": "ana-desktop",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "owner": "ana",
+        "review": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+        "decision": "confirm",
+        "text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "at": "2026-12-02T10:06:00Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEQCIA8elRQqEqFfV2Vy3VlfqHD23H8DYh7iyrFMO0noniLoAiBvZGR7U3zf9yNThhQVYvnoOpgA8q7_KJZOrOZC9rjKuw"
+      }
+    },
+    {
+      "name": "confirm reject with owner text \"Not today\"",
+      "type": "confirm",
+      "fields": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "owner": "ana",
+        "review": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+        "decision": "reject",
+        "text": "e54eb51617b3c6c91de96d14bdd6fe8b22c57cc96e075d2e36fd48672eaa154b",
+        "at": "2026-12-02T10:06:00Z"
+      },
+      "statement": "agentd-team/1 confirm\nteam=acme\nask=a17\nqhash=9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a\nowner=ana\nreview=57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e\ndecision=reject\ntext=e54eb51617b3c6c91de96d14bdd6fe8b22c57cc96e075d2e36fd48672eaa154b\nat=2026-12-02T10:06:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f3120636f6e6669726d0a7465616d3d61636d650a61736b3d6131370a71686173683d396266313462653739343536303533623432643666636564323764333664353362643930633562303361363363313935396338373962303534353261343636610a6f776e65723d616e610a7265766965773d353732333264663538666335316433383363643963373833363834313065353837636336376638336238393436633138613133363461643863383662326331650a6465636973696f6e3d72656a6563740a746578743d653534656235313631376233633663393164653936643134626464366665386232326335376363393665303735643265333666643438363732656161313534620a61743d323032362d31322d30325431303a30363a30305a0a",
+      "statement_sha256": "e15cf0f997c85856338d37de1a02c6535e2b201db44414a1b9f1b101866eb127",
+      "signer": "ana-desktop",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "owner": "ana",
+        "review": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+        "decision": "reject",
+        "text": "e54eb51617b3c6c91de96d14bdd6fe8b22c57cc96e075d2e36fd48672eaa154b",
+        "at": "2026-12-02T10:06:00Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEQCIEuVIA-YhtesrUtZnjxPEFbrPHZiJCaghuoWswRhgBytAiB95-kDfCgGoH40UWDN62R4dSswcTJIPOs1fookJGwatQ"
+      }
+    },
+    {
+      "name": "force_release",
+      "type": "force_release",
+      "fields": {
+        "team": "acme",
+        "resource": "staging-db",
+        "lease": "l42",
+        "by": "ana",
+        "at": "2026-12-02T11:00:00Z"
+      },
+      "statement": "agentd-team/1 force_release\nteam=acme\nresource=staging-db\nlease=l42\nby=ana\nat=2026-12-02T11:00:00Z\n",
+      "statement_hex": "6167656e74642d7465616d2f3120666f7263655f72656c656173650a7465616d3d61636d650a7265736f757263653d73746167696e672d64620a6c656173653d6c34320a62793d616e610a61743d323032362d31322d30325431313a30303a30305a0a",
+      "statement_sha256": "2085c02b91b9d60b41fbf2786e05c51caf452cfb3b1cf652135a6bd37ce5a99d",
+      "signer": "ana-desktop",
+      "wire": {
+        "team": "acme",
+        "resource": "staging-db",
+        "lease": "l42",
+        "by": "ana",
+        "at": "2026-12-02T11:00:00Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEUCICnvqzKoSOp9eQhBZwC62gTWcnhFGEulIPTizftoFr8JAiEA0LSC8ksYH6fkPw0OGMKShtajaQ5HrzdJrMgWfQ-ev4Y"
+      }
+    }
+  ],
+  "invalid_signatures": [
+    {
+      "name": "review with decision changed after signing",
+      "type": "review",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "reject",
+        "text": "5a1653e181f8649d8130239c21a21897b505611c4ed162c1c6af8bc9e377643f",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z",
+        "kid": "kuep77d22bucwp53m",
+        "sig": "MEUCIQChQl6RWQKOtfrGrIrbUNO0KiwKyjluvRI6lJAuAa9tqAIgbfVH6AlVpEm3XQ63yYZFcWCGQYnXl9PQUx71GcXg-Jo"
+      },
+      "reason": "bad_signature"
+    },
+    {
+      "name": "review signed by beto presented with ana's kid",
+      "type": "review",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "reviewer": "beto",
+        "decision": "approve",
+        "text": "5a1653e181f8649d8130239c21a21897b505611c4ed162c1c6af8bc9e377643f",
+        "at": "2026-12-02T10:05:00Z",
+        "expires": "2026-12-03T10:00:00Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEUCIQChQl6RWQKOtfrGrIrbUNO0KiwKyjluvRI6lJAuAa9tqAIgbfVH6AlVpEm3XQ63yYZFcWCGQYnXl9PQUx71GcXg-Jo"
+      },
+      "reason": "bad_signature"
+    },
+    {
+      "name": "confirm with time not in the layout",
+      "type": "confirm",
+      "wire": {
+        "team": "acme",
+        "ask": "a17",
+        "qhash": "9bf14be79456053b42d6fced27d36d53bd90c5b03a63c1959c879b05452a466a",
+        "owner": "ana",
+        "review": "57232df58fc51d383cd9c78368410e587cc67f83b8946c18a1364ad8c86b2c1e",
+        "decision": "confirm",
+        "text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "at": "2026-12-02T10:06:00.000Z",
+        "kid": "k3aw3phacxi7dppbj",
+        "sig": "MEQCIA8elRQqEqFfV2Vy3VlfqHD23H8DYh7iyrFMO0noniLoAiBvZGR7U3zf9yNThhQVYvnoOpgA8q7_KJZOrOZC9rjKuw"
+      },
+      "reason": "bad_statement"
+    }
+  ],
+  "roster_chain": {
+    "description": "versions must be accepted in order starting at genesis_hash; each rejected entry must be refused after versions[] are accepted (version 3 signed by beto, whose device is not admin in version 2)",
+    "team": "acme",
+    "genesis_hash": "240fefc79dc45ded70623d3c97654714bc2185e905cda58e9c61b57fa3077798",
+    "versions": [
+      {
+        "version": 1,
+        "body": "{\"team\":\"acme\",\"version\":1,\"name\":\"Acme backend\",\"members\":[{\"user\":\"ana\",\"display\":\"Ana\",\"role\":\"admin\",\"hosts\":[{\"key\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"label\":\"ana-laptop\"}],\"devices\":[{\"kid\":\"k3aw3phacxi7dppbj\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6bcKeIy-zGGqtR4io-QGPVBmrmfIeLnHd7HW4jZQASE2TVfiIB2EoU7uApcZNngrZwPlymx8CWZGzuAOAh1Xg\",\"name\":\"desktop\",\"hw\":true,\"level\":\"tee\",\"admin\":true}],\"areas\":[\"infra/*\"]}],\"channels\":[{\"name\":\"backend\",\"members\":[\"*\"],\"post\":[\"*\"]}],\"resources\":[{\"id\":\"staging-db\",\"kind\":\"database\",\"mode\":\"exclusive\",\"max_lease\":\"2h\",\"stewards\":[\"ana\"]}],\"policy\":{\"ask_outbound\":\"direct\",\"ask_ttl\":\"24h\",\"retention\":\"30d\",\"max_msg_bytes\":16384}}",
+        "body_b64url": "eyJ0ZWFtIjoiYWNtZSIsInZlcnNpb24iOjEsIm5hbWUiOiJBY21lIGJhY2tlbmQiLCJtZW1iZXJzIjpbeyJ1c2VyIjoiYW5hIiwiZGlzcGxheSI6IkFuYSIsInJvbGUiOiJhZG1pbiIsImhvc3RzIjpbeyJrZXkiOiJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFIiwibGFiZWwiOiJhbmEtbGFwdG9wIn1dLCJkZXZpY2VzIjpbeyJraWQiOiJrM2F3M3BoYWN4aTdkcHBiaiIsInB1YiI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRXA2YmNLZUl5LXpHR3F0UjRpby1RR1BWQm1ybWZJZUxuSGQ3SFc0alpRQVNFMlRWZmlJQjJFb1U3dUFwY1pObmdyWndQbHlteDhDV1pHenVBT0FoMVhnIiwibmFtZSI6ImRlc2t0b3AiLCJodyI6dHJ1ZSwibGV2ZWwiOiJ0ZWUiLCJhZG1pbiI6dHJ1ZX1dLCJhcmVhcyI6WyJpbmZyYS8qIl19XSwiY2hhbm5lbHMiOlt7Im5hbWUiOiJiYWNrZW5kIiwibWVtYmVycyI6WyIqIl0sInBvc3QiOlsiKiJdfV0sInJlc291cmNlcyI6W3siaWQiOiJzdGFnaW5nLWRiIiwia2luZCI6ImRhdGFiYXNlIiwibW9kZSI6ImV4Y2x1c2l2ZSIsIm1heF9sZWFzZSI6IjJoIiwic3Rld2FyZHMiOlsiYW5hIl19XSwicG9saWN5Ijp7ImFza19vdXRib3VuZCI6ImRpcmVjdCIsImFza190dGwiOiIyNGgiLCJyZXRlbnRpb24iOiIzMGQiLCJtYXhfbXNnX2J5dGVzIjoxNjM4NH19",
+        "body_sha256": "68097b47f6b91f7ae730860ed7e032f72665bbe112912f4dde1f18fdd7b57a5e",
+        "statement": "agentd-team/1 roster\nteam=acme\nversion=1\nprev=-\nbody=68097b47f6b91f7ae730860ed7e032f72665bbe112912f4dde1f18fdd7b57a5e\nissued_at=2026-12-02T10:00:00Z\n",
+        "statement_sha256": "240fefc79dc45ded70623d3c97654714bc2185e905cda58e9c61b57fa3077798",
+        "signer": "ana-desktop",
+        "wire": {
+          "team": "acme",
+          "version": 1,
+          "prev": "-",
+          "body": "68097b47f6b91f7ae730860ed7e032f72665bbe112912f4dde1f18fdd7b57a5e",
+          "issued_at": "2026-12-02T10:00:00Z",
+          "kid": "k3aw3phacxi7dppbj",
+          "sig": "MEUCIQCxAJNR9gBn9Z94KUYPQFdN9ZPTNa7GdPfxmYOwLwZFgQIgUAkJ7uk3EQoOaTki44Obe-pwgNFC5ZFGBxQSiad41AA"
+        }
+      },
+      {
+        "version": 2,
+        "body": "{\"team\":\"acme\",\"version\":2,\"name\":\"Acme backend\",\"members\":[{\"user\":\"ana\",\"display\":\"Ana\",\"role\":\"admin\",\"hosts\":[{\"key\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"label\":\"ana-laptop\"}],\"devices\":[{\"kid\":\"k3aw3phacxi7dppbj\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6bcKeIy-zGGqtR4io-QGPVBmrmfIeLnHd7HW4jZQASE2TVfiIB2EoU7uApcZNngrZwPlymx8CWZGzuAOAh1Xg\",\"name\":\"desktop\",\"hw\":true,\"level\":\"tee\",\"admin\":true}],\"areas\":[\"infra/*\"]},{\"user\":\"beto\",\"role\":\"member\",\"hosts\":[{\"key\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"label\":\"beto-pc\"}],\"devices\":[{\"kid\":\"kuep77d22bucwp53m\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8VIQhfhnSCvbLM_VwhR88_-NIKFLGXn7E3ceN1jvixfAOoVwLnbvWDBNhW2ES_fo0Rnfe3GXBjoDqOL5nsaoDw\",\"name\":\"pixel\",\"hw\":true,\"level\":\"tee\",\"admin\":false}],\"areas\":[\"db\"]}],\"channels\":[{\"name\":\"backend\",\"members\":[\"*\"],\"post\":[\"*\"]}],\"resources\":[{\"id\":\"staging-db\",\"kind\":\"database\",\"mode\":\"exclusive\",\"max_lease\":\"2h\",\"stewards\":[\"ana\"]}],\"policy\":{\"ask_outbound\":\"direct\",\"ask_ttl\":\"24h\",\"retention\":\"30d\",\"max_msg_bytes\":16384}}",
+        "body_b64url": "eyJ0ZWFtIjoiYWNtZSIsInZlcnNpb24iOjIsIm5hbWUiOiJBY21lIGJhY2tlbmQiLCJtZW1iZXJzIjpbeyJ1c2VyIjoiYW5hIiwiZGlzcGxheSI6IkFuYSIsInJvbGUiOiJhZG1pbiIsImhvc3RzIjpbeyJrZXkiOiJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFIiwibGFiZWwiOiJhbmEtbGFwdG9wIn1dLCJkZXZpY2VzIjpbeyJraWQiOiJrM2F3M3BoYWN4aTdkcHBiaiIsInB1YiI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRXA2YmNLZUl5LXpHR3F0UjRpby1RR1BWQm1ybWZJZUxuSGQ3SFc0alpRQVNFMlRWZmlJQjJFb1U3dUFwY1pObmdyWndQbHlteDhDV1pHenVBT0FoMVhnIiwibmFtZSI6ImRlc2t0b3AiLCJodyI6dHJ1ZSwibGV2ZWwiOiJ0ZWUiLCJhZG1pbiI6dHJ1ZX1dLCJhcmVhcyI6WyJpbmZyYS8qIl19LHsidXNlciI6ImJldG8iLCJyb2xlIjoibWVtYmVyIiwiaG9zdHMiOlt7ImtleSI6IkFnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0kiLCJsYWJlbCI6ImJldG8tcGMifV0sImRldmljZXMiOlt7ImtpZCI6Imt1ZXA3N2QyMmJ1Y3dwNTNtIiwicHViIjoiTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFOFZJUWhmaG5TQ3ZiTE1fVndoUjg4Xy1OSUtGTEdYbjdFM2NlTjFqdml4ZkFPb1Z3TG5idldEQk5oVzJFU19mbzBSbmZlM0dYQmpvRHFPTDVuc2FvRHciLCJuYW1lIjoicGl4ZWwiLCJodyI6dHJ1ZSwibGV2ZWwiOiJ0ZWUiLCJhZG1pbiI6ZmFsc2V9XSwiYXJlYXMiOlsiZGIiXX1dLCJjaGFubmVscyI6W3sibmFtZSI6ImJhY2tlbmQiLCJtZW1iZXJzIjpbIioiXSwicG9zdCI6WyIqIl19XSwicmVzb3VyY2VzIjpbeyJpZCI6InN0YWdpbmctZGIiLCJraW5kIjoiZGF0YWJhc2UiLCJtb2RlIjoiZXhjbHVzaXZlIiwibWF4X2xlYXNlIjoiMmgiLCJzdGV3YXJkcyI6WyJhbmEiXX1dLCJwb2xpY3kiOnsiYXNrX291dGJvdW5kIjoiZGlyZWN0IiwiYXNrX3R0bCI6IjI0aCIsInJldGVudGlvbiI6IjMwZCIsIm1heF9tc2dfYnl0ZXMiOjE2Mzg0fX0",
+        "body_sha256": "d9c6645d183782fdf535b7f2b9db886c8e8c4edcb385f31bb009984a30c9ca21",
+        "statement": "agentd-team/1 roster\nteam=acme\nversion=2\nprev=240fefc79dc45ded70623d3c97654714bc2185e905cda58e9c61b57fa3077798\nbody=d9c6645d183782fdf535b7f2b9db886c8e8c4edcb385f31bb009984a30c9ca21\nissued_at=2026-12-02T10:00:00Z\n",
+        "statement_sha256": "e593d549feda4f701120f73f9064721f6be708d13afc845722af2f3db8a60403",
+        "signer": "ana-desktop",
+        "wire": {
+          "team": "acme",
+          "version": 2,
+          "prev": "240fefc79dc45ded70623d3c97654714bc2185e905cda58e9c61b57fa3077798",
+          "body": "d9c6645d183782fdf535b7f2b9db886c8e8c4edcb385f31bb009984a30c9ca21",
+          "issued_at": "2026-12-02T10:00:00Z",
+          "kid": "k3aw3phacxi7dppbj",
+          "sig": "MEUCIA7OpVXBFzTBUxyy-Iz43KD-F_g5i7D_0muUMg86BKlvAiEAtgWLxsoHiMC4JLaEX1PKE1XNvRqwwU56Dbuxob3RunI"
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "version": 3,
+        "body": "{\"team\":\"acme\",\"version\":3,\"name\":\"Acme backend\",\"members\":[{\"user\":\"ana\",\"display\":\"Ana\",\"role\":\"admin\",\"hosts\":[{\"key\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"label\":\"ana-laptop\"}],\"devices\":[{\"kid\":\"k3aw3phacxi7dppbj\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6bcKeIy-zGGqtR4io-QGPVBmrmfIeLnHd7HW4jZQASE2TVfiIB2EoU7uApcZNngrZwPlymx8CWZGzuAOAh1Xg\",\"name\":\"desktop\",\"hw\":true,\"level\":\"tee\",\"admin\":true}],\"areas\":[\"infra/*\"]},{\"user\":\"beto\",\"role\":\"member\",\"hosts\":[{\"key\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"label\":\"beto-pc\"}],\"devices\":[{\"kid\":\"kuep77d22bucwp53m\",\"pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8VIQhfhnSCvbLM_VwhR88_-NIKFLGXn7E3ceN1jvixfAOoVwLnbvWDBNhW2ES_fo0Rnfe3GXBjoDqOL5nsaoDw\",\"name\":\"pixel\",\"hw\":true,\"level\":\"tee\",\"admin\":false}],\"areas\":[\"db\"]}],\"channels\":[{\"name\":\"backend\",\"members\":[\"*\"],\"post\":[\"*\"]}],\"resources\":[{\"id\":\"staging-db\",\"kind\":\"database\",\"mode\":\"exclusive\",\"max_lease\":\"2h\",\"stewards\":[\"ana\"]}],\"policy\":{\"ask_outbound\":\"direct\",\"ask_ttl\":\"24h\",\"retention\":\"30d\",\"max_msg_bytes\":16384}}",
+        "body_b64url": "eyJ0ZWFtIjoiYWNtZSIsInZlcnNpb24iOjMsIm5hbWUiOiJBY21lIGJhY2tlbmQiLCJtZW1iZXJzIjpbeyJ1c2VyIjoiYW5hIiwiZGlzcGxheSI6IkFuYSIsInJvbGUiOiJhZG1pbiIsImhvc3RzIjpbeyJrZXkiOiJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFIiwibGFiZWwiOiJhbmEtbGFwdG9wIn1dLCJkZXZpY2VzIjpbeyJraWQiOiJrM2F3M3BoYWN4aTdkcHBiaiIsInB1YiI6Ik1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRXA2YmNLZUl5LXpHR3F0UjRpby1RR1BWQm1ybWZJZUxuSGQ3SFc0alpRQVNFMlRWZmlJQjJFb1U3dUFwY1pObmdyWndQbHlteDhDV1pHenVBT0FoMVhnIiwibmFtZSI6ImRlc2t0b3AiLCJodyI6dHJ1ZSwibGV2ZWwiOiJ0ZWUiLCJhZG1pbiI6dHJ1ZX1dLCJhcmVhcyI6WyJpbmZyYS8qIl19LHsidXNlciI6ImJldG8iLCJyb2xlIjoibWVtYmVyIiwiaG9zdHMiOlt7ImtleSI6IkFnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0lDQWdJQ0FnSUNBZ0kiLCJsYWJlbCI6ImJldG8tcGMifV0sImRldmljZXMiOlt7ImtpZCI6Imt1ZXA3N2QyMmJ1Y3dwNTNtIiwicHViIjoiTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFOFZJUWhmaG5TQ3ZiTE1fVndoUjg4Xy1OSUtGTEdYbjdFM2NlTjFqdml4ZkFPb1Z3TG5idldEQk5oVzJFU19mbzBSbmZlM0dYQmpvRHFPTDVuc2FvRHciLCJuYW1lIjoicGl4ZWwiLCJodyI6dHJ1ZSwibGV2ZWwiOiJ0ZWUiLCJhZG1pbiI6ZmFsc2V9XSwiYXJlYXMiOlsiZGIiXX1dLCJjaGFubmVscyI6W3sibmFtZSI6ImJhY2tlbmQiLCJtZW1iZXJzIjpbIioiXSwicG9zdCI6WyIqIl19XSwicmVzb3VyY2VzIjpbeyJpZCI6InN0YWdpbmctZGIiLCJraW5kIjoiZGF0YWJhc2UiLCJtb2RlIjoiZXhjbHVzaXZlIiwibWF4X2xlYXNlIjoiMmgiLCJzdGV3YXJkcyI6WyJhbmEiXX1dLCJwb2xpY3kiOnsiYXNrX291dGJvdW5kIjoiZGlyZWN0IiwiYXNrX3R0bCI6IjI0aCIsInJldGVudGlvbiI6IjMwZCIsIm1heF9tc2dfYnl0ZXMiOjE2Mzg0fX0",
+        "body_sha256": "d8edd231adc17db6837434ee7b187d67b3e923a7decc3afcbc7a46981f85b9f5",
+        "statement": "agentd-team/1 roster\nteam=acme\nversion=3\nprev=e593d549feda4f701120f73f9064721f6be708d13afc845722af2f3db8a60403\nbody=d8edd231adc17db6837434ee7b187d67b3e923a7decc3afcbc7a46981f85b9f5\nissued_at=2026-12-02T10:00:00Z\n",
+        "statement_sha256": "aa52122fd68c144aa005a7e462a2ae6447efad510d63f687e876f00e7d3a8727",
+        "signer": "beto-phone",
+        "wire": {
+          "team": "acme",
+          "version": 3,
+          "prev": "e593d549feda4f701120f73f9064721f6be708d13afc845722af2f3db8a60403",
+          "body": "d8edd231adc17db6837434ee7b187d67b3e923a7decc3afcbc7a46981f85b9f5",
+          "issued_at": "2026-12-02T10:00:00Z",
+          "kid": "kuep77d22bucwp53m",
+          "sig": "MEUCIQD_bQl1oo5XMBIEhWRgj6NTQ34YgSkGc65tVFzq7cWcVgIgIlwMXK9J-gv_17MnMLcd8UFKlyHXvWY25AM7dv4duV0"
+        }
+      }
+    ]
+  }
+}
