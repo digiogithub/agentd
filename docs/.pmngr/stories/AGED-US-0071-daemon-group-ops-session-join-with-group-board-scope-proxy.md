@@ -2,13 +2,14 @@
 id: AGED-US-0071
 type: story
 title: "Daemon: group ops, session join with group, board scope proxy, events and push"
-status: backlog
+status: done
 priority: high
 parent: AGED-EP-0009
 author: mcp
 labels: [team, groups, plan:p1, model:opus, daemon]
 created: 2026-12-03T21:24:27Z
-updated: 2026-12-03T21:24:27Z
+updated: 2026-12-03T22:25:11Z
+closed: 2026-12-03T22:25:11Z
 ---
 
 ## Description
