@@ -316,24 +316,60 @@ func (v *View) composer(c *ui.Context, t *kit.Tokens, s backend.Session, view *p
 					}
 				})
 			}
+			if v.uploading {
+				ui.Row(c).Gap(6).Padding(0, 0, 0, 6).AlignItems(ui.Center).Children(func() {
+					kit.Spinner(c).FontSize(13).TextColor(t.Muted)
+					ui.Text(c, "Subiendo imagen…").FontSize(12).TextColor(t.Muted)
+				})
+			}
 			ui.Row(c).Gap(8).AlignItems(ui.End).Children(func() {
-				if kit.IconButton(c.Key("attach"), kit.IconPlus, "Adjuntar imagen").Clicked() {
-					v.a.Toasts.Info("Adjuntar imágenes llegará pronto")
-				}
+				svc := c.Services()
+				kit.IconButton(c.Key("attach"), kit.IconPlus, "Adjuntar imagen").Menu(func(m *ui.Menu) {
+					if m.Item("Elegir imagen…").Disabled(v.uploading).Chosen() {
+						v.pickImage(s)
+					}
+					if m.Item("Pegar imagen del portapapeles").Disabled(v.uploading).Chosen() {
+						if img := clipboardImage(svc); img != nil {
+							v.attachClipboard(s, img)
+						} else {
+							v.a.Toasts.Info("No hay ninguna imagen en el portapapeles")
+						}
+					}
+				})
 				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MinHeight(44).Padding(4, 6, 4, 16).Radius(22).Background(t.Surface).
 					Border(1, t.Border).AlignItems(ui.Center).Gap(4).Children(func() {
-					in := ui.TextAreaBase(c.Key("composer"), &v.draft).Lines(1, 5).Placeholder("Mensaje, / comandos, @ ficheros").
+					area := ui.TextAreaBase(c.Key("composer"), &v.draft).Lines(1, 5).Placeholder("Mensaje, / comandos, @ ficheros").
 						Label("Mensaje para el agente").FontSize(14.5).Grow(1).Shrink(1).Padding(8, 0).
 						OnTextKey(func(k ui.TextKey) bool {
 							if k.Key == ui.KeyEnter && k.Mods == 0 {
 								v.send(s, view, k.Text())
 								return true
 							}
+							if k.Key == ui.KeyV && k.Mods&(ui.Ctrl|ui.Super) != 0 && !v.uploading {
+								// An image on the clipboard is attached instead of pasted.
+								if img := clipboardImage(svc); img != nil {
+									v.attachClipboard(s, img)
+									return true
+								}
+								return false
+							}
+							if k.Key == ui.KeyEnter && k.Mods&(ui.Ctrl|ui.Super) != 0 {
+								// Ctrl+Enter breaks the line (Shift+Enter does by default).
+								text, caret := InsertNewline(k.Text(), v.sel[0], v.sel[1])
+								k.SetText(text)
+								v.caret = caret
+								return true
+							}
 							return false
 						})
+					v.sel[0], v.sel[1] = area.TextSelection()
+					if v.caret >= 0 {
+						area.SetTextSelection(v.caret, v.caret)
+						v.caret = -1
+					}
 					if v.focusDraft {
 						v.focusDraft = false
-						in.Focus()
+						area.Focus()
 					}
 					if ui.ButtonBase(c.Key("mic")).Label("Dictar").Tooltip("Dictar").Size(32, 32).Radius(16).AlignItems(ui.Center).
 						Justify(ui.Center).Cursor(ui.CursorPointer).TextColor(t.Muted).
@@ -378,6 +414,8 @@ func (v *View) send(s backend.Session, view *proto.View, text string) {
 			}
 			if strings.TrimSpace(v.draft) == text {
 				v.draft = ""
+				// The view may be gone (another page): keep the stored draft in step.
+				a.Drafts.Set(v.key, v.draft)
 			}
 		})
 	})
@@ -423,4 +461,16 @@ func busyText(err error) string {
 		}
 	}
 	return "Hay texto pendiente en la entrada del agente o acabas de teclear en la terminal"
+}
+
+// InsertNewline replaces the rune range [start, end) of text with a line
+// break and returns the new text and the caret offset (runes) after it.
+// Offsets are clamped to the text.
+func InsertNewline(text string, start, end int) (string, int) {
+	r := []rune(text)
+	if start > end {
+		start, end = end, start
+	}
+	start, end = min(max(start, 0), len(r)), min(max(end, 0), len(r))
+	return string(r[:start]) + "\n" + string(r[end:]), start + 1
 }

@@ -23,7 +23,7 @@ func NewRoot(a *Context) *Root { return &Root{App: a, views: map[string]View{}} 
 func (r *Root) View(c *ui.Context) {
 	a := r.App
 	a.Live.Start()
-	t := kit.Apply(c, a.Prefs.Get().Theme)
+	t := kit.Apply(c, a.Prefs.Get().Theme, a.Prefs.Get().DarkScheme, a.Prefs.Get().LightScheme)
 	a.Toasts.Flush(c)
 	all := Areas()
 	r.shortcuts(c, all)

@@ -19,6 +19,8 @@ type broadcast struct {
 	on      bool
 	picked  map[string]bool // session keys
 	draft   string
+	caret   [2]int // composer selection of the last frame
+	next    int    // caret to restore after Ctrl+Enter (-1 = none)
 	sending bool
 }
 
@@ -161,7 +163,7 @@ func (v *View) broadcastBar(c *ui.Context, t *kit.Tokens) {
 		ui.Row(c).Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MinHeight(44).Padding(4, 16).Radius(22).Background(t.Surface).
 				Border(1, t.Border).AlignItems(ui.Center).Children(func() {
-				ui.TextAreaBase(c.Key("broadcast-text"), &v.sel.draft).Lines(1, 5).Placeholder("Prompt para los seleccionados").
+				area := ui.TextAreaBase(c.Key("broadcast-text"), &v.sel.draft).Lines(1, 5).Placeholder("Prompt para los seleccionados").
 					Label("Prompt para los agentes seleccionados").FontSize(14.5).Grow(1).Shrink(1).Padding(8, 0).
 					OnTextKey(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter && k.Mods == 0 {
@@ -169,8 +171,20 @@ func (v *View) broadcastBar(c *ui.Context, t *kit.Tokens) {
 							v.sendAll()
 							return true
 						}
+						if k.Key == ui.KeyEnter && k.Mods&(ui.Ctrl|ui.Super) != 0 {
+							// Ctrl+Enter breaks the line, as in the chat composer.
+							text, caret := session.InsertNewline(k.Text(), v.sel.caret[0], v.sel.caret[1])
+							k.SetText(text)
+							v.sel.next = caret
+							return true
+						}
 						return false
 					})
+				v.sel.caret[0], v.sel.caret[1] = area.TextSelection()
+				if v.sel.next >= 0 {
+					area.SetTextSelection(v.sel.next, v.sel.next)
+					v.sel.next = -1
+				}
 			})
 			label := "Enviar"
 			if n > 0 {

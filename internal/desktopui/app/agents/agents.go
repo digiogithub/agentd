@@ -66,7 +66,7 @@ type View struct {
 // New returns the agents area.
 func New(a *app.Context) *View {
 	return &View{a: a, busy: map[string]bool{}, Now: time.Now, kill: app.NewTerminator(a),
-		aliases: map[string][]proto.AliasInfo{}, loading: map[string]bool{}, sel: broadcast{picked: map[string]bool{}}}
+		aliases: map[string][]proto.AliasInfo{}, loading: map[string]bool{}, sel: broadcast{picked: map[string]bool{}, next: -1}}
 }
 
 // byProject reports whether the list is grouped by project.

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -144,6 +145,23 @@ func (b *Backend) Act(ctx context.Context, s backend.Session, args proto.ActArgs
 	err := b.withClient(ctx, s.HostID, func(c *client.Client) error {
 		var err error
 		res, err = c.Act(args)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Upload stores an image for the session on its host (op upload).
+func (b *Backend) Upload(ctx context.Context, s backend.Session, ext string, data []byte) (*proto.UploadResult, error) {
+	if err := needAgentd(s); err != nil {
+		return nil, err
+	}
+	var res proto.UploadResult
+	err := b.withClient(ctx, s.HostID, func(c *client.Client) error {
+		var err error
+		res, err = c.Upload(s.Name, ext, base64.StdEncoding.EncodeToString(data))
 		return err
 	})
 	if err != nil {

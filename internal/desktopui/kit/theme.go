@@ -40,6 +40,7 @@ type Tokens struct {
 	Font, Mono string
 
 	uiTheme *ui.Theme
+	scheme  string
 }
 
 func dark() *Tokens {
@@ -79,10 +80,7 @@ func light() *Tokens {
 
 // Resolve returns the tokens of the dark or light appearance.
 func Resolve(isDark bool) *Tokens {
-	if isDark {
-		return dark()
-	}
-	return light()
+	return ResolveScheme(isDark, activeScheme(isDark))
 }
 
 // UI maps the tokens onto MyGo's theme, so MyGo's own widgets (inputs,
@@ -132,7 +130,10 @@ func init() { current.Store(dark()) }
 
 // Apply resolves the theme for this frame and installs it: call it first in
 // the window's view. With ModeSystem the window's own appearance decides.
-func Apply(c *ui.Context, m Mode) *Tokens {
+// darkScheme and lightScheme pick the colour scheme per brightness ("" =
+// standard, see schemes.go).
+func Apply(c *ui.Context, m Mode, darkScheme, lightScheme string) *Tokens {
+	SetSchemes(darkScheme, lightScheme)
 	isDark := true
 	switch m {
 	case ModeLight:
@@ -141,8 +142,9 @@ func Apply(c *ui.Context, m Mode) *Tokens {
 		isDark = c.Theme().Dark
 	}
 	t := current.Load()
-	if t == nil || t.Dark != isDark || (t.uiTheme != nil && (t.uiTheme.Font != "") != fontsOK.Load()) {
+	if t == nil || t.Dark != isDark || t.scheme != activeScheme(isDark) || (t.uiTheme != nil && (t.uiTheme.Font != "") != fontsOK.Load()) {
 		t = Resolve(isDark)
+		t.scheme = activeScheme(isDark)
 		current.Store(t)
 	}
 	c.SetTheme(t.UI())

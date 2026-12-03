@@ -45,6 +45,18 @@ type Controller struct {
 	win       *mygo.Window
 	focused   atomic.Bool
 	maximized atomic.Bool // the window is maximised (title bar icon)
+
+	// Preguntas window and tray (questions.go); main thread only except
+	// qview/qpinned (mu).
+	qview   func(c *ui.Context)
+	qpinned func() bool
+	qwin    atomic.Pointer[mygo.Window]
+	qcount  int
+	owin    atomic.Pointer[mygo.Window]
+	oview   func(c *ui.Context)
+	opos    func() (int, int, bool)
+	omoved  func(x, y int)
+	tray    *mygo.Tray
 }
 
 // CustomFrame reports whether the window has no native title bar and the UI
@@ -198,6 +210,10 @@ func Run(o Options) error {
 		w.OnMaximize(syncMax)
 		w.OnUnmaximize(syncMax)
 		w.OnResize(syncMax)
+		// The Preguntas window cannot outlive the main one (the last window
+		// closing quits the app).
+		w.OnClosed(func() { c.HideQuestions(); c.HideOrb() })
+		c.startTray()
 		if o.OnWindow != nil {
 			o.OnWindow(w, c)
 		}

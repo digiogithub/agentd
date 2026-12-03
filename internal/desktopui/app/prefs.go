@@ -23,7 +23,21 @@ type Settings struct {
 	NotifyBlocked  bool     `json:"notify_blocked"`
 	ReplyFromAlert bool     `json:"reply_from_notification"`
 	Theme          kit.Mode `json:"theme"`
-	Muted          []Mute   `json:"muted,omitempty"`
+	// DarkScheme / LightScheme are the colour schemes used when the
+	// appearance is dark or light (kit.DarkSchemes / kit.LightSchemes ids,
+	// "" = standard; same schemes as the mobile app).
+	DarkScheme  string `json:"dark_scheme,omitempty"`
+	LightScheme string `json:"light_scheme,omitempty"`
+	// QuestionsPinned keeps the Preguntas window on top of other windows and
+	// lets it pop up in the screen corner when a question arrives (default
+	// true; unpinning it closes the window).
+	QuestionsPinned bool `json:"questions_pinned"`
+	// OrbX / OrbY is where the user dragged the questions orb (OrbMoved
+	// false = the bottom-right corner).
+	OrbMoved bool   `json:"orb_moved,omitempty"`
+	OrbX     int    `json:"orb_x,omitempty"`
+	OrbY     int    `json:"orb_y,omitempty"`
+	Muted    []Mute `json:"muted,omitempty"`
 	// AgentsGroup is how the agents list groups sessions: GroupProject
 	// (default) or GroupState.
 	AgentsGroup string `json:"agents_group,omitempty"`
@@ -146,7 +160,7 @@ type Mute struct {
 // DefaultSettings match the mockup: waiting, turn done, questions, blocked
 // tasks and reply on.
 var DefaultSettings = Settings{NotifyWaiting: true, NotifyTurnDone: true, NotifyExit: false, NotifyQuestion: true, NotifyBlocked: true,
-	ReplyFromAlert: true, Theme: kit.ModeDark, AgentsGroup: GroupProject, PanelView: PanelByAgent}
+	ReplyFromAlert: true, QuestionsPinned: true, Theme: kit.ModeDark, AgentsGroup: GroupProject, PanelView: PanelByAgent}
 
 // Prefs stores Settings, in a file or in memory.
 type Prefs struct {

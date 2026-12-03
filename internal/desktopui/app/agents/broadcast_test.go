@@ -131,3 +131,24 @@ func TestBroadcastKeepsRefusalsSelected(t *testing.T) {
 		t.Errorf("prompt acts %v", keys)
 	}
 }
+
+func TestBroadcastCtrlEnterBreaksLine(t *testing.T) {
+	e := apptest.New(t, "/agents", 1400, 1300)
+	e.Click("Seleccionar varios")
+	e.Click("Seleccionar claude@docs")
+	e.Click(broadcastField)
+	e.UI.Type("uno")
+	e.UI.Key(ui.Ctrl, ui.KeyEnter)
+	e.UI.Type("dos")
+	e.UI.Key(0, ui.KeyEnter)
+	e.Settle()
+	var got string
+	for _, a := range e.F.Acts() {
+		if a.Args.Action == "prompt" {
+			got = a.Args.Text
+		}
+	}
+	if got != "uno\ndos" {
+		t.Errorf("prompt %q", got)
+	}
+}

@@ -68,6 +68,8 @@ const (
 	IconPanel       = "list-checks"
 	IconCode        = "code"
 	IconWrapText    = "wrap-text"
+	IconPin         = "pin"
+	IconOrb         = "agentd-orb"
 
 	// Custom window controls (minimise, maximise, restore).
 	IconMinus    = "minus"

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
@@ -31,6 +32,32 @@ type Dispatcher interface {
 type Shell interface {
 	Notify(id, title, body string, onClick func())
 	Focused() bool
+}
+
+// QuestionsHost is implemented by a Shell that can show the Preguntas
+// window (shell.Controller): a second OS window with only the decision
+// questions, opened from the tray icon, pinned on top, in the screen corner
+// when it pops up by itself.
+type QuestionsHost interface {
+	// QuestionsVisible reports whether the window is open.
+	QuestionsVisible() bool
+	// ShowQuestions opens the window (or raises it): in the bottom-right
+	// corner when corner is set, above all other windows when onTop is set.
+	ShowQuestions(corner, onTop bool)
+	// HideQuestions closes the window.
+	HideQuestions()
+	// SetQuestionsOnTop pins or unpins the open window.
+	SetQuestionsOnTop(on bool)
+	// ShowOrb shows the orb (a small always-on-top, non-activating window in
+	// the screen corner that counts the pending questions) without taking
+	// the focus; HideOrb removes it; OrbVisible reports it.
+	ShowOrb()
+	HideOrb()
+	OrbVisible() bool
+	// ShowQuestionsAtOrb opens the window next to the orb, kept on screen.
+	ShowQuestionsAtOrb(onTop bool)
+	// SetQuestionCount tells how many questions wait (tray menu label).
+	SetQuestionCount(n int)
 }
 
 // WindowHost is implemented by a Shell whose window has no native title bar
@@ -65,11 +92,19 @@ type Context struct {
 	Live *Live
 	// Views caches the semantic views of agentd sessions (UI thread).
 	Views *Views
+	// Drafts keeps the chat composer drafts per session across navigation.
+	Drafts *Drafts
+	// PickFile opens the system's file chooser for files with the given
+	// extensions and blocks until it closes (call it off the UI thread); nil
+	// when the shell has none. ok false = cancelled.
+	PickFile func(title string, exts []string) (path string, ok bool)
 	// Log is the UI logger.
 	Log *slog.Logger
 	// DeviceKey is this computer's team device key (signs roster
 	// statements); nil = team administration unavailable.
 	DeviceKey devicekey.Store
+
+	auxInval atomic.Pointer[func()]
 
 	dispMu sync.RWMutex
 	disp   Dispatcher
@@ -92,6 +127,7 @@ func NewContext(ctx context.Context, b backend.Backend, prefs *Prefs) *Context {
 		Router:  r,
 		Toasts:  &kit.Toaster{},
 		Prefs:   prefs,
+		Drafts:  &Drafts{},
 		Log:     slog.Default().With("component", "desktopui"),
 	}
 	a.Live = &Live{a: a}
@@ -130,7 +166,10 @@ func (a *Context) dispatcher() Dispatcher {
 // Update runs fn on the UI thread and redraws.
 func (a *Context) Update(fn func()) {
 	if d := a.dispatcher(); d != nil {
-		d.Update(fn)
+		d.Update(func() {
+			fn()
+			a.invalidateAux()
+		})
 	}
 }
 
@@ -138,6 +177,24 @@ func (a *Context) Update(fn func()) {
 func (a *Context) Invalidate() {
 	if d := a.dispatcher(); d != nil {
 		d.Invalidate()
+	}
+	a.invalidateAux()
+}
+
+// SetAuxInvalidate sets what redraws the secondary windows (the Preguntas
+// window) whenever the main window is redrawn; fn must be safe from any
+// goroutine. nil removes it.
+func (a *Context) SetAuxInvalidate(fn func()) {
+	if fn == nil {
+		a.auxInval.Store(nil)
+		return
+	}
+	a.auxInval.Store(&fn)
+}
+
+func (a *Context) invalidateAux() {
+	if f := a.auxInval.Load(); f != nil {
+		(*f)()
 	}
 }
 

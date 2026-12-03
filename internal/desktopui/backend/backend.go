@@ -424,6 +424,11 @@ type Backend interface {
 	WatchView(ctx context.Context, s Session) (<-chan *proto.View, error)
 	Act(ctx context.Context, s Session, args proto.ActArgs) (*proto.ActResult, error)
 	ViewAck(ctx context.Context, s Session) error
+	// Upload stores an image (png, jpg, jpeg, webp or gif, at most
+	// proto.MaxUploadBytes) for agentd session s on its host (op upload) and
+	// returns the absolute path there, which the caller puts in its prompt.
+	// Works on local, SSH and relay hosts (relay devices need CapOperate).
+	Upload(ctx context.Context, s Session, ext string, data []byte) (*proto.UploadResult, error)
 	Terminal(ctx context.Context, s Session, cols, rows int, observe bool) (PTY, error)
 	Launch(ctx context.Context, spec LaunchSpec) (Session, error)
 	Kill(ctx context.Context, s Session) error

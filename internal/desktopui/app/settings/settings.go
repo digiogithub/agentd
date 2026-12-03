@@ -120,10 +120,39 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					mode := Themes[sel]
 					v.save(func(s *app.Settings) { s.Theme = mode })
 				}
+				v.schemes(c, t, s)
 			})
 		})
 	})
 	v.keyDialog(c, t)
+}
+
+// schemes offers the colour schemes of the mobile app, one list per
+// brightness (the chosen one applies when that brightness is in use).
+func (v *View) schemes(c *ui.Context, t *kit.Tokens, s app.Settings) {
+	one := func(title string, isDark bool, list []kit.Scheme, cur string, set func(s *app.Settings, id string)) {
+		ui.Column(c).Gap(6).Children(func() {
+			ui.Text(c, title).FontSize(13).TextColor(t.Muted)
+			for _, sc := range list {
+				pv := kit.ResolveScheme(isDark, sc.ID)
+				if kit.SelectTile(c.Key("scheme:"+title+":"+sc.ID), sc.Label, kit.NormalizeScheme(isDark, cur) == sc.ID, true, func() {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(2).Children(func() {
+							for _, col := range []ui.Color{pv.Bg, pv.Surface, pv.Accent, pv.Waiting, pv.Success} {
+								ui.Box(c).Size(14, 14).Background(col).Radius(4).Border(1, t.Border)
+							}
+						})
+						ui.Text(c, sc.Label).FontSize(14.5)
+					})
+				}).MinHeight(44).Clicked() {
+					id := sc.ID
+					v.save(func(s *app.Settings) { set(s, id) })
+				}
+			}
+		})
+	}
+	one("Esquema oscuro", true, kit.DarkSchemes, s.DarkScheme, func(s *app.Settings, id string) { s.DarkScheme = id })
+	one("Esquema claro", false, kit.LightSchemes, s.LightScheme, func(s *app.Settings, id string) { s.LightScheme = id })
 }
 
 // chatFont sets the chat view's default text size, font and line spacing

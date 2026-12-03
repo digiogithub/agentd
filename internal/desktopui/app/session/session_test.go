@@ -423,3 +423,59 @@ func TestViewItemsPreferTranscript(t *testing.T) {
 		t.Fatalf("screen source %+v", got)
 	}
 }
+
+func TestCtrlEnterBreaksLineAndEnterSendsMultiline(t *testing.T) {
+	e := apptest.New(t, "/agents/s/estudio/agentd/claude@docs", 1400, 900)
+	e.Click("Mensaje para el agente")
+	e.UI.Type("línea uno")
+	e.UI.Key(ui.Ctrl, ui.KeyEnter)
+	e.UI.Type("línea dos")
+	e.Settle()
+	for _, a := range e.F.Acts() {
+		if a.Args.Action == "prompt" {
+			t.Fatalf("Ctrl+Enter sent: %+v", a.Args)
+		}
+	}
+	e.UI.Key(0, ui.KeyEnter)
+	e.Settle()
+	var got string
+	for _, a := range e.F.Acts() {
+		if a.Args.Action == "prompt" {
+			got = a.Args.Text
+		}
+	}
+	if got != "línea uno\nlínea dos" {
+		t.Errorf("prompt %q", got)
+	}
+}
+
+func TestDraftSurvivesNavigation(t *testing.T) {
+	e := apptest.New(t, "/agents/s/estudio/agentd/claude@docs", 1400, 900)
+	e.Click("Mensaje para el agente")
+	e.UI.Type("borrador pendiente")
+	e.Settle()
+	e.A.Navigate("/settings")
+	e.Settle()
+	e.A.Navigate("/agents/s/estudio/agentd/claude@docs")
+	e.Settle()
+	if got := e.A.Drafts.Get("estudio/agentd/claude@docs"); got != "borrador pendiente" {
+		t.Errorf("stored draft %q", got)
+	}
+	// The composer shows it again: typing continues after it.
+	e.Click("Mensaje para el agente")
+	e.UI.Type(" y más")
+	e.UI.Key(0, ui.KeyEnter)
+	e.Settle()
+	var sent string
+	for _, a := range e.F.Acts() {
+		if a.Args.Action == "prompt" {
+			sent = a.Args.Text
+		}
+	}
+	if sent != "borrador pendiente y más" {
+		t.Errorf("sent %q", sent)
+	}
+	if got := e.A.Drafts.Get("estudio/agentd/claude@docs"); got != "" {
+		t.Errorf("draft kept after send: %q", got)
+	}
+}

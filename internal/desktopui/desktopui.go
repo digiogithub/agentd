@@ -23,6 +23,7 @@ import (
 	"os"
 
 	"github.com/digiogithub/agentd/internal/desktopui/app"
+	"github.com/digiogithub/agentd/internal/desktopui/app/panel"
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
 	"github.com/digiogithub/agentd/internal/desktopui/natives"
@@ -35,11 +36,12 @@ import (
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/hosts"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/mailbox"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/newsession"
-	_ "github.com/digiogithub/agentd/internal/desktopui/app/panel"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/provision"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/settings"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/teams"
 )
+
+var _ app.QuestionsHost = (*shell.Controller)(nil)
 
 // ErrNoDisplay is returned by Run when no display server is reachable.
 var ErrNoDisplay = shell.ErrNoDisplay
@@ -109,6 +111,8 @@ func Run(o Options) error {
 		a.Router.Replace(o.Path)
 	}
 	app.StartNotifier(a)
+	qw := panel.StartQuestionsWindow(a)
+	qv := panel.NewQuestionsView(a)
 	root := app.NewRoot(a)
 	defer root.Close()
 
@@ -123,6 +127,17 @@ func Run(o Options) error {
 		OnWindow: func(win *mygo.Window, ctl *shell.Controller) {
 			a.SetDispatcher(win)
 			a.SetShell(ctl)
+			ctl.SetQuestions(qv.Build, func() bool { return a.Prefs.Get().QuestionsPinned })
+			ctl.SetOrb(qw.BuildOrb, qw.OrbPos, qw.OrbMoved)
+			a.SetAuxInvalidate(ctl.InvalidateQuestions)
+			a.PickFile = func(title string, exts []string) (string, bool) {
+				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title,
+					Filters: []mygo.FileFilter{{Name: "Imágenes", Extensions: exts}}})
+				if err != nil || len(paths) == 0 {
+					return "", false
+				}
+				return paths[0], true
+			}
 			startCapture(win, func(p string) { a.Router.Push(p) })
 		},
 	})

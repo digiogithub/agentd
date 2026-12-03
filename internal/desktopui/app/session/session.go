@@ -39,10 +39,13 @@ type View struct {
 	// chat
 	draft       string
 	sending     bool
+	uploading   bool   // an image is being uploaded
 	selected    string // option id picked in the pending card
 	pendingKey  string // identity of the pending question the selection belongs to
 	answering   bool
 	focusDraft  bool
+	sel         [2]int // composer selection of the last frame (runes)
+	caret       int    // caret offset to restore after Ctrl+Enter (-1 = none)
 	expanded    map[string]bool
 	asText      map[string]bool // code blocks shown as normal text (codeblock.go)
 	scroll      ui.ScrollState
@@ -65,10 +68,11 @@ type View struct {
 // New returns the page of session s.
 func New(a *app.Context, s backend.Session) *View {
 	ctx, stop := context.WithCancel(a.Ctx)
-	v := &View{a: a, key: s.Key(), expanded: map[string]bool{}, asText: map[string]bool{}, ctx: ctx, stop: stop, kill: app.NewTerminator(a)}
+	v := &View{a: a, key: s.Key(), caret: -1, expanded: map[string]bool{}, asText: map[string]bool{}, ctx: ctx, stop: stop, kill: app.NewTerminator(a)}
 	if s.Source != backend.SourceAgentd {
 		v.tab = TabTerminal
 	}
+	v.draft = a.Drafts.Get(v.key)
 	v.pollInbox(s)
 	return v
 }
@@ -142,6 +146,7 @@ func (v *View) Build(c *ui.Context, s backend.Session, back func()) {
 			v.chatTab(c, t, s, view, viewErr)
 		}
 	})
+	v.a.Drafts.Set(v.key, v.draft)
 	v.kill.Build(c)
 	v.teamDialog(c, t, s)
 	if view != nil && view.Attention.Set && status != "waiting" && v.tab == TabChat && v.a.Live.Allows(s.HostID, backend.CapOperate) {

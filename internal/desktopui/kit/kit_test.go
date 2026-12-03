@@ -69,3 +69,25 @@ func TestThemes(t *testing.T) {
 		t.Error("ui themes equal")
 	}
 }
+
+func TestSchemes(t *testing.T) {
+	if !reflect.DeepEqual(ResolveScheme(true, "").Bg, dark().Bg) || ResolveScheme(false, "nope").Bg != light().Bg {
+		t.Error("empty or unknown scheme is not the standard palette")
+	}
+	for _, s := range DarkSchemes {
+		if tk := ResolveScheme(true, s.ID); !tk.Dark || tk.Bg.A == 0 {
+			t.Errorf("dark %s: %+v", s.ID, tk)
+		}
+	}
+	for _, s := range LightSchemes {
+		if tk := ResolveScheme(false, s.ID); tk.Dark {
+			t.Errorf("light %s marked dark", s.ID)
+		}
+	}
+	if got := ResolveScheme(true, SchemeMocha); got.Bg != hex("#181825") || got.Accent != hex("#B4BEFE") {
+		t.Errorf("mocha %+v", got)
+	}
+	if NormalizeScheme(true, SchemeCream) != SchemeStandard || NormalizeScheme(false, SchemeCream) != SchemeCream {
+		t.Error("normalize")
+	}
+}

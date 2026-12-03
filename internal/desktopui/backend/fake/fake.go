@@ -50,6 +50,7 @@ type Fake struct {
 	messages      []proto.Message
 	nextMsg       int64
 	acts          []ActCall
+	uploads       []UploadCall
 	sent          []proto.SendArgs
 	launched      []backend.LaunchSpec
 	killed        []string
@@ -270,6 +271,39 @@ func (f *Fake) Acts() []ActCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.acts)
+}
+
+// UploadCall records an Upload: the session key, extension and size.
+type UploadCall struct {
+	Key  string
+	Ext  string
+	Size int
+}
+
+// Uploads returns the recorded Upload calls.
+func (f *Fake) Uploads() []UploadCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.uploads)
+}
+
+// Upload implements backend.Backend: it checks what the daemon checks
+// (extension, size, view-only devices) and answers a path under
+// /tmp/agentd-fake-uploads/<session>/.
+func (f *Fake) Upload(ctx context.Context, s backend.Session, ext string, data []byte) (*proto.UploadResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploads = append(f.uploads, UploadCall{Key: s.Key(), Ext: ext, Size: len(data)})
+	if h := f.hostLocked(s.HostID); h != nil && !h.st.Host.Allows(backend.CapOperate) {
+		return nil, proto.Errorf(proto.CodeForbidden, "this device may only view")
+	}
+	if !slices.Contains(proto.UploadExts, ext) || len(data) == 0 || len(data) > proto.MaxUploadBytes {
+		return nil, proto.Errorf(proto.CodeInvalid, "bad upload")
+	}
+	if f.findLocked(s) == nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "no such session %q", s.Name)
+	}
+	return &proto.UploadResult{Path: fmt.Sprintf("/tmp/agentd-fake-uploads/%s/%d.%s", s.Name, len(f.uploads), ext), Size: len(data)}, nil
 }
 
 // Sent returns the recorded Send calls.

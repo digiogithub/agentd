@@ -90,6 +90,13 @@ Routes: panel `/panel`, agents `/agents` (+ `/agents/s/{host}/{source}/{name}`),
 provision `/hosts/provision/{host}`, newsession `/new` (+ `/new/{host}`), mailbox `/mailbox`
 (+ `/mailbox/{host}`), settings `/settings`. UI copy is Spanish, as in the mockups.
 
+## Chat composer, images, colour schemes, Preguntas window
+
+- Composer (`app/session/chat.go`): Enter sends, Ctrl/Cmd+Enter breaks the line; same in the broadcast composer. Drafts live in `app.Context.Drafts` per host+session (memory) and survive navigation.
+- Images (`app/session/attach.go`): `+` > `Elegir imagen…` (`Context.PickFile`) or `Pegar imagen del portapapeles` (also Ctrl/Cmd+V); `Backend.Upload` (op `upload`) returns the host path, appended to the draft. Clipboard images pass through `<user cache>/agentd-desktop/paste/` (0600) and are deleted after the upload.
+- Colour schemes (`kit/schemes.go`): the mobile app's dark/light schemes, chosen in Ajustes > Apariencia (`Settings.DarkScheme`/`LightScheme`).
+- Preguntas window (`app/panel/questions.go`, `shell/questions.go`): tray menu item, second OS window with only questions and team asks, pin = always on top (`Settings.QuestionsPinned`), a small always-on-top orb (`shell/orb.go`) with the count appears bottom-right when a question arrives while the app is in the background; clicking it opens the window beside it; `Ocultar` dismisses it. See AGENTS.md for the exact rules and platform limits.
+
 ## Adding an area
 
 1. Create `internal/desktopui/app/<area>/` with a type implementing `app.View`

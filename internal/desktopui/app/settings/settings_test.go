@@ -87,3 +87,21 @@ func TestChatFontSettings(t *testing.T) {
 		t.Errorf("settings %+v", s)
 	}
 }
+
+func TestColourSchemePersistsAndApplies(t *testing.T) {
+	e := apptest.New(t, "/settings", 1400, 3600)
+	t.Cleanup(func() { kit.SetSchemes("", "") })
+	e.Has("Esquema oscuro", "Esquema claro", "Moka (Catppuccin)", "Nord", "Crema")
+	e.Click("Nord")
+	if got := e.A.Prefs.Get().DarkScheme; got != kit.SchemeNord {
+		t.Fatalf("DarkScheme %q", got)
+	}
+	e.Settle()
+	if kit.Current().Bg != kit.ResolveScheme(true, kit.SchemeNord).Bg {
+		t.Error("nord not applied live")
+	}
+	e.Click("Crema")
+	if got := e.A.Prefs.Get().LightScheme; got != kit.SchemeCream {
+		t.Errorf("LightScheme %q", got)
+	}
+}
