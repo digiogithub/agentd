@@ -732,6 +732,10 @@ the head) plus the effects; the full fold of the accepted entries equals the inc
   pre-groups behaviour). Daemon `team_join` adds channels as in §11: a `group` other than the session's current one
   replaces it and drops the old group's channels, an omitted `group` keeps the current one. Hub `join` carries the whole
   record (as today), so its `group` is the session's group (empty = none).
+- Leaving the group (pinned 2026-12-03): daemon `team_leave {name, team?, group: "<current group>"}` leaves the group
+  only: that group's channels (and any `channels` named) are dropped, team-wide channels stay, and the hub `join` is
+  re-sent with `group` empty (no channel left = a full leave). A `group` that is not the session's current one is
+  `conflict`. `team_leave` without `group` and without channels still leaves everything.
 - When the owner stops being a member of the session's group (leave, roster change), the hub prunes the join record: the
   group and its channels are removed, team-wide channels stay; the daemon learns it from the `group` event and the join
   results it re-sends on reconnect.
@@ -770,10 +774,11 @@ Event `group` (to every member's tunnels): `{lseq, type, group, user, member?, s
 
 | Op | Args → result |
 |---|---|
-| `team_groups` | `{team?}` → `{team, roster_version, lseq, groups_create, can_create, groups:[{name, display?, join, source, owners[], members[], pending:[{user, request, at, lseq?}], channels[]}], self:{user, groups[], pending[], next_seq, next_prev}}` (the daemon's own fold; `self` = this daemon's team user) |
+| `team_groups` | `{team?}` → `{team, roster_version, lseq, groups_create, can_create, groups:[{name, display?, join, source, owners[], members[], pending:[{user, request, at, lseq?}], channels[], pinned[]}], self:{user, groups[], pending[], next_seq, next_prev}}` (the daemon's own fold; `self` = this daemon's team user; `pinned` = the users the roster lists for the group, owners and members, who cannot leave by statement: present for every group, `[]` for ledger groups) |
 | `team_group_statement` | `{team?, statement: {type, team, user, seq, prev, roster, group, display?, join?, member?, request?, decision?, at, kid, sig}}` → `{team, lseq, type, group, user, member?, state}`. The daemon refuses before the hub: `user` not its own team user, `kid` not a device of that user in its roster head or a signature that does not verify (`forbidden`), a stale `seq`/`prev` (`conflict`), a statement with no effect in its own fold (codes §18.12). Needs the link `online` (`not_ready`). Audited (`group_statement`, never the signature) |
 | `team_group_ledger` | `{team?, after_lseq?}` → `{team, entries:[LedgerEntry], head, more?}` (raw entries, for apps that verify themselves) |
 | `team_join` | adds `group?` (§18.7); result adds `group` |
+| `team_leave` | adds `group?`: the session's current group (another one = `conflict`) leaves the group only (§18.7); result `group` empty |
 | `team_board` | adds `scope?`, `group?`; result adds `scope`, `group?`, `groups[]`, rows `group` |
 | `team_roster` | result adds `group`, `group_channels[]` |
 
@@ -805,6 +810,19 @@ new statement (never resend the old one). Approve: `request` = the `pending[].re
 
 Limits: 128 groups per team (roster + ledger), 32 groups per user (memberships + requests), display 128 bytes, ledger
 65536 entries per team, `group_ledger` pages of 1000, `at` window 1 h back / 5 min ahead.
+
+Pinned by implementation (hub, AGED-US-0070): a full ledger (65536 entries) refuses `group_statement` with `invalid`.
+The rate limit counts the user's entries the hub still stores that were accepted in the last hour (it survives a hub
+restart; purged entries no longer count). `group_ledger.head` is the highest `lseq` still stored (after a purge it may be
+lower than the last `lseq` ever assigned; `lseq` values are never reused). The hub refolds from scratch on every
+accepted roster version; besides purging removed members, it deletes a user's entries from the first one the fold
+truncates (§18.5 integrity pass, e.g. `since` raised for a member still listed), so that user's chain restarts where
+the fold says (`self.next_seq`). Session join pruning (§18.7) runs after every roster version and after an accepted
+`group_leave` that ended a membership (`left`, `dissolved`); it also drops channels that became a group channel of
+another group. A `board` `not_modified` answer echoes `scope`, `group` and `groups`. Hub audit events:
+`group_statement` (user, host, lseq, type, group, seq, kid, state, member?), `group_statement_refused` (user, host,
+type, group, seq, code), `group_ledger_purged` (user, entries, reason `removed|chain`, from_lseq?), `join_pruned`
+(user, session, old group, removed); `join` adds `group`. Never `display`, signatures or keys.
 
 ### 18.13 Test vectors
 

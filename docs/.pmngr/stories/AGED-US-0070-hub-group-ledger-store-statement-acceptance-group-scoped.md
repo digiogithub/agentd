@@ -2,13 +2,14 @@
 id: AGED-US-0070
 type: story
 title: "Hub: group ledger store, statement acceptance, group-scoped board and events"
-status: backlog
+status: done
 priority: high
 parent: AGED-EP-0009
 author: mcp
 labels: [team, groups, plan:p1, model:opus, hub]
 created: 2026-12-03T21:24:27Z
-updated: 2026-12-03T21:24:27Z
+updated: 2026-12-03T21:55:26Z
+closed: 2026-12-03T21:55:26Z
 ---
 
 ## Description

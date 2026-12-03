@@ -49,6 +49,12 @@ type fakeHub struct {
 	seq       uint64
 	calls     []string
 	stop      func()
+	// Groups (teamgroup_test.go): the hub's ledger, the last join record
+	// per session, board queries and the canned board answer.
+	ledger []team.LedgerEntry
+	joins  map[string]team.JoinArgs
+	boards []team.BoardArgs
+	board  team.BoardResult
 }
 
 func testDeviceKey(t *testing.T, label string) *ecdsa.PrivateKey {
@@ -347,6 +353,9 @@ func (h *fakeHub) stream(m *relaywire.Mux, st *relaywire.Stream) {
 		spki, _ := team.DecodeB64(a.Pub)
 		reply(team.DeviceAddResult{KID: team.KeyID(spki), State: "pending"}, nil)
 	default:
+		if h.groupOp(req, reply) { // teamgroup_test.go
+			return
+		}
 		reply(nil, proto.Errorf(proto.CodeInvalid, "unknown op %s", req.Op))
 	}
 }

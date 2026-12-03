@@ -73,6 +73,15 @@ type teamLink struct {
 	kick      chan struct{}          // wakes the outbox goroutine (teamchan.go)
 	boardKick chan struct{}          // wakes the board goroutine (teamboard.go)
 	digest    map[string]*teamDigest // digest-mode arrivals by session
+
+	// Group ledger (teamgroup.go): every entry fetched from the hub, the
+	// fold of the roster head with it (nil until a roster is accepted) and
+	// whether the ledger was fetched at least once since the daemon started.
+	// groups is mutated in place by Append: read it under mu only.
+	ledgerMu     sync.Mutex // serializes ledger fetches
+	ledger       []team.LedgerEntry
+	groups       *team.GroupState
+	ledgerLoaded bool
 }
 
 // helloRosters lists the rosters of a hello answer in order (rosters, then
@@ -221,6 +230,7 @@ func (s *Server) teamLoad(name string) (*teamLink, error) {
 			s.Log.Warn("team: stored roster refused; fetching it again", "team", name, "err", derr)
 			l.chain = nil
 		}
+		l.refoldLocked()
 	}
 	return l, nil
 }
@@ -488,6 +498,8 @@ func (s *Server) teamConnectOnce(ctx context.Context, l *teamLink) (connected bo
 			}
 		case team.EventBoardChanged:
 			s.teamBoardEvent(l, ev.Data)
+		case team.EventGroup:
+			s.teamGroupEvent(actx, l, tun, ev.Data) // teamgroup.go
 		case team.EventAskCreated, team.EventAskAnswered, team.EventAskConfirmed, team.EventAskRejected,
 			team.EventAskCancelled, team.EventAskExpired:
 			s.teamAskEvent(actx, l, tun, ev.Kind, ev.Data) // teamask.go
@@ -593,6 +605,8 @@ func (s *Server) teamAccept(l *teamLink, u team.RosterUpdate) (bool, error) {
 		} else if serr := config.SaveTeamRosterIn(root, l.name, raw); serr != nil {
 			s.Log.Error("team: save roster", "team", l.name, "err", serr)
 		}
+		// The fold depends on the head: refold from scratch (design §18.4).
+		l.refoldLocked()
 	}
 	l.mu.Unlock()
 	if errors.Is(err, team.ErrRosterEqual) || errors.Is(err, team.ErrRosterOlder) {
@@ -604,6 +618,7 @@ func (s *Server) teamAccept(l *teamLink, u team.RosterUpdate) (bool, error) {
 	}
 	s.Log.Info("team: roster accepted", "team", l.name, "version", u.Statement.Version)
 	s.publish(proto.EvTeamRoster, "", proto.TeamEventData{Team: l.name, Version: u.Statement.Version})
+	s.teamGroupsPrune(context.Background(), l) // teamgroup.go
 	return true, nil
 }
 

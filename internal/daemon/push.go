@@ -62,15 +62,17 @@ type pushJob struct {
 	// resolves is set on a "resolved" job (reason proto.PushResolved): the
 	// reason of the push it withdraws.
 	resolves string
-	// team and ask are set on team ask jobs (teamask_push.go).
-	team, ask string
+	// team and ask are set on team ask jobs (teamask_push.go); team, group
+	// and guser (the requester) on team group jobs (teamgroup_push.go).
+	team, ask    string
+	group, guser string
 }
 
 // pushMaxOpenQuestions bounds the open question ids kept per session.
 const pushMaxOpenQuestions = 64
 
 var pushKinds = []string{proto.EvAttentionChanged, proto.EvSessionExited, proto.EvMailQueued, "task.changed", proto.EvStatusChanged,
-	proto.EvTeamAsk}
+	proto.EvTeamAsk, proto.EvTeamGroup, proto.EvTeamRoster}
 
 // startPush starts the tap when [push] is enabled and the credentials load.
 // Any problem leaves it off, logs the cause (never the key) and is reported by
@@ -266,8 +268,12 @@ func (s *Server) pushResolveQuestion(session string, id int64) {
 // typed or acked), the session exited, or its last blocked task unblocked.
 func (s *Server) pushEventResolved(ev proto.Event) {
 	d := &s.pushd
-	if ev.Kind == proto.EvTeamAsk {
+	switch ev.Kind {
+	case proto.EvTeamAsk:
 		s.pushTeamAskResolved(ev) // teamask_push.go
+		return
+	case proto.EvTeamGroup, proto.EvTeamRoster:
+		s.pushTeamGroupResolved(ev) // teamgroup_push.go
 		return
 	}
 	if ev.Session == "" {
@@ -326,6 +332,8 @@ func (s *Server) pushEventJob(ev proto.Event) (pushJob, bool) {
 	switch ev.Kind {
 	case proto.EvTeamAsk:
 		return pushTeamAskJob(ev) // teamask_push.go
+	case proto.EvTeamGroup:
+		return s.pushTeamGroupJob(ev) // teamgroup_push.go
 	case proto.EvAttentionChanged:
 		var a proto.AttentionChangedData
 		if ev.Session == "" || json.Unmarshal(ev.Data, &a) != nil || !a.Attention {
@@ -451,6 +459,9 @@ func (d *daemonPush) tag(session, reason string) string {
 // a "resolved" job is data only, normal priority, with "resolves" and the tag
 // of the push it withdraws.
 func (d *daemonPush) pushMessage(j pushJob, e push.Entry) push.Message {
+	if j.group != "" {
+		return d.teamGroupMessage(j, e) // teamgroup_push.go
+	}
 	if j.team != "" {
 		return d.teamAskMessage(j, e) // teamask_push.go
 	}

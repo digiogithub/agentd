@@ -85,6 +85,9 @@ type TeamGroup struct {
 	Members  []string           `json:"members"`
 	Pending  []TeamGroupRequest `json:"pending"`
 	Channels []string           `json:"channels"`
+	// Pinned are the users the roster lists for the group (owners and
+	// members): they cannot leave by statement. Empty for ledger groups.
+	Pinned []string `json:"pinned"`
 }
 
 // TeamGroupSelf is the caller's (this daemon's team user's) part: groups it

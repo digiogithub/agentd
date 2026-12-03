@@ -211,11 +211,14 @@ type TeamJoinArgs struct {
 	TeamJoinSpec
 }
 
-// TeamLeaveArgs removes session Name from some channels (none = all).
+// TeamLeaveArgs removes session Name from some channels (none = all). With
+// Group (the session's current group, else conflict) it leaves only the
+// group: that group's channels go, team-wide channels stay (design §18.7).
 type TeamLeaveArgs struct {
 	Name     string   `json:"name"`
 	Team     string   `json:"team,omitempty"`
 	Channels []string `json:"channels,omitempty"`
+	Group    string   `json:"group,omitempty"`
 }
 
 // TeamJoinResult answers team_join / team_leave (Channels empty = left).

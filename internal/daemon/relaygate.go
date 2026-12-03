@@ -20,7 +20,8 @@ var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, 
 	proto.OpPushRegister, proto.OpPushUnregister, proto.OpUpload,
 	proto.OpTeamJoinLink, proto.OpTeamInvite, proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd,
 	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
-	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce}
+	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce,
+	proto.OpTeamGroupStatement}
 
 // relayGate checks (and may rewrite) a request from device d. It returns the
 // session the request names ("" if none) for the audit log.
@@ -143,7 +144,8 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 		return session()
 	case proto.OpTeamOutbox, proto.OpTeamOutboxReview, proto.OpTeamBoard,
 		proto.OpTeamAsks, proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward,
-		proto.OpTeamLeases, proto.OpTeamLeaseForce:
+		proto.OpTeamLeases, proto.OpTeamLeaseForce,
+		proto.OpTeamGroups, proto.OpTeamGroupStatement, proto.OpTeamGroupLedger:
 		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
 			return "", forbid("team ops are for owner devices that are not limited to some sessions")
 		}

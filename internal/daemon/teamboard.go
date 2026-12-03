@@ -160,15 +160,41 @@ func (s *Server) teamBoardDispatch(ctx context.Context, req proto.Request, who c
 	if err != nil {
 		return nil, err
 	}
+	// Scope rules (design §18.8): the value and the admin rule are checked
+	// here; group membership is the hub's check (its fold is current).
+	switch a.Scope {
+	case "", proto.TeamBoardScopeGroups:
+	case proto.TeamBoardScopeTeam:
+		if err := s.teamRequireAdmin(l, proto.OpTeamBoard); err != nil {
+			return nil, proto.Errorf(proto.CodeForbidden, "team_board: only admins see the whole team board (scope team)")
+		}
+	default:
+		return nil, proto.Errorf(proto.CodeInvalid, "team_board: scope %q (groups, team)", a.Scope)
+	}
+	if a.Group != "" && !team.ValidName(a.Group) {
+		return nil, proto.Errorf(proto.CodeInvalid, "team_board: bad group name %q", a.Group)
+	}
 	tun, err := l.liveTunnel()
 	if err != nil {
 		return nil, err
 	}
 	var res proto.TeamBoardResult
-	if err := teamHubCall(ctx, tun, team.OpBoard, team.BoardArgs{SinceDigest: a.SinceDigest}, &res); err != nil {
+	if err := teamHubCall(ctx, tun, team.OpBoard, team.BoardArgs{SinceDigest: a.SinceDigest, Scope: a.Scope, Group: a.Group}, &res); err != nil {
 		return nil, err
 	}
 	res.Team = l.name
+	if res.Scope == "" {
+		res.Scope = a.Scope
+		if res.Scope == "" {
+			res.Scope = proto.TeamBoardScopeGroups
+		}
+	}
+	if res.Group == "" {
+		res.Group = a.Group
+	}
+	if res.Groups == nil {
+		res.Groups = []string{}
+	}
 	if res.Members == nil {
 		res.Members = []proto.TeamBoardMember{}
 	}

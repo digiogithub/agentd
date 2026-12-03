@@ -401,6 +401,17 @@ func (s *GroupState) Group(name string) (GroupInfo, bool) {
 	return s.info(name, g), true
 }
 
+// Pinned lists the users the roster lists for group (owners and members):
+// they cannot leave it through the ledger. Sorted; empty for a ledger group
+// (nil when the group does not exist).
+func (s *GroupState) Pinned(group string) []string {
+	g, ok := s.groups[group]
+	if !ok {
+		return nil
+	}
+	return sortedKeys(g.pinned)
+}
+
 // IsMember reports whether user is an effective member of group.
 func (s *GroupState) IsMember(user, group string) bool {
 	g, ok := s.groups[group]

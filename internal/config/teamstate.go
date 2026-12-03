@@ -31,6 +31,8 @@ type TeamJoin struct {
 	Delivery string    `json:"delivery,omitempty"`
 	Outbound string    `json:"outbound,omitempty"`
 	JoinedAt time.Time `json:"joined_at"`
+	// Group is the one group the session joined ("" = none; design §18.7).
+	Group string `json:"group,omitempty"`
 }
 
 // TeamJoinsFile is $STATE/team/joins.json.

@@ -138,7 +138,7 @@ func (s *Server) teamSessionInfo(name string) *proto.TeamSessionInfo {
 	if j == nil {
 		return nil
 	}
-	return &proto.TeamSessionInfo{Team: j.Team, Channels: j.Channels, Caps: j.Caps}
+	return &proto.TeamSessionInfo{Team: j.Team, Channels: j.Channels, Caps: j.Caps, Group: j.Group}
 }
 
 func joinHas(j *config.TeamJoin, c string) bool {
@@ -147,7 +147,12 @@ func joinHas(j *config.TeamJoin, c string) bool {
 
 func joinResult(j *config.TeamJoin) proto.TeamJoinResult {
 	return proto.TeamJoinResult{Name: j.Session, Team: j.Team, Channels: slices.Clone(j.Channels), Caps: slices.Clone(j.Caps),
-		Delivery: j.Delivery, Outbound: j.Outbound}
+		Delivery: j.Delivery, Outbound: j.Outbound, Group: j.Group}
+}
+
+// teamHubJoin is the hub join record of j.
+func teamHubJoin(j *config.TeamJoin) team.JoinArgs {
+	return team.JoinArgs{Session: j.Session, Channels: j.Channels, Caps: j.Caps, Delivery: j.Delivery, Group: j.Group}
 }
 
 // ---- team_join / team_leave ----
@@ -187,7 +192,7 @@ func (s *Server) teamPrepareJoin(name string, spec proto.TeamJoinSpec) (*teamLin
 	if err != nil {
 		return nil, nil, false, err
 	}
-	b, m, err := s.teamRoster(l)
+	_, m, err := s.teamRoster(l)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -204,20 +209,9 @@ func (s *Server) teamPrepareJoin(name string, spec proto.TeamJoinSpec) (*teamLin
 	if len(spec.Channels) == 0 && old == nil {
 		return nil, nil, false, proto.Errorf(proto.CodeInvalid, "team_join: name at least one channel")
 	}
-	for _, ch := range spec.Channels {
-		ch = strings.TrimPrefix(ch, "#")
-		c, ok := b.ChannelByName(ch)
-		if !ok {
-			return nil, nil, false, proto.Errorf(proto.CodeNotFound, "team_join: no channel #%s in team %s", ch, l.name)
-		}
-		if !c.CanRead(m.User) {
-			return nil, nil, false, proto.Errorf(proto.CodeForbidden, "team_join: %s may not join #%s", m.User, ch)
-		}
-		if !slices.Contains(j.Channels, ch) {
-			j.Channels = append(j.Channels, ch)
-		}
+	if err := s.teamJoinChannels(l, m.User, j, spec); err != nil {
+		return nil, nil, false, err
 	}
-	sort.Strings(j.Channels)
 	if len(spec.Caps) > 0 || old == nil {
 		caps := spec.Caps
 		if len(caps) == 0 {
@@ -269,8 +263,7 @@ func (s *Server) teamJoinOp(ctx context.Context, a proto.TeamJoinArgs) (proto.Te
 		return proto.TeamJoinResult{}, err
 	}
 	var hr team.JoinResult
-	if err := teamHubCall(ctx, tun, team.OpJoin, team.JoinArgs{Session: j.Session, Channels: j.Channels, Caps: j.Caps,
-		Delivery: j.Delivery}, &hr); err != nil {
+	if err := teamHubCall(ctx, tun, team.OpJoin, teamHubJoin(j), &hr); err != nil {
 		return proto.TeamJoinResult{}, err
 	}
 	s.team.mu.Lock()
@@ -281,9 +274,9 @@ func (s *Server) teamJoinOp(ctx context.Context, a proto.TeamJoinArgs) (proto.Te
 	s.teamSaveJoinsLocked()
 	s.team.mu.Unlock()
 	s.teamBoardKick(l.name)
-	s.Log.Info("team: session joined", "team", l.name, "session", j.Session, "channels", j.Channels, "caps", j.Caps)
-	s.teamAudit("join", map[string]any{"team": l.name, "session": j.Session, "channels": j.Channels, "caps": j.Caps,
-		"delivery": j.Delivery, "outbound": j.Outbound})
+	s.Log.Info("team: session joined", "team", l.name, "session", j.Session, "group", j.Group, "channels", j.Channels, "caps", j.Caps)
+	s.teamAudit("join", map[string]any{"team": l.name, "session": j.Session, "group": j.Group, "channels": j.Channels,
+		"caps": j.Caps, "delivery": j.Delivery, "outbound": j.Outbound})
 	if fresh {
 		s.teamBriefing(ctx, l, j)
 	}
@@ -294,6 +287,9 @@ func (s *Server) teamLeaveOp(ctx context.Context, a proto.TeamLeaveArgs) (proto.
 	j := s.teamJoinOf(a.Name)
 	if j == nil || (a.Team != "" && a.Team != j.Team) {
 		return proto.TeamJoinResult{}, proto.Errorf(proto.CodeNotFound, "team_leave: %s is not joined to a team", a.Name)
+	}
+	if a.Group != "" {
+		return s.teamLeaveGroup(ctx, j, a) // teamgroup.go
 	}
 	var drop []string
 	for _, c := range a.Channels {
@@ -362,8 +358,7 @@ func (s *Server) teamSessionGone(name string) {
 // teamResendJoins re-sends every join of l after a (re)connection.
 func (s *Server) teamResendJoins(ctx context.Context, l *teamLink, tun *relayclient.Tunnel) {
 	for _, j := range s.teamJoinsOf(l.name) {
-		err := teamHubCall(ctx, tun, team.OpJoin, team.JoinArgs{Session: j.Session, Channels: j.Channels, Caps: j.Caps,
-			Delivery: j.Delivery}, nil)
+		err := teamHubCall(ctx, tun, team.OpJoin, teamHubJoin(j), nil)
 		if err != nil {
 			s.Log.Warn("team: join not restored on the hub", "team", l.name, "session", j.Session, "err", err)
 		}
@@ -414,6 +409,7 @@ func (s *Server) teamBriefing(ctx context.Context, l *teamLink, j *config.TeamJo
 	fmt.Fprintf(&sb, "Team briefing: your owner @%s joined you to team %q (%s) as %s/%s.\n", m.User, l.name, name, m.User, j.Session)
 	fmt.Fprintf(&sb, "Channels: %s. Caps: %s. Delivery: %s. Outbound: %s.\n", strings.Join(chans, ", "),
 		strings.Join(j.Caps, ", "), j.Delivery, j.Outbound)
+	sb.WriteString(s.teamGroupBriefing(l, j.Group)) // teamgroup.go
 	sb.WriteString("Members:\n")
 	for _, mm := range b.Members {
 		fmt.Fprintf(&sb, "- @%s", mm.User)
@@ -816,7 +812,15 @@ func (s *Server) teamRosterOp(who caller, a proto.TeamRosterArgs) (proto.TeamRos
 		return proto.TeamRosterResult{}, err
 	}
 	res := proto.TeamRosterResult{Team: l.name, User: m.User, Name: name, Channels: j.Channels, Caps: j.Caps,
-		Delivery: j.Delivery, Outbound: j.Outbound, Members: []proto.TeamRosterMember{}, TeamChannels: []string{}}
+		Delivery: j.Delivery, Outbound: j.Outbound, Members: []proto.TeamRosterMember{}, TeamChannels: []string{},
+		Group: j.Group}
+	if j.Group != "" {
+		l.withGroups(func(gs *team.GroupState, _ bool) {
+			if gs != nil {
+				res.GroupChannels = gs.GroupChannels(j.Group)
+			}
+		})
+	}
 	for _, mm := range b.Members {
 		res.Members = append(res.Members, proto.TeamRosterMember{User: mm.User, Display: mm.Display, Role: mm.Role, Areas: mm.Areas})
 	}
@@ -834,6 +838,11 @@ func (s *Server) teamRosterOp(who caller, a proto.TeamRosterArgs) (proto.TeamRos
 // teamAfterConnect runs after a successful hello: joins, missed messages,
 // the outbox goroutine (ended with ctx).
 func (s *Server) teamAfterConnect(ctx context.Context, l *teamLink, tun *relayclient.Tunnel) {
+	// The group ledger first: joins re-sent below must already be pruned.
+	if err := s.teamLedgerFull(ctx, l, tun); err != nil && ctx.Err() == nil {
+		s.Log.Info("team: group ledger not fetched", "team", l.name, "err", err)
+	}
+	s.teamGroupsPrune(ctx, l)
 	s.teamResendJoins(ctx, l, tun)
 	s.teamFetchPending(ctx, l, tun)
 	s.teamAsksResync(ctx, l, tun)
