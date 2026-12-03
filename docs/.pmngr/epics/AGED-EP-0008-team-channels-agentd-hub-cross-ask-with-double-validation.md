@@ -2,13 +2,14 @@
 id: AGED-EP-0008
 type: epic
 title: "Team channels: agentd-hub, cross ask with double validation, shared resources, team board"
-status: in_progress
+status: done
 priority: high
 author: mcp
 labels: [team]
 created: 2026-12-02T22:10:18Z
-updated: 2026-12-02T22:10:18Z
+updated: 2026-12-03T06:09:40Z
 started: 2026-12-02T22:10:18Z
+closed: 2026-12-03T06:09:40Z
 ---
 
 ## Goal
