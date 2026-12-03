@@ -49,6 +49,8 @@ type teamView struct {
 	outboxErr string
 	// reviewing marks the item ids being reviewed.
 	reviewing map[int64]bool
+	// groups are the team's groups and my part (nil: a daemon without them).
+	groups *proto.TeamGroupsResult
 }
 
 // hostTeams is the team list of one host.
@@ -66,6 +68,7 @@ const (
 	dApproveDevice
 	dGenesis
 	dChannel
+	dGroup
 )
 
 // dialogState is the one open dialog.
@@ -97,7 +100,9 @@ type View struct {
 	a     *app.Context
 	hosts map[string]*hostTeams
 	dlg   *dialogState
-	key   keyState
+	// groupBusy marks the group actions being signed (by team/group[/user]).
+	groupBusy map[string]bool
+	key       keyState
 	// Now is the signing clock (tests).
 	Now func() time.Time
 }
@@ -197,6 +202,10 @@ func (v *View) load(hostID string) {
 				tv.outboxErr = app.ErrorText(e)
 			} else {
 				tv.outbox = ob.Items
+			}
+			// Groups: best effort, an older daemon (or a device without access) has none.
+			if gr, e := a.Backend.TeamGroups(ctx, hostID, st.Team); e == nil {
+				tv.groups = gr
 			}
 			tv.reviewing = map[int64]bool{}
 			list = append(list, tv)
@@ -383,6 +392,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 		if tv.roster != nil {
 			v.membersTable(c, t, tv.roster)
 			v.channelsSection(c, t, h, tv, isAdmin)
+			v.groupsSection(c, t, h, tv)
 		} else if tv.rosterErr != "" {
 			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
 		}
@@ -652,6 +662,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.genesisDialog(c, t, d, &open)
 	case dChannel:
 		v.channelDialog(c, t, d, &open)
+	case dGroup:
+		v.groupDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil

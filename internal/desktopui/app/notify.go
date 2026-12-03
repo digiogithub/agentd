@@ -124,6 +124,9 @@ func (n *Notifier) onTeams(prev, next []backend.HostTeam) {
 	now := n.Now()
 	for _, ht := range next {
 		p, ok := old[ht.Key()]
+		if ok && p.Groups != nil && ht.Groups != nil {
+			n.onGroupRequests(p, ht)
+		}
 		if !ok || p.AsksErr != "" || ht.AsksErr != "" {
 			continue
 		}
@@ -153,6 +156,24 @@ func (n *Notifier) onTeams(prev, next []backend.HostTeam) {
 			}
 			n.sendPanel("team-ask:"+ht.Key()+"/"+a.Ask, withHost(title, host), body)
 		}
+	}
+}
+
+// onGroupRequests notifies the join requests of groups I own that were not
+// open before ("Solicitud de grupo"). A team whose groups were not loaded
+// before only sets the baseline (the caller checks it).
+func (n *Notifier) onGroupRequests(p, ht backend.HostTeam) {
+	was := map[string]bool{}
+	for _, r := range p.GroupRequests() {
+		was[r.Group.Name+"/"+r.Request.User] = true
+	}
+	host := n.a.Live.HostName(ht.HostID)
+	for _, r := range ht.GroupRequests() {
+		if was[r.Group.Name+"/"+r.Request.User] {
+			continue
+		}
+		n.sendPanel("team-group:"+ht.Key()+"/"+r.Group.Name+"/"+r.Request.User, withHost("Solicitud de grupo", host),
+			"@"+r.Request.User+" quiere entrar en «"+GroupLabel(r.Group)+"»")
 	}
 }
 

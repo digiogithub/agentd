@@ -2,9 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +46,10 @@ type Settings struct {
 	// PanelView is the Panel's view: PanelByAgent ("" = default),
 	// PanelBoard or PanelTeam.
 	PanelView string `json:"panel_view,omitempty"`
+	// TeamBoardViews is the board view the Panel's Equipo view shows per
+	// team (key host/team): "" or missing = my groups, TeamViewAll = the
+	// whole team (admins), "group:<name>" = one of my groups.
+	TeamBoardViews map[string]string `json:"team_board_views,omitempty"`
 	// ChatFontSize is the size of the chat view's prose in points (0 = the
 	// default, DefaultChatFontSize; kept within MinChatFontSize..MaxChatFontSize).
 	ChatFontSize float32 `json:"chat_font_size,omitempty"`
@@ -53,6 +59,25 @@ type Settings struct {
 	// ChatLineHeight is the line spacing of the chat prose: ChatLineCompact,
 	// ChatLineNormal ("" = default) or ChatLineWide.
 	ChatLineHeight string `json:"chat_line_height,omitempty"`
+}
+
+// TeamViewAll is the TeamBoardViews value of the whole-team board (team
+// admins; board scope "team").
+const TeamViewAll = "team"
+
+// TeamViewGroup is the TeamBoardViews value of one group's board.
+func TeamViewGroup(name string) string { return "group:" + name }
+
+// TeamViewParts splits a TeamBoardViews value into the board scope and group
+// to ask for ("" "" = the default view: my groups).
+func TeamViewParts(v string) (scope, group string) {
+	if v == TeamViewAll {
+		return "team", ""
+	}
+	if g, ok := strings.CutPrefix(v, "group:"); ok && g != "" {
+		return "groups", g
+	}
+	return "", ""
 }
 
 // Chat font defaults and limits.
@@ -203,6 +228,7 @@ func (p *Prefs) Get() Settings {
 	defer p.mu.Unlock()
 	s := p.s
 	s.Muted = slices.Clone(p.s.Muted)
+	s.TeamBoardViews = maps.Clone(p.s.TeamBoardViews)
 	return s
 }
 

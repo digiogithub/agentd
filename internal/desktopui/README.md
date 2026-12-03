@@ -241,3 +241,18 @@ admins, or one group I belong to); `TeamBoardView` chooses the board `WatchTeams
 `HostTeam.Board` is that view). `TeamJoin` takes `Group` (the session's group; its channels plus the team-wide ones) and
 `TeamLeaveGroup` takes a session out of its group only. Relay devices need `CapOperate` + `CapTeam` (the daemon enforces
 it). Fake: see the AGENTS.md row of `backend/fake`.
+
+## Grupos de equipo (UI; design team-channels §18)
+
+* **Panel > Equipo** (`app/panel/groups.go`): selector `Grupo` under the header: `Mis grupos` (default board), one pill per
+  group I belong to, `Todo el equipo` (team admins only). The choice is saved per team in `settings.json`
+  (`team_board_views`) and sent with `Backend.TeamBoardView` once per change; a saved group the user left (or the team
+  view for a non-admin) is ignored. The line under the selector says what the board covers.
+* **Solicitudes de grupo**: join requests of groups I own are cards with `Aprobar` / `Denegar` (backend signs a
+  `group_approve`) in the Panel's attention list and in Equipo > Cuellos de botella; `AttentionCount`, the "Esperan tu
+  respuesta" tile and the notifier ("Solicitud de grupo") include them. The Preguntas window does not list them.
+* **Ajustes > Equipos > GRUPOS** (`app/teams/groups.go`): list, Unirme / Solicitar unirme / Salir / Retirar solicitud,
+  `Crear grupo` (when `can_create`), Aprobar / Denegar for owners and admins.
+* **Sheet Equipo de la sesión** (`app/session/team.go`): `Grupo` selector; channels offered = team-wide + the group's.
+Shared Spanish texts: `app/groups.go`. Headless tests on the fake backend (`backend/fake` seeds backend, docs and
+plataforma in `acme`).

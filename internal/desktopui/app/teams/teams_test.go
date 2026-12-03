@@ -382,3 +382,98 @@ func TestNonAdminCannotAddChannel(t *testing.T) {
 		t.Fatal("a member sees Añadir canal")
 	}
 }
+
+func groupCalls(e *apptest.Env) []fake.TeamGroupCall { return e.F.TeamGroupCalls() }
+
+func TestGroupsListed(t *testing.T) {
+	e := open(t, nil)
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("GRUPOS") && e.UI.HasText("Plataforma") }) {
+		t.Fatalf("groups not shown; texts %q", e.UI.Texts())
+	}
+	e.Has("Backend", "con aprobación", "Documentación", "abierto", "cerrado", "del roster", "tú: propietario", "tú: miembro",
+		"propietarios: jose", "2 miembros", "Miembros: ana, jose", "Fijados por el roster: ana, jose", "#backend", "Crear grupo",
+		"El roster te fija en este grupo: solo un admin puede sacarte.")
+}
+
+func TestGroupJoinLeaveAndRequests(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Documentación") })
+	// Open group: join at once, then leave.
+	e.Click("Unirme al grupo Documentación")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Salir del grupo Documentación") }) {
+		t.Fatalf("join not reflected; texts %q", e.UI.Texts())
+	}
+	if c := groupCalls(e); c[len(c)-1].Op != "join" || c[len(c)-1].Group != "docs" {
+		t.Fatalf("calls %+v", c)
+	}
+	e.Click("Salir del grupo Documentación")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Unirme al grupo Documentación") }) {
+		t.Fatalf("leave not reflected")
+	}
+	// jose owns backend: beto's request is decided here.
+	e.Has("@beto pide entrar")
+	e.Click("Aprobar a beto en Backend")
+	if !e.Eventually(3*time.Second, func() bool { return !e.UI.HasText("@beto pide entrar") && e.UI.HasText("3 miembros") }) {
+		t.Fatalf("approval not reflected; texts %q", e.UI.Texts())
+	}
+	if c := groupCalls(e); c[len(c)-1].Op != "approve" || c[len(c)-1].User != "beto" {
+		t.Fatalf("calls %+v", c)
+	}
+}
+
+func TestGroupApprovalJoinIsARequest(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Documentación") })
+	if err := e.F.SeedTeamGroups("estudio", "acme", []proto.TeamGroup{{Name: "ops", Display: "Operaciones", Join: proto.TeamGroupJoinApproval,
+		Owners: []string{"ana"}, Members: []string{"ana"}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.Click("Actualizar")
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Solicitar unirme al grupo Operaciones") })
+	e.Click("Solicitar unirme al grupo Operaciones")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Retirar solicitud") && e.UI.HasText("tú: solicitado") }) {
+		t.Fatalf("request not reflected; texts %q", e.UI.Texts())
+	}
+	e.Click("Retirar la solicitud para Operaciones")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Solicitar unirme al grupo Operaciones") }) {
+		t.Fatalf("withdraw not reflected")
+	}
+}
+
+func TestCreateGroupDialog(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Crear grupo") })
+	e.Click("Crear grupo en acme")
+	e.Has("Quién entra", "Cualquier miembro del equipo se une directamente.")
+	// The confirm needs a valid, free name.
+	e.Fill("Nombre (a-z, 0-9, . _ -)", "Mal Nombre")
+	e.Has("El nombre usa a-z, 0-9, punto, guion y guion bajo (hasta 64).")
+	e.Click("Cancelar")
+	e.Click("Crear grupo en acme")
+	e.Fill("Nombre (a-z, 0-9, . _ -)", "backend")
+	e.Has("Ya hay un grupo o canal con ese nombre.")
+	e.Click("Cancelar")
+	e.Click("Crear grupo en acme")
+	e.Fill("Nombre (a-z, 0-9, . _ -)", "ops-db")
+	e.Fill("Nombre visible (opcional)", "Operaciones DB")
+	e.Click("Aprobación")
+	e.Click("Confirmar firmar y crear grupo")
+	if !e.Eventually(3*time.Second, func() bool { return len(groupCalls(e)) > 0 && !e.UI.HasText("Firmar y crear") }) {
+		t.Fatalf("group not listed; texts %q", e.UI.Texts())
+	}
+	c := groupCalls(e)
+	if l := c[len(c)-1]; l.Op != "create" || l.Group != "ops-db" || l.Display != "Operaciones DB" || l.Join != proto.TeamGroupJoinApproval {
+		t.Fatalf("calls %+v", c)
+	}
+	e.Has("con aprobación", "tú: propietario")
+}
+
+func TestGroupsEmptyState(t *testing.T) {
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		k, _, _ := e.A.DeviceKey.Load()
+		// labs on vps-hetzner has no groups (never seeded) but a roster.
+		_ = e.F.SeedTeam(fake.TeamSeed{Host: "vps-hetzner", Team: "labs", User: "dev", Role: team.RoleAdmin, HostKey: fake.FakeHostKey(3), HostLabel: "vps", Admin: k})
+	})
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("labs") })
+	e.Has("Aún no hay grupos.")
+}

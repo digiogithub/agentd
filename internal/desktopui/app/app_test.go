@@ -262,6 +262,46 @@ func TestNotifierBoards(t *testing.T) {
 	}
 }
 
+func TestNotifierGroupRequests(t *testing.T) {
+	a := NewContext(context.Background(), nil, nil)
+	sh := &fakeShell{}
+	a.SetShell(sh)
+	StartNotifier(a)
+	teams := func(pending ...string) []backend.HostTeam {
+		g := proto.TeamGroup{Name: "backend", Display: "Backend", Owners: []string{"jose"}, Members: []string{"jose"}}
+		for _, u := range pending {
+			g.Pending = append(g.Pending, proto.TeamGroupRequest{User: u, Request: "h-" + u})
+		}
+		other := proto.TeamGroup{Name: "docs", Owners: []string{"ana"}, Members: []string{"ana"},
+			Pending: []proto.TeamGroupRequest{{User: "carla", Request: "h-c"}}}
+		return []backend.HostTeam{{HostID: "h", Status: backend.TeamStatus{TeamStatus: proto.TeamStatus{Team: "acme"}},
+			Groups: &proto.TeamGroupsResult{Team: "acme", Groups: []proto.TeamGroup{g, other}, Self: proto.TeamGroupSelf{User: "jose"}}}}
+	}
+	var prev []backend.HostTeam
+	emit := func(next []backend.HostTeam) {
+		for _, fn := range a.Live.OnTeams {
+			fn(prev, next)
+		}
+		prev = next
+	}
+	emit(nil)
+	emit(teams("ana")) // a team that was not listed: baseline
+	emit(teams("ana")) // unchanged
+	if len(sh.sent) != 0 {
+		t.Fatalf("baseline notified: %q", sh.sent)
+	}
+	emit(teams("ana", "beto"))
+	if len(sh.sent) != 1 || sh.sent[0] != "Solicitud de grupo|@beto quiere entrar en «Backend»" {
+		t.Fatalf("sent %q", sh.sent)
+	}
+	// The request of a group ana owns (carla in docs) never notified.
+	emit(teams())
+	emit(teams("beto"))
+	if len(sh.sent) != 2 {
+		t.Fatalf("sent %q", sh.sent)
+	}
+}
+
 func TestNotifierTeamAsks(t *testing.T) {
 	a := NewContext(context.Background(), nil, nil)
 	sh := &fakeShell{}

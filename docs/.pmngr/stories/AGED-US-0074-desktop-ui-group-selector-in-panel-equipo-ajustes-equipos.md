@@ -2,7 +2,7 @@
 id: AGED-US-0074
 type: story
 title: "Desktop UI: group selector in Panel Equipo, Ajustes > Equipos > Grupos, session sheet group"
-status: backlog
+status: done
 priority: medium
 parent: AGED-EP-0009
 author: mcp

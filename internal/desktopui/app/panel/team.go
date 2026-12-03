@@ -17,6 +17,8 @@ type teamUI struct {
 	// team is the key (host/team) of the team shown; "" = the first.
 	team string
 	sub  int
+	// applied is the board view last sent to the backend, by team key.
+	applied map[string]string
 }
 
 // equipo is the Equipo view: the board of one linked team, in five sub-views
@@ -72,6 +74,9 @@ func (v *View) equipo(c *ui.Context, t *kit.Tokens, now time.Time) {
 				}
 			}
 		})
+		view := v.boardView(cur)
+		v.applyBoardView(cur, view)
+		v.groupSelector(c, t, cur, view)
 		switch {
 		case cur.Board == nil && cur.Err != "":
 			kit.EmptyState(c, kit.IconPanel, "No se pudo leer el tablero del equipo", cur.Err)
@@ -125,6 +130,9 @@ func (v *View) sessionRow(c *ui.Context, t *kit.Tokens, s proto.TeamBoardSession
 			ui.Text(c, s.Name).Font(kit.MonoFamily()).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 			if len(s.Channels) > 0 {
 				ui.Text(c, "#"+joinStr(s.Channels, " #")).FontSize(11.5).TextColor(t.Muted).SingleLine()
+			}
+			if s.Group != "" {
+				kit.Pill(c, "grupo "+s.Group, t.Secondary, t.Raised)
 			}
 			kit.StatusPill(c, s.Status)
 		})
@@ -265,10 +273,19 @@ func (v *View) bottlenecks(c *ui.Context, t *kit.Tokens, ht backend.HostTeam, no
 			mine = append(mine, it)
 		}
 	}
-	if len(mine) > 0 {
+	var reqs []GroupRequestItem
+	for _, it := range GroupRequestItems(v.a.Live, ht.HostID) {
+		if it.Team == ht.Status.Team {
+			reqs = append(reqs, it)
+		}
+	}
+	if len(mine) > 0 || len(reqs) > 0 {
 		kit.SectionLabel(c, "Esperan tu decisión", t.Muted)
 		for _, it := range mine {
 			v.askCard(c.Key(it.Key()), t, it, now)
+		}
+		for _, it := range reqs {
+			v.groupRequestCard(c.Key(it.Key()), t, it, now)
 		}
 	}
 	if ht.AsksErr != "" && len(mine) == 0 {

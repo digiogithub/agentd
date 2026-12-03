@@ -34,7 +34,8 @@ func lastJoin(t *testing.T, e *apptest.Env) fake.TeamJoinCall {
 
 func TestTeamSheetJoinChangeCapsAndLeave(t *testing.T) {
 	e := openTeamSheet(t, "/agents/s/estudio/agentd/claude@docs")
-	e.Has("Esta sesión no está en ningún canal.", "#general", "#backend", "#infra",
+	// #backend is a group channel: it is offered once its group is picked.
+	e.Has("Esta sesión no está en ningún canal.", "#general", "#infra", "Sin grupo",
 		"Publicar (post)", "Consultas (ask)", "Tablero (board)", "Menciones", "Resumen", "Todo", "Automático", "Revisar", "Unirse")
 	// Join #infra with the defaults (post + board, menciones, automático) plus ask.
 	e.Click("#infra")
@@ -124,5 +125,51 @@ func TestTeamButtonHiddenWithoutTeam(t *testing.T) {
 	e.Settle()
 	if e.UI.HasText("Equipo de la sesión") {
 		t.Errorf("Equipo button on a host without a team; texts %q", e.UI.Texts())
+	}
+}
+
+func TestTeamSheetGroupPickJoinAndLeave(t *testing.T) {
+	e := openTeamSheet(t, "/agents/s/estudio/agentd/claude@docs")
+	// My groups are offered; the group's channels come with the pick.
+	e.Has("Grupo", "Sin grupo", "Backend", "Plataforma")
+	if e.UI.HasText("#backend") {
+		t.Fatal("a group channel is offered before its group is picked")
+	}
+	e.Click("Grupo de la sesión: Backend")
+	e.Has("Canales del grupo: #backend")
+	e.Click("#backend")
+	e.Click("Guardar la pertenencia al equipo")
+	j := lastJoin(t, e)
+	if j.Join == nil || j.Join.Group != "backend" || len(j.Join.Channels) != 1 || j.Join.Channels[0] != "backend" {
+		t.Fatalf("join %+v", j.Join)
+	}
+	if !e.Eventually(2*time.Second, func() bool {
+		s, ok := e.A.Live.Session("estudio/agentd/claude@docs")
+		return ok && s.Info != nil && s.Info.Team != nil && s.Info.Team.Group == "backend"
+	}) {
+		t.Fatal("SessionInfo.team.group not set")
+	}
+
+	// Reopen: it shows the group; sin grupo leaves the group, team-wide channels stay.
+	e.Click("Equipo de la sesión")
+	if !e.Eventually(2*time.Second, func() bool { return e.UI.HasText("Unida a #backend · grupo Backend") }) {
+		t.Fatalf("group not shown; texts %q", e.UI.Texts())
+	}
+	e.Click("#general")
+	e.Click("Grupo de la sesión: Sin grupo")
+	e.Click("Guardar la pertenencia al equipo")
+	calls := e.F.TeamGroupCalls()
+	if last := calls[len(calls)-1]; last.Op != "leave_session" || last.Group != "backend" || last.User != "claude@docs" {
+		t.Fatalf("group calls %+v", calls)
+	}
+	j = lastJoin(t, e)
+	if j.Join == nil || j.Join.Group != "" || len(j.Join.Channels) != 1 || j.Join.Channels[0] != "general" {
+		t.Fatalf("join %+v", j.Join)
+	}
+	if !e.Eventually(2*time.Second, func() bool {
+		s, ok := e.A.Live.Session("estudio/agentd/claude@docs")
+		return ok && s.Info != nil && s.Info.Team != nil && s.Info.Team.Group == "" && len(s.Info.Team.Channels) == 1
+	}) {
+		t.Fatal("session did not leave its group")
 	}
 }

@@ -276,9 +276,10 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 	wide := w >= WideWidth
 	counts := CountTasks(m.Agents, now)
 	asks := AskItems(v.a.Live, v.host)
+	reqs := GroupRequestItems(v.a.Live, v.host)
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(0, 24, 24, 24).Gap(18).Children(func() {
 		ui.Grid(c).Columns(4).Gap(12).Children(func() {
-			tile(c, t, len(m.Items)+len(asks), "Esperan tu respuesta", t.Waiting, true)
+			tile(c, t, len(m.Items)+len(asks)+len(reqs), "Esperan tu respuesta", t.Waiting, true)
 			tile(c, t, counts.InProgress, "Tareas en curso", t.Working, false)
 			tile(c, t, counts.Pending, "Pendientes", t.Text, false)
 			tile(c, t, counts.DoneToday, "Hechas hoy", t.SuccessText, false)
@@ -286,11 +287,14 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 		attention := func() {
 			ui.Column(c).Gap(12).Children(func() {
 				kit.SectionLabel(c, "Necesita tu atención", t.Muted)
-				if len(m.Items) == 0 && len(asks) == 0 {
+				if len(m.Items) == 0 && len(asks) == 0 && len(reqs) == 0 {
 					ui.Text(c, "Nada pendiente: ningún agente espera tu respuesta.").FontSize(13).TextColor(t.Muted)
 				}
 				for _, it := range asks {
 					v.askCard(c.Key(it.Key()), t, it, now)
+				}
+				for _, it := range reqs {
+					v.groupRequestCard(c.Key(it.Key()), t, it, now)
 				}
 				views := 0
 				for _, it := range m.Items {
