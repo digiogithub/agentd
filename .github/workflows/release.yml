@@ -4,7 +4,17 @@ name: Release
 #
 #   linux    : linux amd64 + arm64 (CGO_ENABLED=0; modernc.org/sqlite is pure
 #              Go), one tar.gz and one .deb (nfpm, packaging/nfpm.yaml) per
-#              arch                                   -> dist-linux-<arch>
+#              arch, plus the self-hosted servers: agentd-relay / agentd-hub
+#              tar.gz and .deb (packaging/nfpm-relay.yaml, nfpm-hub.yaml;
+#              systemd system units)                   -> dist-linux-<arch>
+#   images   : multi-arch (amd64, arm64) container images of agentd-relay and
+#              agentd-hub built from the linux job's binaries
+#              (packaging/docker/*.Dockerfile), pushed to
+#              ghcr.io/digiogithub/agentd-{relay,hub}:<v> (+ latest for
+#              non-prerelease tags) with GITHUB_TOKEN
+#   chart    : Helm chart deploy/helm/agentd-servers packaged as
+#              agentd-servers-<v>.tgz (-> dist-helm) and pushed as OCI to
+#              oci://ghcr.io/digiogithub/charts
 #   macos    : darwin amd64 + arm64 merged into a universal binary with lipo,
 #              signed with the Developer ID (hardened runtime + timestamp),
 #              shipped as a .zip (notarized, submit-only) and a signed .pkg
@@ -50,7 +60,9 @@ permissions:
 
 env:
   NFPM_VERSION: v2.48.0
+  HELM_VERSION: v4.2.4
   GOTOOLCHAIN: local
+  IMAGE_PREFIX: ghcr.io/digiogithub
 
 jobs:
   linux:
@@ -138,13 +150,13 @@ jobs:
           # agentd-relay_<v>_linux_<arch>.tar.gz: the self-hosted relay (servers only).
           rstage="$(mktemp -d)"
           cp build/agentd-relay README.md LICENSE "$rstage/"
-          cp packaging/agentd-relay.service "$rstage/agentd-relay.service"
+          cp packaging/agentd-relay.service packaging/agentd-relay.default "$rstage/"
           tar -C "$rstage" -czf "dist/agentd-relay_${VERSION}_linux_${GOARCH}.tar.gz" .
           tar -tzvf "dist/agentd-relay_${VERSION}_linux_${GOARCH}.tar.gz"
           # agentd-hub_<v>_linux_<arch>.tar.gz: the self-hosted team hub (servers only).
           hstage="$(mktemp -d)"
           cp build/agentd-hub README.md LICENSE "$hstage/"
-          cp packaging/agentd-hub.service "$hstage/agentd-hub.service"
+          cp packaging/agentd-hub.service packaging/agentd-hub.default packaging/agentd-hub.secrets "$hstage/"
           tar -C "$hstage" -czf "dist/agentd-hub_${VERSION}_linux_${GOARCH}.tar.gz" .
           tar -tzvf "dist/agentd-hub_${VERSION}_linux_${GOARCH}.tar.gz"
 
@@ -159,6 +171,10 @@ jobs:
           # nfpm writes Debian's `~` pre-release form (0.1.0~rc.1) into the
           # file name; release assets keep the tag's form instead.
           nfpm package --packager deb --config packaging/nfpm.yaml --target "dist/agentd_${VERSION}_${GOARCH}.deb"
+          # Self-hosted servers: system units, dedicated system users, never
+          # enabled by the package (docs/release.md).
+          nfpm package --packager deb --config packaging/nfpm-relay.yaml --target "dist/agentd-relay_${VERSION}_${GOARCH}.deb"
+          nfpm package --packager deb --config packaging/nfpm-hub.yaml --target "dist/agentd-hub_${VERSION}_${GOARCH}.deb"
           for f in dist/*.deb; do
             echo "-- $f"
             dpkg-deb --info "$f"
@@ -428,15 +444,149 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  images:
+    name: Container images (agentd-relay, agentd-hub)
+    needs: [linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve the version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          # latest only for non-prerelease tags (no '-' suffix).
+          case "$TAG" in *-*) echo "PRERELEASE=true" >> "$GITHUB_ENV" ;; *) echo "PRERELEASE=false" >> "$GITHUB_ENV" ;; esac
+
+      - name: Download the linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-linux-*
+          path: linux
+          merge-multiple: true
+
+      - name: Prepare the build context
+        # The images carry exactly the released static binaries, taken from
+        # the server tarballs: context/bin/linux-<arch>/agentd-{relay,hub}.
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            mkdir -p "context/bin/linux-$arch"
+            tar -xzf "linux/agentd-relay_${VERSION}_linux_${arch}.tar.gz" -C "context/bin/linux-$arch" ./agentd-relay
+            tar -xzf "linux/agentd-hub_${VERSION}_linux_${arch}.tar.gz" -C "context/bin/linux-$arch" ./agentd-hub
+          done
+          mkdir -p context/data
+          find context -type f -exec ls -l {} +
+
+      - name: Image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          for name in agentd-relay agentd-hub; do
+            tags="${IMAGE_PREFIX}/${name}:${VERSION}"
+            if [ "$PRERELEASE" = false ]; then tags="${tags},${IMAGE_PREFIX}/${name}:latest"; fi
+            echo "${name#agentd-}=${tags}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push agentd-relay
+        uses: docker/build-push-action@v6
+        with:
+          context: context
+          file: packaging/docker/agentd-relay.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ steps.tags.outputs.relay }}
+          push: true
+
+      - name: Build and push agentd-hub
+        uses: docker/build-push-action@v6
+        with:
+          context: context
+          file: packaging/docker/agentd-hub.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ steps.tags.outputs.hub }}
+          push: true
+
+  chart:
+    name: Helm chart (agentd-servers)
+    # The chart's default image tags are this release's images.
+    needs: [images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve the version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Lint and package
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm/agentd-servers --strict --set hub.team=example --set hub.relayURL=https://relay.example.com
+          helm template ci deploy/helm/agentd-servers --set hub.enabled=false --set relay.ingress.enabled=true >/dev/null
+          mkdir -p dist
+          helm package deploy/helm/agentd-servers --version "$VERSION" --app-version "$VERSION" --destination dist
+          ls -l dist
+
+      - name: Push the chart to ghcr.io (OCI)
+        env:
+          HELM_REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$HELM_REGISTRY_PASSWORD" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          helm push "dist/agentd-servers-${VERSION}.tgz" "oci://${IMAGE_PREFIX}/charts"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-helm
+          path: dist/*.tgz
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: [linux, macos, windows]
+    needs: [linux, macos, windows, images, chart]
     # The windows job is skipped while Windows is unsupported; a skipped need
     # would otherwise skip this job too.
     if: >-
       ${{ !cancelled()
           && needs.linux.result == 'success'
           && needs.macos.result == 'success'
+          && needs.images.result == 'success'
+          && needs.chart.result == 'success'
           && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
@@ -469,7 +619,7 @@ jobs:
           set -euo pipefail
           cd dist
           shopt -s nullglob
-          sha256sum *.tar.gz *.deb *.zip *.pkg install.sh > SHA256SUMS
+          sha256sum *.tar.gz *.deb *.zip *.pkg *.tgz install.sh > SHA256SUMS
           cat SHA256SUMS
 
       - name: Publish
@@ -482,6 +632,7 @@ jobs:
             dist/*.deb
             dist/*.zip
             dist/*.pkg
+            dist/*.tgz
             dist/install.sh
             dist/SHA256SUMS
           draft: ${{ inputs.draft || false }}
@@ -494,7 +645,9 @@ jobs:
             - Other Linux: `agentd_<version>_linux_<arch>.tar.gz`.
             - macOS (universal, Developer ID signed and notarized): `.pkg` installer (stapled, installs `/usr/local/bin/agentd`) or the bare binary in the `.zip`.
             - Desktop app (agentd-desktop): Debian/Ubuntu `agentd-full_<version>_<arch>.deb` (agentd + agentd-desktop + menu entry; replaces the CLI-only package), other Linux `agentd-desktop_<version>_linux_<arch>.tar.gz`, macOS `agentd-desktop_<version>_darwin_universal.zip` (signed and notarized binary).
-            - Self-hosted servers (Linux): `agentd-relay_<version>_linux_<arch>.tar.gz` (relay) and `agentd-hub_<version>_linux_<arch>.tar.gz` (team hub), each with a systemd unit.
+            - Self-hosted servers (Linux): Debian/Ubuntu `agentd-relay_<version>_<arch>.deb` and `agentd-hub_<version>_<arch>.deb` (systemd system units, dedicated users, not enabled on install: see the README "Self-hosted servers"); other Linux `agentd-relay_<version>_linux_<arch>.tar.gz` and `agentd-hub_<version>_linux_<arch>.tar.gz` (binary + unit + `/etc/default` file).
+            - Containers: `ghcr.io/digiogithub/agentd-relay:<version>` and `ghcr.io/digiogithub/agentd-hub:<version>` (amd64 + arm64, distroless, non-root).
+            - Kubernetes: Helm chart `agentd-servers-<version>.tgz`, also `helm install agentd oci://ghcr.io/digiogithub/charts/agentd-servers --version <version>`.
             - Mobile app: https://github.com/digiogithub/agentd-app/releases
             - `SHA256SUMS` lists the SHA-256 of every file.
 

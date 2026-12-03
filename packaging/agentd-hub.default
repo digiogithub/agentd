@@ -1,0 +1,25 @@
+# /etc/default/agentd-hub: options of the agentd-hub systemd service.
+#
+# Read by /usr/lib/systemd/system/agentd-hub.service. After editing:
+#   sudo systemctl restart agentd-hub
+#
+# The relay join token is NOT set here: it lives in /etc/agentd-hub/secrets
+# (0600) as AGENTD_HUB_JOIN_TOKEN=<one of the relay's join tokens>.
+#
+# State: /var/lib/agentd-hub (fixed by the unit: StateDirectory= and
+# ConditionPathExists=; a different directory needs `systemctl edit agentd-hub`).
+# The team name and the relay URL are recorded in the state by the one-time
+#
+#   sudo -u agentd-hub agentd-hub init --state /var/lib/agentd-hub \
+#     --team <name> --relay https://relay.example.com --join-token-env AGENTD_HUB_JOIN_TOKEN
+#
+# (team name [a-z0-9._-]{1,64}; the relay URL must be https:// or wss://,
+# plain http only on loopback; --ttl 1h = bootstrap invite lifetime, max 24h).
+# `serve` reads both from the state, so they are not repeated here. Running
+# init again before the first roster exists prints a fresh bootstrap invite
+# (the running hub accepts it); after that admins invite from their daemon.
+
+# Extra `agentd-hub serve` flags:
+#   --relay URL         override the relay URL recorded by init (https/wss)
+#   --log-level L       debug|info|warn|error (default info)
+AGENTD_HUB_OPTS=""

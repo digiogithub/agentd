@@ -1,14 +1,28 @@
 # agentd-relay as a systemd system service (self-hosted relay server).
 #
-#   sudo install -m 0755 agentd-relay /usr/local/bin/agentd-relay
+# Installed by the agentd-relay .deb as /usr/lib/systemd/system/agentd-relay.service.
+# The package creates the system user `agentd-relay`, a random join token in
+# /etc/agentd-relay/join-tokens (0600) and /etc/default/agentd-relay; it does
+# not enable the service. Set the listen address and TLS mode in
+# /etc/default/agentd-relay, then:
+#
+#   sudo systemctl enable --now agentd-relay
+#
+# Manual install from the tar.gz (same layout as the .deb):
+#
+#   sudo install -m 0755 agentd-relay /usr/bin/agentd-relay
+#   sudo adduser --system --group --home /var/lib/agentd-relay --no-create-home agentd-relay
 #   sudo install -d -m 0700 /etc/agentd-relay
-#   head -c 32 /dev/urandom | base64 | sudo tee /etc/agentd-relay/join-tokens >/dev/null
+#   od -An -N32 -tx1 /dev/urandom | tr -d ' \n' | sudo tee /etc/agentd-relay/join-tokens >/dev/null
+#   sudo chmod 0600 /etc/agentd-relay/join-tokens
+#   sudo install -m 0644 agentd-relay.default /etc/default/agentd-relay   # then edit it
 #   sudo install -m 0644 agentd-relay.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now agentd-relay
 #
 # Hosts register with one of the join tokens ([relay] join_token_env on the
 # host). The relay never sees tunnel contents: they are end-to-end encrypted
-# between the devices and the daemons.
+# between the devices and the daemons. It keeps no state besides the ACME
+# certificate cache (/var/lib/agentd-relay/acme).
 
 [Unit]
 Description=agentd-relay - rendezvous for agentd daemons and clients
@@ -18,19 +32,39 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Automatic Let's Encrypt certificate (ports 80 and 443 must reach this host).
-# Behind a TLS reverse proxy use instead:
-#   --listen 127.0.0.1:8080 --insecure-http --trust-forwarded
-ExecStart=/usr/local/bin/agentd-relay --listen :443 --acme-domain relay.example.com --acme-cache /var/lib/agentd-relay/acme --join-token-file %d/join-tokens
-DynamicUser=yes
+EnvironmentFile=-/etc/default/agentd-relay
+# The join tokens are handed over as a credential: the file stays root-only
+# (0600) and the service reads its copy from $CREDENTIALS_DIRECTORY (%d).
+LoadCredential=join-tokens:/etc/agentd-relay/join-tokens
+ExecStart=/usr/bin/agentd-relay --listen ${AGENTD_RELAY_LISTEN} $AGENTD_RELAY_TLS $AGENTD_RELAY_OPTS --join-token-file %d/join-tokens
+User=agentd-relay
+Group=agentd-relay
 StateDirectory=agentd-relay
+StateDirectoryMode=0700
+# :443 and the ACME :80 challenge need CAP_NET_BIND_SERVICE; nothing else.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
+UMask=0077
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-LoadCredential=join-tokens:/etc/agentd-relay/join-tokens
+PrivateDevices=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
 Restart=on-failure
 RestartSec=2
 

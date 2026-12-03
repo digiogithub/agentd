@@ -1,0 +1,97 @@
+{{- if .Values.relay.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agentd-servers.relay.fullname" . }}
+  labels:
+    {{- include "agentd-servers.labels" (dict "ctx" $ "component" "relay") | nindent 4 }}
+spec:
+  # Routes live in process memory: exactly one relay (see values.yaml).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "relay") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "relay") | nindent 8 }}
+        {{- with .Values.relay.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.relay.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: relay
+          image: {{ include "agentd-servers.image" (dict "ctx" $ "image" .Values.relay.image) | quote }}
+          imagePullPolicy: {{ .Values.relay.image.pullPolicy }}
+          args:
+            - --listen
+            - {{ printf ":%d" (int .Values.relay.containerPort) | quote }}
+            - --insecure-http
+            {{- if .Values.relay.trustForwarded }}
+            - --trust-forwarded
+            {{- end }}
+            {{- if .Values.relay.open }}
+            - --open
+            {{- end }}
+            - --max-tunnels
+            - {{ .Values.relay.maxTunnels | quote }}
+            - --log-level
+            - {{ .Values.relay.logLevel | quote }}
+            {{- range .Values.relay.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            # Comma-separated join tokens (agentd-relay reads $AGENTD_RELAY_JOIN_TOKEN).
+            - name: AGENTD_RELAY_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentd-servers.relay.joinSecretName" . }}
+                  key: {{ include "agentd-servers.relay.joinSecretKey" . }}
+                  optional: {{ .Values.relay.open }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.relay.containerPort }}
+              protocol: TCP
+          # agentd-relay serves GET /healthz ("ok").
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.relay.resources | nindent 12 }}
+      {{- with .Values.relay.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.relay.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.relay.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

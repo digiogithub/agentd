@@ -8,6 +8,9 @@
 #   make desktop         build/agentd-desktop (MyGo, embeds libghostty-vt)
 #   make desktop-run-fake  run agentd-desktop on the fake backend (no host contacted)
 #   make deb VERSION=x.y.z dist/agentd_<v>_<arch>.deb: CLI + daemon + desktop app
+#   make deb-servers VERSION=x.y.z  dist/agentd-relay_<v>_<arch>.deb + dist/agentd-hub_<v>_<arch>.deb
+#   make images VERSION=x.y.z       local agentd-relay / agentd-hub container images (host arch)
+#   make chart VERSION=x.y.z        dist/agentd-servers-<v>.tgz (Helm chart, deploy/helm)
 #   make help            list the targets
 
 GO          ?= go
@@ -40,7 +43,7 @@ HOST_NATIVES           := $(shell $(GO) env GOOS 2>/dev/null)-$(shell $(GO) env 
 
 .DEFAULT_GOAL := build
 
-.PHONY: build relay hub test vet fmt desktop desktop-run-fake desktop-natives desktop-natives-host desktop-natives-clean deb $(addprefix desktop-natives-,$(NATIVES_TARGETS)) clean help
+.PHONY: build relay hub test vet fmt desktop desktop-run-fake desktop-natives desktop-natives-host desktop-natives-clean deb deb-servers images chart $(addprefix desktop-natives-,$(NATIVES_TARGETS)) clean help
 
 ## Build the agentd CLI + daemon into build/agentd (default target)
 build:
@@ -112,6 +115,34 @@ deb: build desktop
 	@test -x "$(NFPM)" || $(GO) install github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION)
 	@mkdir -p dist
 	VERSION=$(VERSION) GOARCH=$(DEB_ARCH) "$(NFPM)" package --packager deb --config packaging/nfpm-full.yaml --target dist/agentd_$(VERSION)_$(DEB_ARCH).deb
+
+# packaging/nfpm-relay.yaml + nfpm-hub.yaml (systemd system units); DEB_ARCH=amd64|arm64 (default: host arch).
+## Build dist/agentd-relay_<VERSION>_<arch>.deb and dist/agentd-hub_<VERSION>_<arch>.deb (DEB_ARCH=arm64 to cross-build)
+deb-servers:
+	@test -x "$(NFPM)" || $(GO) install github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION)
+	@mkdir -p $(BUILD_DIR) dist
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(DEB_ARCH) $(GO) build -trimpath -ldflags '-s -w $(LDFLAGS)' -o $(BUILD_DIR)/agentd-relay ./cmd/agentd-relay
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(DEB_ARCH) $(GO) build -trimpath -ldflags '-s -w $(LDFLAGS)' -o $(BUILD_DIR)/agentd-hub ./cmd/agentd-hub
+	VERSION=$(VERSION) GOARCH=$(DEB_ARCH) "$(NFPM)" package --packager deb --config packaging/nfpm-relay.yaml --target dist/agentd-relay_$(VERSION)_$(DEB_ARCH).deb
+	VERSION=$(VERSION) GOARCH=$(DEB_ARCH) "$(NFPM)" package --packager deb --config packaging/nfpm-hub.yaml --target dist/agentd-hub_$(VERSION)_$(DEB_ARCH).deb
+
+# packaging/docker/*.Dockerfile; CONTAINER=docker|podman. Never pushes.
+CONTAINER    ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman)
+DOCKER_CTX   := $(BUILD_DIR)/docker
+## Build local container images agentd-relay:<VERSION> and agentd-hub:<VERSION> (host arch, docker or podman)
+images:
+	@rm -rf $(DOCKER_CTX) && mkdir -p $(DOCKER_CTX)/bin/linux-$(DEB_ARCH) $(DOCKER_CTX)/data
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(DEB_ARCH) $(GO) build -trimpath -ldflags '-s -w $(LDFLAGS)' -o $(DOCKER_CTX)/bin/linux-$(DEB_ARCH)/agentd-relay ./cmd/agentd-relay
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(DEB_ARCH) $(GO) build -trimpath -ldflags '-s -w $(LDFLAGS)' -o $(DOCKER_CTX)/bin/linux-$(DEB_ARCH)/agentd-hub ./cmd/agentd-hub
+	$(CONTAINER) build --build-arg TARGETARCH=$(DEB_ARCH) --build-arg VERSION=$(VERSION) -f packaging/docker/agentd-relay.Dockerfile -t agentd-relay:$(VERSION) $(DOCKER_CTX)
+	$(CONTAINER) build --build-arg TARGETARCH=$(DEB_ARCH) --build-arg VERSION=$(VERSION) -f packaging/docker/agentd-hub.Dockerfile -t agentd-hub:$(VERSION) $(DOCKER_CTX)
+
+HELM         ?= helm
+## Package the Helm chart deploy/helm/agentd-servers into dist/agentd-servers-<VERSION>.tgz (helm lint first)
+chart:
+	@mkdir -p dist
+	$(HELM) lint deploy/helm/agentd-servers --set hub.team=example --set hub.relayURL=https://relay.example.com
+	$(HELM) package deploy/helm/agentd-servers --version $(VERSION) --app-version $(VERSION) --destination dist
 
 ## Show available targets
 help:

@@ -1,0 +1,63 @@
+# nfpm configuration for the agentd-relay .deb (self-hosted relay server).
+#
+# Used by .github/workflows/release.yml and `make deb-servers`; environment:
+#   VERSION  package version without the leading "v" (e.g. 1.2.3 or 1.2.3-rc.1)
+#   GOARCH   amd64 | arm64
+# The binary for GOARCH must be at build/agentd-relay (nfpm does not expand
+# variables in contents paths).
+#
+# Installs /usr/bin/agentd-relay, the system unit
+# /usr/lib/systemd/system/agentd-relay.service and the conffile
+# /etc/default/agentd-relay; postinst creates the system user agentd-relay and
+# a random join token in /etc/agentd-relay/join-tokens (0600). The service is
+# never enabled by the package (it needs a TLS mode first).
+name: agentd-relay
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: net
+priority: optional
+maintainer: Digio Soluciones Digitales SL <noreply@github.com>
+vendor: Digio Soluciones Digitales SL
+homepage: https://github.com/digiogithub/agentd
+license: MIT
+description: |-
+  Self-hosted relay server for agentd.
+  agentd-relay is the rendezvous of the agentd relay transport: agentd daemons
+  register on it (outbound) and agentd-desktop / agentd-app reach them through
+  it. Traffic is end-to-end encrypted between client and daemon; the relay only
+  forwards opaque frames. Also carries agentd-hub team channel tunnels.
+
+depends:
+  - adduser
+recommends:
+  - ca-certificates
+
+contents:
+  - src: build/agentd-relay
+    dst: /usr/bin/agentd-relay
+    file_info:
+      mode: 0755
+  - src: packaging/agentd-relay.service
+    dst: /usr/lib/systemd/system/agentd-relay.service
+    file_info:
+      mode: 0644
+  - src: packaging/agentd-relay.default
+    dst: /etc/default/agentd-relay
+    type: config
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/agentd-relay/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/agentd-relay/LICENSE
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/servers/relay-postinst.sh
+  preremove: packaging/servers/relay-prerm.sh
+  postremove: packaging/servers/relay-postrm.sh

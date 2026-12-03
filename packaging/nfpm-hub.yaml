@@ -1,0 +1,71 @@
+# nfpm configuration for the agentd-hub .deb (self-hosted team hub).
+#
+# Used by .github/workflows/release.yml and `make deb-servers`; environment:
+#   VERSION  package version without the leading "v" (e.g. 1.2.3 or 1.2.3-rc.1)
+#   GOARCH   amd64 | arm64
+# The binary for GOARCH must be at build/agentd-hub.
+#
+# Installs /usr/bin/agentd-hub, the system unit
+# /usr/lib/systemd/system/agentd-hub.service and the conffiles
+# /etc/default/agentd-hub and /etc/agentd-hub/secrets (0600, relay join
+# token); postinst creates the system user agentd-hub with its state dir
+# /var/lib/agentd-hub. The service is never enabled by the package: it needs
+# the one-time `agentd-hub init` (see the postinst message and README).
+name: agentd-hub
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: net
+priority: optional
+maintainer: Digio Soluciones Digitales SL <noreply@github.com>
+vendor: Digio Soluciones Digitales SL
+homepage: https://github.com/digiogithub/agentd
+license: MIT
+description: |-
+  Self-hosted team hub for agentd team channels.
+  agentd-hub registers its own route on an agentd-relay, admits member daemons
+  with one-time invites, and stores and distributes the admin-signed team
+  roster, channel messages, cross-user asks, the team board and leases.
+
+depends:
+  - adduser
+recommends:
+  - ca-certificates
+
+contents:
+  - src: build/agentd-hub
+    dst: /usr/bin/agentd-hub
+    file_info:
+      mode: 0755
+  - src: packaging/agentd-hub.service
+    dst: /usr/lib/systemd/system/agentd-hub.service
+    file_info:
+      mode: 0644
+  - src: packaging/agentd-hub.default
+    dst: /etc/default/agentd-hub
+    type: config
+    file_info:
+      mode: 0644
+  - dst: /etc/agentd-hub
+    type: dir
+    file_info:
+      mode: 0700
+  - src: packaging/agentd-hub.secrets
+    dst: /etc/agentd-hub/secrets
+    type: config
+    file_info:
+      mode: 0600
+  - src: README.md
+    dst: /usr/share/doc/agentd-hub/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/agentd-hub/LICENSE
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/servers/hub-postinst.sh
+  preremove: packaging/servers/hub-prerm.sh
+  postremove: packaging/servers/hub-postrm.sh

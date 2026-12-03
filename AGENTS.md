@@ -166,6 +166,16 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
 - Version: `internal/version.Version` (`0.0.0-dev`), set from the tag at release time with
   `-ldflags "-X github.com/digiogithub/agentd/internal/version.Version=<x.y.z>"`. Release pipeline:
   `docs/release.md`.
+- Server packaging (agentd-relay, agentd-hub; no Go code, see `docs/release.md` "Self-hosted servers"):
+  `.deb` via nfpm (`packaging/nfpm-relay.yaml`, `nfpm-hub.yaml`; system units `packaging/agentd-{relay,hub}.service`
+  running as the system users `agentd-relay` / `agentd-hub`, conffiles `packaging/agentd-{relay,hub}.default` and
+  `agentd-hub.secrets`, maintainer scripts `packaging/servers/*.sh`; never enabled on install; hub unit gated by
+  `ConditionPathExists=` until `agentd-hub init`), container images (`packaging/docker/*.Dockerfile`, distroless
+  static nonroot, built from the release binaries, `ghcr.io/digiogithub/agentd-{relay,hub}`) and the Helm chart
+  `deploy/helm/agentd-servers` (relay = 1-replica Deployment, routes are in memory; hub = 1-replica StatefulSet +
+  PVC, init container runs `agentd-hub init` only on empty state). `make deb-servers|images|chart VERSION=x.y.z`.
+  Any flag change in `cmd/agentd-relay` / `cmd/agentd-hub` must be mirrored in the units, `/etc/default` files,
+  Dockerfiles and chart templates. The hub needs a public https/wss relay URL (`relaywire.CheckRelayURL`).
 - Pinned deps (already in `go.mod`, use these, do not swap libraries without updating this file):
   - PTY: `github.com/creack/pty`
   - Headless VT emulator: `github.com/charmbracelet/x/vt` (use `SafeEmulator`)

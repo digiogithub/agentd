@@ -1,0 +1,27 @@
+agentd-servers {{ .Chart.AppVersion }} installed as release {{ .Release.Name }} in {{ .Release.Namespace }}.
+{{- if .Values.relay.enabled }}
+
+RELAY ({{ include "agentd-servers.relay.fullname" . }})
+{{- if .Values.relay.ingress.enabled }}
+  Public URL: https://{{ .Values.relay.ingress.host }}
+{{- else }}
+  No Ingress: expose Service {{ include "agentd-servers.relay.fullname" . }} (port {{ .Values.relay.service.port }}, plain HTTP)
+  behind a TLS-terminating proxy; hosts need an https:// relay URL.
+{{- end }}
+  Join token (give it to hosts: [relay] join_token / join_token_env):
+    kubectl -n {{ .Release.Namespace }} get secret {{ include "agentd-servers.relay.joinSecretName" . }} \
+      -o jsonpath='{.data.{{ include "agentd-servers.relay.joinSecretKey" . }}}' | base64 -d; echo
+{{- end }}
+{{- if .Values.hub.enabled }}
+
+HUB ({{ include "agentd-servers.hub.fullname" . }}, team {{ .Values.hub.team }}, relay {{ include "agentd-servers.hub.relayURL" . }})
+{{- if .Values.hub.init.enabled }}
+  On first start the hub-init container prints the one-use bootstrap invite:
+    kubectl -n {{ .Release.Namespace }} logs {{ include "agentd-servers.hub.fullname" . }}-0 -c hub-init
+  On the first admin's host: agentd team join '<link>', then sign the genesis roster from that admin's app.
+  Invite expired before the genesis roster? Issue a fresh one (the running hub accepts it):
+    kubectl -n {{ .Release.Namespace }} exec {{ include "agentd-servers.hub.fullname" . }}-0 -c hub -- \
+      agentd-hub init --state /data/hub --team {{ .Values.hub.team }} --relay {{ include "agentd-servers.hub.relayURL" . }} --join-token-env AGENTD_HUB_JOIN_TOKEN
+{{- end }}
+  Status: kubectl -n {{ .Release.Namespace }} exec {{ include "agentd-servers.hub.fullname" . }}-0 -c hub -- agentd-hub status --state /data/hub
+{{- end }}

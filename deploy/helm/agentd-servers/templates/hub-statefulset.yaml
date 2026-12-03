@@ -1,0 +1,188 @@
+{{- if .Values.hub.enabled }}
+{{- if not .Values.hub.team }}
+{{- fail "hub.team is required when hub.enabled (team name, [a-z0-9._-]{1,64})" }}
+{{- end }}
+{{- $fullname := include "agentd-servers.hub.fullname" . }}
+{{- $relayURL := include "agentd-servers.hub.relayURL" . }}
+{{- $tokenSecret := "" }}
+{{- $tokenKey := "" }}
+{{- if .Values.hub.joinToken.existingSecret }}
+{{- $tokenSecret = .Values.hub.joinToken.existingSecret }}
+{{- $tokenKey = .Values.hub.joinToken.existingSecretKey | default "join-token" }}
+{{- else if .Values.relay.enabled }}
+{{- $tokenSecret = include "agentd-servers.relay.joinSecretName" . }}
+{{- $tokenKey = include "agentd-servers.relay.joinSecretKey" . }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agentd-servers.labels" (dict "ctx" $ "component" "hub") | nindent 4 }}
+spec:
+  # One hub per team: SQLite state on a ReadWriteOnce volume (the hub also
+  # holds an exclusive lock on its state dir). With one replica a rolling
+  # update stops the old pod before the new one starts.
+  replicas: 1
+  serviceName: {{ $fullname }}
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "hub") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "hub") | nindent 8 }}
+        {{- with .Values.hub.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.hub.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.hub.init.enabled }}
+      initContainers:
+        # The hub image has no shell: copy a static busybox for the test below.
+        - name: shell
+          image: {{ printf "%s:%s" .Values.hub.init.shellImage.repository .Values.hub.init.shellImage.tag | quote }}
+          imagePullPolicy: {{ .Values.hub.init.shellImage.pullPolicy }}
+          command: ["cp", "/bin/busybox", "/tools/busybox"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: tools
+              mountPath: /tools
+        # `agentd-hub init` only when the state is empty. It prints the one-use
+        # bootstrap invite (link + QR) to this container's log:
+        #   kubectl logs <pod> -c hub-init
+        - name: hub-init
+          image: {{ include "agentd-servers.image" (dict "ctx" $ "image" .Values.hub.image) | quote }}
+          imagePullPolicy: {{ .Values.hub.image.pullPolicy }}
+          command:
+            - /tools/busybox
+            - sh
+            - -c
+            - |
+              set -eu
+              if [ -e /data/hub/hub.db ] && [ -e /data/hub/host_key.json ]; then
+                echo "agentd-hub: state found in /data/hub, init skipped."
+                exit 0
+              fi
+              echo "agentd-hub: initialising team ${HUB_TEAM} on ${HUB_RELAY_URL}"
+              exec /usr/bin/agentd-hub init --state /data/hub --team "${HUB_TEAM}" \
+                --relay "${HUB_RELAY_URL}" --join-token-env AGENTD_HUB_JOIN_TOKEN --ttl "${HUB_INVITE_TTL}"
+          env:
+            - name: HUB_TEAM
+              value: {{ .Values.hub.team | quote }}
+            - name: HUB_RELAY_URL
+              value: {{ $relayURL | quote }}
+            - name: HUB_INVITE_TTL
+              value: {{ .Values.hub.init.inviteTTL | quote }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: tools
+              mountPath: /tools
+              readOnly: true
+            - name: data
+              mountPath: /data
+      {{- end }}
+      containers:
+        - name: hub
+          image: {{ include "agentd-servers.image" (dict "ctx" $ "image" .Values.hub.image) | quote }}
+          imagePullPolicy: {{ .Values.hub.image.pullPolicy }}
+          args:
+            - serve
+            - --state
+            - /data/hub
+            - --join-token-env
+            - AGENTD_HUB_JOIN_TOKEN
+            {{- if .Values.hub.relayURL }}
+            - --relay
+            - {{ .Values.hub.relayURL | quote }}
+            {{- end }}
+            - --log-level
+            - {{ .Values.hub.logLevel | quote }}
+            {{- range .Values.hub.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: TMPDIR
+              value: /tmp
+            {{- if $tokenSecret }}
+            - name: AGENTD_HUB_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $tokenSecret }}
+                  key: {{ $tokenKey }}
+            {{- end }}
+          # No probes: agentd-hub opens no port and has no health endpoint; it
+          # exits (and is restarted) when it cannot open its state.
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.hub.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.hub.init.enabled }}
+        - name: tools
+          emptyDir:
+            sizeLimit: 16Mi
+        {{- end }}
+        {{- if .Values.hub.persistence.existingClaim }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.hub.persistence.existingClaim }}
+        {{- end }}
+      {{- with .Values.hub.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.hub.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.hub.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if not .Values.hub.persistence.existingClaim }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "hub") | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.hub.persistence.accessModes | nindent 10 }}
+        {{- with .Values.hub.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.hub.persistence.size }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,177 @@
+# Default values for agentd-servers.
+#
+# One chart, two servers, both enabled by default:
+#   relay  agentd-relay: the rendezvous daemons and apps connect to (WebSocket).
+#          TLS is terminated by the Ingress; the relay serves plain HTTP behind it.
+#   hub    agentd-hub: the team channels hub. It opens no port; it dials the
+#          relay's PUBLIC https URL like any agentd host.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Pull secrets for private registries (the ghcr.io images are public once the
+# packages are made public).
+imagePullSecrets: []
+
+# Pod and container security, shared by both servers. The images run as the
+# distroless "nonroot" user (65532) with a read-only root filesystem.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+relay:
+  enabled: true
+
+  image:
+    repository: ghcr.io/digiogithub/agentd-relay
+    # Defaults to the chart's appVersion (= the agentd release).
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # Always ONE replica: agentd-relay keeps its routes (registered hosts and
+  # pending tunnels) in process memory, so a client must reach the same
+  # process its host registered on. More replicas would split hosts and
+  # clients across processes. The Deployment uses the Recreate strategy for
+  # the same reason (no two relays during an upgrade).
+
+  # Join tokens admit hosts (and the hub). Exactly one source:
+  #  - existingSecret: name of a Secret you manage; its key existingSecretKey
+  #    holds one token, or several comma-separated (each >= 16 characters).
+  #  - value: a token set here (ends up in a chart-managed Secret).
+  #  - neither: the chart creates a Secret with a random 48-character token,
+  #    kept across upgrades (lookup) and on uninstall (resource-policy keep).
+  # Read it with:
+  #   kubectl get secret <release>-agentd-servers-relay-join -o jsonpath='{.data.join-token}' | base64 -d
+  joinToken:
+    existingSecret: ""
+    existingSecretKey: join-token
+    value: ""
+
+  # Let any host register without a join token (--open). Not recommended.
+  open: false
+  # Take client IPs from X-Forwarded-For (--trust-forwarded): right behind an
+  # Ingress / proxy; turn off if the Service is exposed directly.
+  trustForwarded: true
+  # Tunnels per host (--max-tunnels).
+  maxTunnels: 64
+  # debug|info|warn|error (--log-level).
+  logLevel: info
+  # Extra agentd-relay flags appended to the defaults.
+  extraArgs: []
+
+  # Port the relay listens on inside the pod (plain HTTP, --insecure-http).
+  containerPort: 8080
+
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+
+  ingress:
+    enabled: false
+    className: ""
+    # WebSocket connections are long-lived: raise the proxy timeouts. Examples
+    # for ingress-nginx (WebSocket upgrades work out of the box there):
+    #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    #   cert-manager.io/cluster-issuer: letsencrypt
+    annotations: {}
+    # Public host name of the relay; https://<host> is the relay URL hosts
+    # use ([relay] url) and the hub's default relay URL.
+    host: relay.example.com
+    # TLS terminated at the Ingress (strongly recommended: devices and the hub
+    # refuse plain http relay URLs outside loopback).
+    tls:
+      enabled: true
+      secretName: ""   # default: <fullname>-relay-tls
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      memory: 256Mi
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+hub:
+  enabled: true
+
+  image:
+    repository: ghcr.io/digiogithub/agentd-hub
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # Team name ([a-z0-9._-]{1,64}). REQUIRED when the hub is enabled.
+  team: ""
+
+  # Relay URL recorded by `agentd-hub init` and put in every team invite, so it
+  # must be the relay's PUBLIC URL (https:// or wss://): agentd refuses plain
+  # http relay URLs except on loopback, so the in-cluster Service URL cannot
+  # be used. Empty: https://<relay.ingress.host> when the relay ingress is on.
+  relayURL: ""
+
+  # Relay join token, exported to the hub as AGENTD_HUB_JOIN_TOKEN.
+  #  - existingSecret / existingSecretKey: a Secret you manage (one token).
+  #  - empty: the relay's join token Secret of this release (relay.enabled).
+  #  - neither: no token (only works with a relay started with --open).
+  joinToken:
+    existingSecret: ""
+    existingSecretKey: join-token
+
+  # One-time initialisation: an init container runs `agentd-hub init` only when
+  # the state (/data/hub) is empty and prints the one-use bootstrap invite to
+  # its log:
+  #   kubectl logs <release>-agentd-servers-hub-0 -c hub-init
+  # The invite is never stored in a ConfigMap or Secret.
+  init:
+    enabled: true
+    # Bootstrap invite lifetime (--ttl, max 24h).
+    inviteTTL: 1h
+    # The hub image has no shell; a static busybox from this image is copied
+    # into an emptyDir to test for existing state before running init.
+    shellImage:
+      repository: busybox
+      tag: 1.37-musl
+      pullPolicy: IfNotPresent
+
+  # debug|info|warn|error (--log-level).
+  logLevel: info
+  # Extra `agentd-hub serve` flags.
+  extraArgs: []
+
+  # State: SQLite (hub.db), host key and audit log. Single replica, RWO volume.
+  persistence:
+    size: 1Gi
+    storageClass: ""   # "" = the cluster default
+    accessModes: ["ReadWriteOnce"]
+    # Use an existing PVC instead of the StatefulSet's volumeClaimTemplate.
+    existingClaim: ""
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

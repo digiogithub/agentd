@@ -1,0 +1,41 @@
+# /etc/default/agentd-relay: options of the agentd-relay systemd service.
+#
+# Read by /usr/lib/systemd/system/agentd-relay.service. After editing:
+#   sudo systemctl restart agentd-relay      (or: enable --now, the first time)
+#
+# Join tokens are NOT set here: they live in /etc/agentd-relay/join-tokens
+# (0600, one token per line, at least 16 characters, '#' comments allowed),
+# generated on install. Give one of them to each host ([relay] join_token or
+# join_token_env in its config.toml) and to agentd-hub.
+# Every flag below is an `agentd-relay` flag (`agentd-relay -h`).
+
+# Listen address (--listen). :443 for direct TLS (ACME or certificate files);
+# a loopback port such as 127.0.0.1:8080 behind a TLS reverse proxy.
+AGENTD_RELAY_LISTEN=":443"
+
+# TLS mode: exactly ONE of the three forms below (the service fails to start
+# while this is empty).
+#
+# 1. Automatic Let's Encrypt certificate. Ports 80 (HTTP-01 challenge, bound
+#    by the relay itself) and 443 must reach this host; comma-separated
+#    domains. The relay has no ACME e-mail option (account without contact).
+#AGENTD_RELAY_TLS="--acme-domain relay.example.com --acme-cache /var/lib/agentd-relay/acme"
+#
+# 2. Certificate files (readable by the agentd-relay user, e.g. group
+#    agentd-relay mode 0640; /etc/letsencrypt/live/... needs an ACL or a copy).
+#AGENTD_RELAY_TLS="--tls-cert /etc/agentd-relay/cert.pem --tls-key /etc/agentd-relay/key.pem"
+#
+# 3. Plain HTTP behind a TLS reverse proxy (nginx, Caddy, Traefik) that
+#    forwards WebSocket upgrades; use a loopback AGENTD_RELAY_LISTEN and
+#    --trust-forwarded so client IPs come from X-Forwarded-For.
+#AGENTD_RELAY_TLS="--insecure-http --trust-forwarded"
+AGENTD_RELAY_TLS=""
+
+# Extra flags:
+#   --max-tunnels N     tunnels per host (default 64)
+#   --log-level L       debug|info|warn|error (default info)
+#   --open              let any host register without a join token (not recommended)
+AGENTD_RELAY_OPTS=""
+
+# The public URL of this relay is what hosts put in [relay] url and what
+# `agentd-hub init --relay` records: https://<your domain> (wss:// also works).

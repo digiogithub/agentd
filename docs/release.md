@@ -45,10 +45,12 @@ writes the systemd user unit unless one exists. Check it locally against a publi
 
 | Job | Runner | Output artifact | Contents |
 |---|---|---|---|
-| `linux` (matrix `amd64`, `arm64`) | ubuntu-latest | `dist-linux-<arch>` | `agentd_<v>_linux_<arch>.tar.gz` (binary, README, LICENSE, systemd user unit), `agentd_<v>_<arch>.deb` |
+| `linux` (matrix `amd64`, `arm64`) | ubuntu-latest | `dist-linux-<arch>` | `agentd_<v>_linux_<arch>.tar.gz` (binary, README, LICENSE, systemd user unit), `agentd_<v>_<arch>.deb`, and the self-hosted servers (see "Self-hosted servers") |
+| `images` (needs `linux`) | ubuntu-latest | ghcr.io images | `ghcr.io/digiogithub/agentd-relay:<v>`, `ghcr.io/digiogithub/agentd-hub:<v>` (+ `latest` for non-prerelease tags), amd64 + arm64 |
+| `chart` (needs `images`) | ubuntu-latest | `dist-helm` + ghcr.io OCI | `agentd-servers-<v>.tgz`, pushed to `oci://ghcr.io/digiogithub/charts/agentd-servers:<v>` |
 | `macos` | macos-latest | `dist-macos` | `agentd_<v>_darwin_universal.zip` (signed binary), `agentd_<v>_darwin_universal.pkg` (signed, notarized, stapled) |
 | `windows` | windows-latest | `dist-windows` | disabled (`if: false`) until Windows is supported |
-| `release` | ubuntu-latest | GitHub release | every `dist-*` file + `install.sh` + `SHA256SUMS`, generated notes since the previous tag |
+| `release` (needs all of the above) | ubuntu-latest | GitHub release | every `dist-*` file + `install.sh` + `SHA256SUMS`, generated notes since the previous tag |
 
 Only artifacts named `dist-*` are downloaded by the release job, so an unsigned intermediate can
 never be published by mistake.
@@ -82,8 +84,6 @@ Built by `release.yml` next to the CLI (same tag, same run):
 | Artifact | Built by | Contents |
 |---|---|---|
 | `agentd-full_<v>_amd64.deb`, `..._arm64.deb` | `linux` job (matrix) | package `agentd` from `packaging/nfpm-full.yaml`: CLI + daemon (systemd user unit) + `agentd-desktop`, its `.desktop` entry and icon; same package name as the CLI-only `.deb`, so installing it replaces that one |
-| `agentd-relay_<v>_linux_amd64.tar.gz`, `..._linux_arm64.tar.gz` | `linux` job (matrix) | `agentd-relay` (self-hosted relay server, `cmd/agentd-relay`), `agentd-relay.service` (systemd system unit), README, LICENSE |
-| `agentd-hub_<v>_linux_amd64.tar.gz`, `..._linux_arm64.tar.gz` | `linux` job (matrix) | `agentd-hub` (self-hosted team hub, `cmd/agentd-hub`), `agentd-hub.service` (systemd system unit; team channels, see `docs/design/team-channels.md`), README, LICENSE |
 | `agentd-desktop_<v>_linux_amd64.tar.gz`, `..._linux_arm64.tar.gz` | `linux` job (matrix) | `agentd-desktop/` with the binary (libghostty-vt embedded for that arch), `.desktop` entry, icon, README, LICENSE |
 | `agentd-desktop_<v>_darwin_universal.zip` | `macos` job | universal `agentd-desktop` (lipo of amd64 + arm64, each embedding its own libghostty-vt dylib signed with the Developer ID before `go build`, `NATIVES_SIGN=required`), signed (hardened runtime, timestamp) and notarized submit-only; a bare binary, no `.app` bundle yet |
 
@@ -97,6 +97,30 @@ Local equivalent of the Linux `.deb`: `make deb VERSION=x.y.z` (host arch; write
 `dist/agentd_<v>_<arch>.deb` from `packaging/nfpm-full.yaml`).
 
 Windows: not built (Windows is out of scope).
+
+## Self-hosted servers (agentd-relay, agentd-hub)
+
+| Artifact | Built by | Contents |
+|---|---|---|
+| `agentd-relay_<v>_amd64.deb`, `..._arm64.deb` | `linux` job (matrix) | `packaging/nfpm-relay.yaml`: `/usr/bin/agentd-relay`, system unit `/usr/lib/systemd/system/agentd-relay.service` (`packaging/agentd-relay.service`, user `agentd-relay`, `StateDirectory=agentd-relay`, `LoadCredential=` join tokens, only `CAP_NET_BIND_SERVICE`), conffile `/etc/default/agentd-relay` (`packaging/agentd-relay.default`); postinst (`packaging/servers/relay-*.sh`) creates the system user and a random token in `/etc/agentd-relay/join-tokens` (0600) |
+| `agentd-hub_<v>_amd64.deb`, `..._arm64.deb` | `linux` job (matrix) | `packaging/nfpm-hub.yaml`: `/usr/bin/agentd-hub`, system unit `agentd-hub.service` (user `agentd-hub`, state `/var/lib/agentd-hub`, `ConditionPathExists=` on `host_key.json` + `hub.db`, no capabilities), conffiles `/etc/default/agentd-hub` and `/etc/agentd-hub/secrets` (0600, `AGENTD_HUB_JOIN_TOKEN`); postinst (`packaging/servers/hub-*.sh`) creates the user and prints the init steps |
+| `agentd-relay_<v>_linux_<arch>.tar.gz`, `agentd-hub_<v>_linux_<arch>.tar.gz` | `linux` job (matrix) | binary, the same unit, the `/etc/default` file (hub: also `agentd-hub.secrets`), README, LICENSE; manual install steps at the top of each unit |
+| `ghcr.io/digiogithub/agentd-relay:<v>`, `ghcr.io/digiogithub/agentd-hub:<v>` | `images` job | `packaging/docker/*.Dockerfile` on `gcr.io/distroless/static-debian12:nonroot` (UID 65532, CA certs), copying the static binaries extracted from the `linux` job's server tarballs (no compilation in the image build, so the images carry exactly the released binaries); buildx, `linux/amd64,linux/arm64`; `latest` only for tags without `-` |
+| `agentd-servers-<v>.tgz` | `chart` job | Helm chart `deploy/helm/agentd-servers` (`helm package --version <v> --app-version <v>`; image tags default to the app version); also `helm push` to `oci://ghcr.io/digiogithub/charts` |
+
+Package decisions: the services are never enabled or started on install (the relay needs a TLS mode, the hub a
+one-time `agentd-hub init`); an upgrade runs `deb-systemd-invoke try-restart` (only a running service restarts);
+remove stops the service; purge removes the relay's generated join tokens and ACME cache but **keeps**
+`/var/lib/agentd-hub` (the team's hub key, roster chain and audit log) and both system users. Versions with a
+pre-release suffix get Debian's `~` form inside the package (`0.1.0~rc.1`), file names keep the tag's form.
+
+The `images` and `chart` jobs push with the workflow's `GITHUB_TOKEN` (`packages: write`). New ghcr packages are
+private by default: make `agentd-relay`, `agentd-hub` and `charts/agentd-servers` public once in the package
+settings (Settings > Packages) so clusters can pull without credentials.
+
+Local equivalents (never push): `make deb-servers VERSION=x.y.z [DEB_ARCH=arm64]` (both .debs into `dist/`),
+`make images VERSION=x.y.z` (host-arch images `agentd-relay:<v>` / `agentd-hub:<v>` with docker or podman,
+`CONTAINER=`), `make chart VERSION=x.y.z` (`helm lint` + `dist/agentd-servers-<v>.tgz`).
 
 ## Signing configuration
 
@@ -141,4 +165,10 @@ go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
 CGO_ENABLED=0 GOARCH=amd64 go build -ldflags "-X github.com/digiogithub/agentd/internal/version.Version=0.0.0" -o build/agentd ./cmd/agentd
 mkdir -p dist && VERSION=0.0.0 GOARCH=amd64 nfpm package -p deb -f packaging/nfpm.yaml -t dist/agentd_0.0.0_amd64.deb
 dpkg-deb -c dist/agentd_0.0.0_amd64.deb
+
+# server packages, images and chart
+make deb-servers VERSION=0.0.0 && dpkg-deb -I dist/agentd-relay_0.0.0_amd64.deb && dpkg-deb -c dist/agentd-hub_0.0.0_amd64.deb
+make images VERSION=0.0.0
+helm lint deploy/helm/agentd-servers --set hub.team=acme --set hub.relayURL=https://relay.example.com
+helm template x deploy/helm/agentd-servers --set hub.enabled=false --set relay.ingress.enabled=true
 ```

@@ -1,0 +1,21 @@
+{{- if .Values.relay.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agentd-servers.relay.fullname" . }}
+  labels:
+    {{- include "agentd-servers.labels" (dict "ctx" $ "component" "relay") | nindent 4 }}
+  {{- with .Values.relay.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.relay.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.relay.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "agentd-servers.selectorLabels" (dict "ctx" $ "component" "relay") | nindent 4 }}
+{{- end }}

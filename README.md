@@ -451,12 +451,13 @@ IPs and byte counts, never sessions, screens, prompts or keys.
 Relay server (a VPS with a domain):
 
 ```sh
-make relay   # or the agentd-relay_<v>_linux_<arch>.tar.gz release asset
+make relay   # or a release asset / package: see "Self-hosted servers" below
 export AGENTD_RELAY_JOIN_TOKEN="$(head -c 32 /dev/urandom | base64)"
 agentd-relay --listen :443 --acme-domain relay.example.com   # or --tls-cert/--tls-key, or --insecure-http behind a TLS proxy
 ```
 
-`packaging/agentd-relay.service` is a hardened systemd unit for it.
+For a permanent install use the `agentd-relay` .deb, the container image or the Helm chart ("Self-hosted
+servers" below).
 
 Host (`~/.config/agentd/config.toml`, then `agentd daemon upgrade` to reload it):
 
@@ -517,7 +518,7 @@ Design and exact shapes: `docs/design/team-channels.md`.
 Run a hub (any host that can reach the relay; it listens on no port):
 
 ```sh
-make hub   # or the agentd-hub_<v>_linux_<arch>.tar.gz release asset (with packaging/agentd-hub.service)
+make hub   # or the agentd-hub .deb / image / Helm chart: see "Self-hosted servers" below
 export AGENTD_HUB_JOIN_TOKEN=<one of the relay join tokens>
 agentd-hub init --state /var/lib/agentd-hub --team acme --relay https://relay.example.com \
   --join-token-env AGENTD_HUB_JOIN_TOKEN     # prints the bootstrap invite (QR + agentd://team link, valid 1 h)
@@ -579,6 +580,64 @@ rosters, reviews or confirmations (signed by device keys, verified by the receiv
 confirmation is instruction-grade; every limit (message size, rate, loop guard, 8 leases per session) is enforced by the
 hub; the audit trail is a hash chain without message bodies; `agentd team pause` drops the link at once. Teams are in
 the desktop app (Panel > Equipo, session > Equipo, Ajustes > Equipos).
+
+## Self-hosted servers (relay and hub)
+
+Every release ships `agentd-relay` and `agentd-hub` as Debian packages, container images and a Helm chart.
+
+### Debian / Ubuntu server
+
+```sh
+sudo apt install ./agentd-relay_<version>_amd64.deb ./agentd-hub_<version>_amd64.deb   # or _arm64
+```
+
+Each package installs `/usr/bin/<server>`, a hardened systemd **system** unit
+(`/usr/lib/systemd/system/<server>.service`) running as a dedicated system user (`agentd-relay`, `agentd-hub`)
+and a commented `/etc/default/<server>` (conffile). Neither service is enabled or started by the package: the
+relay needs a TLS mode, the hub a one-time init. Upgrades restart a service only if it is running.
+
+Relay: a random join token is generated in `/etc/agentd-relay/join-tokens` (0600, one per line; handed to the
+service with `LoadCredential=`). Pick the listen address and exactly one TLS mode in `/etc/default/agentd-relay`
+(ACME `--acme-domain`, certificate files, or `--insecure-http --trust-forwarded` behind a TLS proxy), then:
+
+```sh
+sudo systemctl enable --now agentd-relay
+journalctl -u agentd-relay
+```
+
+Hub: state in `/var/lib/agentd-hub`; the unit has `ConditionPathExists=` on it, so it never crash-loops before init.
+
+```sh
+sudoedit /etc/agentd-hub/secrets       # AGENTD_HUB_JOIN_TOKEN=<one of the relay join tokens> (0600)
+sudo -u agentd-hub agentd-hub init --state /var/lib/agentd-hub --team acme \
+  --relay https://relay.example.com --join-token-env AGENTD_HUB_JOIN_TOKEN   # prints the bootstrap invite
+sudo systemctl enable --now agentd-hub
+sudo -u agentd-hub agentd-hub status --state /var/lib/agentd-hub
+```
+
+Other Linux: the `agentd-relay_<version>_linux_<arch>.tar.gz` / `agentd-hub_..._linux_<arch>.tar.gz` assets carry
+the binary, the same unit and `/etc/default` file, and the manual install steps at the top of the unit.
+
+### Containers
+
+`ghcr.io/digiogithub/agentd-relay:<version>` and `ghcr.io/digiogithub/agentd-hub:<version>` (amd64 + arm64,
+distroless static, UID 65532; `latest` = newest stable release). The relay image listens on `:8080` in plain HTTP
+for a TLS proxy (join tokens in `$AGENTD_RELAY_JOIN_TOKEN`); the hub image keeps its state in the `/data` volume
+(`/data/hub`). See the headers of `packaging/docker/*.Dockerfile`.
+
+### Kubernetes (Helm)
+
+```sh
+helm install agentd oci://ghcr.io/digiogithub/charts/agentd-servers --version <version> \
+  -n agentd --create-namespace \
+  --set relay.ingress.enabled=true --set relay.ingress.host=relay.example.com \
+  --set hub.team=acme
+kubectl -n agentd logs agentd-agentd-servers-hub-0 -c hub-init    # the hub's bootstrap invite
+```
+
+The chart (`deploy/helm/agentd-servers`, also attached to each release as `agentd-servers-<version>.tgz`) runs the
+relay as a single-replica Deployment behind an Ingress (TLS at the Ingress) and the hub as a single-replica
+StatefulSet with a PVC; its README covers join tokens, the init container, upgrades and uninstall.
 
 ## Security
 
