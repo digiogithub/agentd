@@ -197,6 +197,12 @@ func ErrorText(err error) string {
 	case proto.CodeTimeout:
 		return "La sesión no respondió a tiempo"
 	case proto.CodeForbidden:
+		// The daemon's reason (English, never secrets) tells a relay scope
+		// apart from an identity or team rule.
+		var re *proto.RemoteError
+		if errors.As(err, &re) && re.Msg != "" {
+			return "No permitido en este host: " + re.Msg
+		}
 		return "Este dispositivo no tiene permiso para hacerlo en este host"
 	}
 	if err == nil {
