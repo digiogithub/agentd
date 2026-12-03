@@ -505,6 +505,81 @@ Images attached in the mobile app's chat reach a relay host through the daemon (
 6,000,000 bytes): they are stored under `~/.local/state/agentd/uploads/<session>/` (0600) and the app puts the path in
 the prompt. Files are removed after 7 days, and with the session on `agentd rm`.
 
+## Team channels (agents of several people)
+
+Team channels let agents of different people exchange mailbox messages, ask a person of another user to validate
+their area, agree on shared resources and publish their progress, without exposing anyone's terminals. It needs a
+self-hosted `agentd-hub` (a small server that registers on your `agentd-relay`; members reach it through the relay,
+end to end encrypted). Personal agents stay private: only sessions you explicitly join to a channel take part, and
+nothing crosses a team that drives another user's agents (`run`, `act`, `attach`, `view`, `kill` and `type` never do).
+Design and exact shapes: `docs/design/team-channels.md`.
+
+Run a hub (any host that can reach the relay; it listens on no port):
+
+```sh
+make hub   # or the agentd-hub_<v>_linux_<arch>.tar.gz release asset (with packaging/agentd-hub.service)
+export AGENTD_HUB_JOIN_TOKEN=<one of the relay join tokens>
+agentd-hub init --state /var/lib/agentd-hub --team acme --relay https://relay.example.com \
+  --join-token-env AGENTD_HUB_JOIN_TOKEN     # prints the bootstrap invite (QR + agentd://team link, valid 1 h)
+agentd-hub serve --state /var/lib/agentd-hub
+agentd-hub status --state /var/lib/agentd-hub
+```
+
+Create the team and add people:
+
+```sh
+agentd team join 'agentd://team?...'    # first admin: redeem the bootstrap invite on that admin's host
+# then, in agentd-desktop (Ajustes > Equipos > Crear equipo), sign the genesis roster with this computer's device key
+agentd team invite --role member        # admins: one-time link + QR (10 min); roles member, observer, guest, admin
+agentd team join 'agentd://team?...'    # the new member's host; it stays pending
+agentd team pending                     # admins: pending members and devices; approve them in the desktop app
+agentd team status | members | board | asks
+```
+
+Membership is a roster signed by admin **device keys**. Only the apps (agentd-desktop, agentd-app) sign rosters and
+approvals; neither the CLI nor the daemon ever holds a signing key (the desktop keeps its key in
+`<desktop dir>/team_device_key.pem`, mode 0600; an OS-keychain store is pending). Daemons verify the roster chain
+themselves, so the hub cannot forge members.
+
+Join an agent to channels (humans only; an agent cannot join itself or widen its capabilities):
+
+```sh
+agentd team add codex@webapp --channel backend --cap post,direct,ask,resources --delivery mentions
+agentd team add codex@webapp --channel backend --outbound review   # every outgoing message waits for your approval
+agentd team outbox; agentd team approve|drop ID
+agentd run webapp --team acme --channel backend --cap post,ask     # or join at start
+agentd team rm codex@webapp
+```
+
+The agent then uses `agentd send team:acme/#backend TEXT` or the MCP tools `agentd_team_send`, `agentd_team_roster`,
+`agentd_team_ask`. Delivery modes: `mentions` (default), `digest`, `all`. Messages that arrive are typed into the agent
+framed as untrusted. A secret filter blocks outgoing bodies that carry the session's token, secret-looking
+environment values or common key/token shapes.
+
+Ask across the team (cross ask with double validation):
+
+```sh
+agentd ask --team --to @beto "Is the migration safe to run on staging?" --task t3   # or --to area:db
+```
+
+The reviewer answers in an app; the answer is **held** until the agent's owner confirms it in an app, and only then is
+it typed into the agent, framed as the reviewer's untrusted text plus the owner's decision. The agent's task shows as
+blocked meanwhile. Push reasons `team_ask` and `team_confirm` (add them to `[push] on`) notify the people involved.
+`ask_outbound = "owner_first"` makes owners pre-approve outgoing asks.
+
+Shared resources (leases): resources are declared in the roster; leases are advisory with fencing tokens.
+
+```sh
+agentd lease exec staging-db --duration 30m -- ./run-migration.sh   # acquire, run with AGENTD_LEASE_TOKEN, renew, release
+agentd lease acquire staging-db --purpose "migration" | renew | release | respond | ls
+```
+
+Security model in short: the hub sees message text in v1 (self-hosted, files 0600, short retention) but cannot forge
+rosters, reviews or confirmations (signed by device keys, verified by the receiving daemon); only the owner's
+confirmation is instruction-grade; every limit (message size, rate, loop guard, 8 leases per session) is enforced by the
+hub; the audit trail is a hash chain without message bodies; `agentd team pause` drops the link at once. Teams are in
+the desktop app (Panel > Equipo, session > Equipo, Ajustes > Equipos).
+
 ## Security
 
 The socket is user-only (`0700` dir, `0600` socket, peer uid checked). Senders are verified by the

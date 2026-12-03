@@ -97,6 +97,10 @@ jobs:
             -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
             -o build/agentd-relay ./cmd/agentd-relay
           file build/agentd-relay
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
+            -o build/agentd-hub ./cmd/agentd-hub
+          file build/agentd-hub
 
       - name: Build the desktop app
         # agentd-desktop embeds libghostty-vt for the target (fetched and
@@ -137,6 +141,12 @@ jobs:
           cp packaging/agentd-relay.service "$rstage/agentd-relay.service"
           tar -C "$rstage" -czf "dist/agentd-relay_${VERSION}_linux_${GOARCH}.tar.gz" .
           tar -tzvf "dist/agentd-relay_${VERSION}_linux_${GOARCH}.tar.gz"
+          # agentd-hub_<v>_linux_<arch>.tar.gz: the self-hosted team hub (servers only).
+          hstage="$(mktemp -d)"
+          cp build/agentd-hub README.md LICENSE "$hstage/"
+          cp packaging/agentd-hub.service "$hstage/agentd-hub.service"
+          tar -C "$hstage" -czf "dist/agentd-hub_${VERSION}_linux_${GOARCH}.tar.gz" .
+          tar -tzvf "dist/agentd-hub_${VERSION}_linux_${GOARCH}.tar.gz"
 
       - name: Install nfpm
         run: go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}"
@@ -484,6 +494,7 @@ jobs:
             - Other Linux: `agentd_<version>_linux_<arch>.tar.gz`.
             - macOS (universal, Developer ID signed and notarized): `.pkg` installer (stapled, installs `/usr/local/bin/agentd`) or the bare binary in the `.zip`.
             - Desktop app (agentd-desktop): Debian/Ubuntu `agentd-full_<version>_<arch>.deb` (agentd + agentd-desktop + menu entry; replaces the CLI-only package), other Linux `agentd-desktop_<version>_linux_<arch>.tar.gz`, macOS `agentd-desktop_<version>_darwin_universal.zip` (signed and notarized binary).
+            - Self-hosted servers (Linux): `agentd-relay_<version>_linux_<arch>.tar.gz` (relay) and `agentd-hub_<version>_linux_<arch>.tar.gz` (team hub), each with a systemd unit.
             - Mobile app: https://github.com/digiogithub/agentd-app/releases
             - `SHA256SUMS` lists the SHA-256 of every file.
 
