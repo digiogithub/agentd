@@ -21,6 +21,7 @@ type Join struct {
 	Channels []string
 	Caps     []string
 	Delivery string
+	Group    string // the session's group ("" = none; schema v6)
 	JoinedAt time.Time
 }
 
@@ -28,11 +29,11 @@ type Join struct {
 func (s *Store) PutJoin(ctx context.Context, j Join) error {
 	ch, _ := json.Marshal(j.Channels)
 	cp, _ := json.Marshal(j.Caps)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO joins(user, session, host_key, channels, caps, delivery, joined_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO joins(user, session, host_key, channels, caps, delivery, grp, joined_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user, session) DO UPDATE SET host_key = excluded.host_key, channels = excluded.channels,
-			caps = excluded.caps, delivery = excluded.delivery, joined_at = excluded.joined_at`,
-		j.User, j.Session, j.HostKey, string(ch), string(cp), j.Delivery, ms(j.JoinedAt))
+			caps = excluded.caps, delivery = excluded.delivery, grp = excluded.grp, joined_at = excluded.joined_at`,
+		j.User, j.Session, j.HostKey, string(ch), string(cp), j.Delivery, j.Group, ms(j.JoinedAt))
 	return err
 }
 
@@ -45,7 +46,7 @@ func (s *Store) DeleteJoin(ctx context.Context, user, session string) error {
 // Joins returns every join.
 func (s *Store) Joins(ctx context.Context) ([]Join, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT user, session, host_key, channels, caps, delivery, joined_at FROM joins ORDER BY user, session`)
+		`SELECT user, session, host_key, channels, caps, delivery, grp, joined_at FROM joins ORDER BY user, session`)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +56,7 @@ func (s *Store) Joins(ctx context.Context) ([]Join, error) {
 		var j Join
 		var ch, cp string
 		var at int64
-		if err := rows.Scan(&j.User, &j.Session, &j.HostKey, &ch, &cp, &j.Delivery, &at); err != nil {
+		if err := rows.Scan(&j.User, &j.Session, &j.HostKey, &ch, &cp, &j.Delivery, &j.Group, &at); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(ch), &j.Channels)

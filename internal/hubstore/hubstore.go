@@ -3,7 +3,8 @@
 // versioned migrations. Schema v1 (story AGED-US-0054) holds the team meta,
 // the accepted roster chain (statement and exact body bytes), pending members
 // and devices, and invites; v2 (AGED-US-0057) channel joins, per-user message
-// queues and post dedupe; v3 (AGED-US-0058) cross asks; v4 (AGED-US-0060) the board feed; v5 (AGED-US-0062) leases. It knows nothing about the protocol: the hub validates everything
+// queues and post dedupe; v3 (AGED-US-0058) cross asks; v4 (AGED-US-0060) the board feed; v5 (AGED-US-0062) leases; v6
+// (AGED-US-0070) the group ledger and the session's group on joins. It knows nothing about the protocol: the hub validates everything
 // before calling it.
 package hubstore
 
@@ -243,6 +244,23 @@ var migrations = []string{
 		resource TEXT    PRIMARY KEY,
 		last     INTEGER NOT NULL
 	);`,
+
+	// v6 (AGED-US-0070): the group ledger (groups.go). One row per accepted
+	// group statement: lseq (AUTOINCREMENT: never reused, also after a
+	// purge), the signer's chain position (user, seq, hash = the next
+	// statement's prev) and the statement wire JSON (fields + kid + sig).
+	// joins.grp is the one group a session joined (design §18.7).
+	`CREATE TABLE group_ledger (
+		lseq        INTEGER PRIMARY KEY AUTOINCREMENT,
+		user        TEXT    NOT NULL,
+		seq         INTEGER NOT NULL,
+		hash        TEXT    NOT NULL,
+		statement   TEXT    NOT NULL,
+		accepted_at INTEGER NOT NULL,
+		UNIQUE (user, seq)
+	);
+	CREATE INDEX group_ledger_accepted ON group_ledger(user, accepted_at);
+	ALTER TABLE joins ADD COLUMN grp TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

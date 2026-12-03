@@ -2,13 +2,14 @@
 id: AGED-US-0068
 type: story
 title: "Groups contract: normative design, wire shapes and statement vectors"
-status: backlog
+status: done
 priority: high
 parent: AGED-EP-0009
 author: mcp
 labels: [team, groups, plan:p0, model:opus, design, contract]
 created: 2026-12-03T21:24:27Z
-updated: 2026-12-03T21:24:27Z
+updated: 2026-12-03T21:45:31Z
+closed: 2026-12-03T21:45:31Z
 ---
 
 ## Description

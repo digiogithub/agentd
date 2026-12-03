@@ -208,7 +208,7 @@ func (s *Server) boardEmit() {
 	defer cancel()
 	for i := range head.Members {
 		m := &head.Members[i]
-		res, err := s.boardFor(ctx, head, m.User, m.Role)
+		res, err := s.boardFor(ctx, head, m.User, team.BoardQuery{})
 		if err != nil {
 			return
 		}
@@ -231,13 +231,25 @@ func (s *Server) board(ctx context.Context, c caller, a team.BoardArgs) (team.Bo
 	if _, ok := head.MemberByUser(c.user); !ok {
 		return team.BoardResult{}, proto.Errorf(proto.CodeForbidden, "board: not a member of this team")
 	}
-	res, err := s.boardFor(ctx, head, c.user, c.role)
+	q := team.BoardQuery{Scope: a.Scope, Group: a.Group}
+	var qerr error
+	s.withGroups(func(gs *team.GroupState) {
+		if gs == nil {
+			qerr = proto.Errorf(proto.CodeNotReady, "board: the team has no roster yet")
+		} else if err := gs.CheckBoardQuery(c.user, q); err != nil {
+			qerr = groupErr("board", err)
+		}
+	})
+	if qerr != nil {
+		return team.BoardResult{}, qerr
+	}
+	res, err := s.boardFor(ctx, head, c.user, q)
 	if err != nil {
 		return res, err
 	}
 	if a.SinceDigest != "" && a.SinceDigest == res.Digest {
-		return team.BoardResult{Members: []team.BoardMember{}, Asks: []team.BoardAsk{}, Leases: []team.BoardLease{},
-			Digest: res.Digest, NotModified: true}, nil
+		return team.BoardResult{Scope: res.Scope, Group: res.Group, Groups: res.Groups, Members: []team.BoardMember{},
+			Asks: []team.BoardAsk{}, Leases: []team.BoardLease{}, Digest: res.Digest, NotModified: true}, nil
 	}
 	return res, nil
 }
@@ -264,20 +276,25 @@ func reviewerNamed(raw json.RawMessage, user string) bool {
 	return false
 }
 
-// boardFor builds the board a viewer may see. Visibility: admins everything;
-// others their own sessions and the sessions joined to a channel the viewer
-// may read.
-func (s *Server) boardFor(ctx context.Context, head *team.RosterBody, viewer, role string) (team.BoardResult, error) {
-	res := team.BoardResult{Members: []team.BoardMember{}, Asks: []team.BoardAsk{}, Leases: []team.BoardLease{}}
-	admin := role == team.RoleAdmin
-	readable := map[string]bool{}
-	for i := range head.Channels {
-		if head.Channels[i].CanRead(viewer) {
-			readable[head.Channels[i].Name] = true
-		}
+// boardFor builds the board a viewer may see under q (already checked with
+// GroupState.CheckBoardQuery; design §18.8): GroupState.BoardVisible decides
+// per row from the session's group and channels, so a grouped session is
+// never visible through a team-wide channel and admins see the whole team
+// only with scope team. Asks: admins every open ask, others their own and
+// those they review.
+func (s *Server) boardFor(ctx context.Context, head *team.RosterBody, viewer string, q team.BoardQuery) (team.BoardResult, error) {
+	res := team.BoardResult{Scope: q.Scope, Group: q.Group, Members: []team.BoardMember{}, Asks: []team.BoardAsk{},
+		Leases: []team.BoardLease{}}
+	if res.Scope == "" {
+		res.Scope = team.BoardScopeGroups
+	}
+	admin := false
+	if m, ok := head.MemberByUser(viewer); ok {
+		admin = m.IsAdmin()
 	}
 	type snap struct {
 		row      hubstore.BoardRow
+		group    string
 		channels []string
 	}
 	s.bd.mu.Lock()
@@ -288,7 +305,7 @@ func (s *Server) boardFor(ctx context.Context, head *team.RosterBody, viewer, ro
 		}
 	}
 	s.bd.mu.Unlock()
-	byUser := map[string][]snap{}
+	var rows []snap
 	s.ch.mu.Lock()
 	s.ch.init()
 	for _, r := range all {
@@ -296,23 +313,31 @@ func (s *Server) boardFor(ctx context.Context, head *team.RosterBody, viewer, ro
 		if j == nil || !j.has(team.CapBoard) {
 			continue
 		}
-		visible := admin || r.User == viewer
-		for _, ch := range j.channels {
-			if readable[ch] {
-				visible = true
-			}
-		}
-		if visible {
-			byUser[r.User] = append(byUser[r.User], snap{r, append([]string{}, j.channels...)})
-		}
+		rows = append(rows, snap{r, j.group, append([]string{}, j.channels...)})
 	}
 	s.ch.mu.Unlock()
+	byUser := map[string][]snap{}
+	s.withGroups(func(gs *team.GroupState) {
+		if gs == nil {
+			return
+		}
+		res.Groups = gs.GroupsOf(viewer)
+		for _, sn := range rows {
+			if gs.BoardVisible(viewer, q, sn.row.User, sn.group, sn.channels) {
+				byUser[sn.row.User] = append(byUser[sn.row.User], sn)
+			}
+		}
+	})
+	if res.Groups == nil {
+		res.Groups = []string{}
+	}
 	users := make([]string, 0, len(byUser))
 	for u := range byUser {
 		users = append(users, u)
 	}
 	sort.Strings(users)
 	h := sha256.New()
+	h.Write([]byte("q" + res.Scope + "\x00" + res.Group + "\x00" + strings.Join(res.Groups, ",") + ";"))
 	for _, u := range users {
 		bm := team.BoardMember{User: u, Sessions: []team.BoardSession{}}
 		if m, ok := head.MemberByUser(u); ok {
@@ -324,14 +349,14 @@ func (s *Server) boardFor(ctx context.Context, head *team.RosterBody, viewer, ro
 		for _, sn := range list {
 			r := sn.row
 			bs := team.BoardSession{Name: r.Session, Status: r.Status, Attention: r.Attention, Turn: r.Turn,
-				Channels: sn.channels, UpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339)}
+				Channels: sn.channels, UpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339), Group: sn.group}
 			if json.Unmarshal(r.Tasks, &bs.Tasks) != nil || bs.Tasks == nil {
 				bs.Tasks = []proto.Task{}
 			}
 			_ = json.Unmarshal(r.Counts, &bs.Counts)
 			bm.Sessions = append(bm.Sessions, bs)
 			h.Write([]byte(r.Session + "\x00" + r.Status + "\x00" + strconv.FormatBool(r.Attention) + "\x00" +
-				strconv.FormatUint(r.Turn, 10) + "\x00" + strings.Join(sn.channels, ",") + "\x00"))
+				strconv.FormatUint(r.Turn, 10) + "\x00" + strings.Join(sn.channels, ",") + "\x00" + sn.group + "\x00"))
 			h.Write(r.Tasks)
 			h.Write(r.Counts)
 			h.Write([]byte{';'})

@@ -47,6 +47,7 @@ type hubJoin struct {
 	channels               []string
 	caps                   []string
 	delivery               string
+	group                  string // the one group the session joined ("" = none; design §18.7)
 	joinedAt               time.Time
 }
 
@@ -56,7 +57,12 @@ func (j *hubJoin) in(channel string) bool { return slices.Contains(j.channels, c
 
 func (j *hubJoin) result() team.JoinResult {
 	return team.JoinResult{Session: j.session, Channels: append([]string{}, j.channels...),
-		Caps: append([]string{}, j.caps...), Delivery: j.delivery}
+		Caps: append([]string{}, j.caps...), Delivery: j.delivery, Group: j.group}
+}
+
+func (j *hubJoin) record() hubstore.Join {
+	return hubstore.Join{User: j.user, Session: j.session, HostKey: j.hostKey, Channels: j.channels, Caps: j.caps,
+		Delivery: j.delivery, Group: j.group, JoinedAt: j.joinedAt}
 }
 
 // chanState is the channel side of the server (its own lock: never held
@@ -119,7 +125,7 @@ func (s *Server) loadJoins(ctx context.Context) error {
 			s.ch.joins[j.User] = map[string]*hubJoin{}
 		}
 		s.ch.joins[j.User][j.Session] = &hubJoin{user: j.User, session: j.Session, hostKey: j.HostKey,
-			channels: j.Channels, caps: j.Caps, delivery: j.Delivery, joinedAt: j.JoinedAt}
+			channels: j.Channels, caps: j.Caps, delivery: j.Delivery, group: j.Group, joinedAt: j.JoinedAt}
 	}
 	return nil
 }
@@ -170,7 +176,7 @@ func normCaps(in []string) ([]string, error) {
 // ---- join / leave ----
 
 func (s *Server) join(ctx context.Context, c caller, a team.JoinArgs) (team.JoinResult, error) {
-	b, m, err := s.member(c)
+	_, m, err := s.member(c)
 	if err != nil {
 		return team.JoinResult{}, err
 	}
@@ -180,20 +186,30 @@ func (s *Server) join(ctx context.Context, c caller, a team.JoinArgs) (team.Join
 	if len(a.Channels) == 0 || len(a.Channels) > maxChannelsPer {
 		return team.JoinResult{}, proto.Errorf(proto.CodeInvalid, "join: 1..%d channels", maxChannelsPer)
 	}
+	if a.Group != "" && !team.ValidName(a.Group) {
+		return team.JoinResult{}, proto.Errorf(proto.CodeInvalid, "join: bad group name %q", a.Group)
+	}
 	var chans []string
 	for _, name := range a.Channels {
-		ch, ok := b.ChannelByName(name)
-		if !ok {
-			return team.JoinResult{}, proto.Errorf(proto.CodeNotFound, "join: no channel #%s in the roster", name)
-		}
-		if !ch.CanRead(c.user) {
-			return team.JoinResult{}, proto.Errorf(proto.CodeForbidden, "join: %s may not join #%s", c.user, name)
-		}
 		if !slices.Contains(chans, name) {
 			chans = append(chans, name)
 		}
 	}
 	sort.Strings(chans)
+	// Channels (implicit group channels included) and the group (§18.7).
+	var jerr error
+	s.withGroups(func(gs *team.GroupState) {
+		if gs == nil {
+			jerr = proto.Errorf(proto.CodeNotReady, "join: the team has no roster yet")
+			return
+		}
+		if err := gs.CheckSessionJoin(c.user, a.Group, chans); err != nil {
+			jerr = groupErr("join", err)
+		}
+	})
+	if jerr != nil {
+		return team.JoinResult{}, jerr
+	}
 	caps, err := normCaps(a.Caps)
 	if err != nil {
 		return team.JoinResult{}, err
@@ -211,7 +227,7 @@ func (s *Server) join(ctx context.Context, c caller, a team.JoinArgs) (team.Join
 		return team.JoinResult{}, proto.Errorf(proto.CodeInvalid, "join: unknown delivery %q", a.Delivery)
 	}
 	j := &hubJoin{user: c.user, session: a.Session, hostKey: c.hostKey, channels: chans, caps: caps,
-		delivery: a.Delivery, joinedAt: s.now()}
+		delivery: a.Delivery, group: a.Group, joinedAt: s.now()}
 	s.ch.mu.Lock()
 	s.ch.init()
 	if s.ch.joins[c.user] == nil {
@@ -222,8 +238,7 @@ func (s *Server) join(ctx context.Context, c caller, a team.JoinArgs) (team.Join
 		return team.JoinResult{}, proto.Errorf(proto.CodeBusy, "join: at most %d joined sessions per member", team.MaxJoinedSessions)
 	}
 	s.ch.mu.Unlock()
-	if err := s.store.PutJoin(ctx, hubstore.Join{User: j.user, Session: j.session, HostKey: j.hostKey, Channels: j.channels,
-		Caps: j.caps, Delivery: j.delivery, JoinedAt: j.joinedAt}); err != nil {
+	if err := s.store.PutJoin(ctx, j.record()); err != nil {
 		return team.JoinResult{}, err
 	}
 	s.ch.mu.Lock()
@@ -234,7 +249,11 @@ func (s *Server) join(ctx context.Context, c caller, a team.JoinArgs) (team.Join
 	s.ch.mu.Unlock()
 	s.leasesJoined(ctx, c.user, a.Session, c.hostKey, j.has(team.CapResources))
 	s.boardGC(ctx)
-	s.auditf("join", map[string]any{"user": c.user, "host": c.host, "session": a.Session, "channels": chans, "caps": caps})
+	fields := map[string]any{"user": c.user, "host": c.host, "session": a.Session, "channels": chans, "caps": caps}
+	if a.Group != "" {
+		fields["group"] = a.Group
+	}
+	s.auditf("join", fields)
 	return j.result(), nil
 }
 
@@ -259,8 +278,7 @@ func (s *Server) leave(ctx context.Context, c caller, a team.LeaveArgs) (team.Jo
 	}
 	var err error
 	if keep != nil {
-		err = s.store.PutJoin(ctx, hubstore.Join{User: keep.user, Session: keep.session, HostKey: keep.hostKey,
-			Channels: keep.channels, Caps: keep.caps, Delivery: keep.delivery, JoinedAt: keep.joinedAt})
+		err = s.store.PutJoin(ctx, keep.record())
 	} else {
 		err = s.store.DeleteJoin(ctx, c.user, a.Session)
 	}
@@ -289,29 +307,49 @@ func (s *Server) leave(ctx context.Context, c caller, a team.LeaveArgs) (team.Jo
 	return team.JoinResult{Session: a.Session, Channels: []string{}, Caps: []string{}}, nil
 }
 
-// pruneJoins applies a new roster to the joins: removed members lose
-// everything (joins and queued copies), channels gone or no longer readable
-// leave the join.
+// pruneJoins applies the roster head b and the group state to the joins:
+// removed members lose everything (joins and queued copies); a session whose
+// owner is no longer an effective member of its group loses the group and
+// that group's channels (team-wide channels stay, design §18.7); channels gone,
+// no longer readable or of another group leave the join; a join left with no
+// channel is removed. Called after every accepted roster version and after a
+// group statement that ended a membership.
 func (s *Server) pruneJoins(ctx context.Context, b *team.RosterBody) {
 	type change struct {
-		j       *hubJoin
+		old, j  *hubJoin // j nil = removed
 		removed bool
 	}
-	var changes []change
-	var goneUsers []string
+	// Snapshot, decide with the group state, then apply what did not change
+	// meanwhile (the locks are never nested, see groups.go).
 	s.ch.mu.Lock()
 	s.ch.init()
-	for user, sessions := range s.ch.joins {
-		m, ok := b.MemberByUser(user)
-		if !ok {
-			goneUsers = append(goneUsers, user)
-			delete(s.ch.joins, user)
-			continue
+	var snap []*hubJoin
+	for _, sessions := range s.ch.joins {
+		for _, j := range sessions {
+			snap = append(snap, j)
 		}
-		for name, j := range sessions {
+	}
+	s.ch.mu.Unlock()
+	var changes []change
+	gone := map[string]bool{}
+	s.withGroups(func(gs *team.GroupState) {
+		for _, j := range snap {
+			m, ok := b.MemberByUser(j.user)
+			if !ok {
+				gone[j.user] = true
+				continue
+			}
+			group := j.group
+			if group != "" && (gs == nil || !gs.IsMember(j.user, group)) {
+				group = ""
+			}
 			keep := slices.DeleteFunc(slices.Clone(j.channels), func(ch string) bool {
-				c, ok := b.ChannelByName(ch)
-				return !ok || !c.CanRead(user)
+				if gs == nil {
+					c, ok := b.ChannelByName(ch)
+					return !ok || c.Group != "" || !c.CanRead(j.user)
+				}
+				c, ok := gs.ChannelByName(ch)
+				return !ok || (c.Group != "" && c.Group != group) || !gs.CanRead(j.user, ch)
 			})
 			caps := j.caps
 			if !m.CanAct() {
@@ -319,38 +357,61 @@ func (s *Server) pruneJoins(ctx context.Context, b *team.RosterBody) {
 			}
 			switch {
 			case len(keep) == 0:
-				delete(sessions, name)
-				changes = append(changes, change{j: j, removed: true})
-			case len(keep) != len(j.channels) || len(caps) != len(j.caps):
+				changes = append(changes, change{old: j, removed: true})
+			case len(keep) != len(j.channels) || len(caps) != len(j.caps) || group != j.group:
 				cp := *j
-				cp.channels, cp.caps = keep, caps
-				sessions[name] = &cp
-				changes = append(changes, change{j: &cp})
+				cp.channels, cp.caps, cp.group = keep, caps, group
+				changes = append(changes, change{old: j, j: &cp})
 			}
 		}
-		if len(sessions) == 0 {
-			delete(s.ch.joins, user)
+	})
+	var applied []change
+	var goneUsers []string
+	s.ch.mu.Lock()
+	for u := range gone {
+		if _, ok := s.ch.joins[u]; ok {
+			delete(s.ch.joins, u)
 		}
+		goneUsers = append(goneUsers, u)
+	}
+	for _, ch := range changes {
+		sessions := s.ch.joins[ch.old.user]
+		if sessions == nil || sessions[ch.old.session] != ch.old {
+			continue // replaced or left meanwhile: that write already used the current state
+		}
+		if ch.removed {
+			delete(sessions, ch.old.session)
+			if len(sessions) == 0 {
+				delete(s.ch.joins, ch.old.user)
+			}
+		} else {
+			sessions[ch.old.session] = ch.j
+		}
+		applied = append(applied, ch)
 	}
 	s.ch.mu.Unlock()
+	sort.Strings(goneUsers)
 	for _, u := range goneUsers {
 		if err := s.store.DeleteUser(ctx, u); err != nil {
 			s.log.Error("hub: drop removed member's joins", "user", u, "err", err)
 		}
 		s.auditf("member_dropped", map[string]any{"user": u})
 	}
-	for _, ch := range changes {
+	for _, ch := range applied {
 		var err error
 		if ch.removed {
-			err = s.store.DeleteJoin(ctx, ch.j.user, ch.j.session)
-			s.asksSessionGone(ctx, ch.j.user, ch.j.session)
-			s.leasesSessionGone(ctx, ch.j.user, ch.j.session, "session left")
+			err = s.store.DeleteJoin(ctx, ch.old.user, ch.old.session)
+			s.asksSessionGone(ctx, ch.old.user, ch.old.session)
+			s.leasesSessionGone(ctx, ch.old.user, ch.old.session, "session left")
 		} else {
-			err = s.store.PutJoin(ctx, hubstore.Join{User: ch.j.user, Session: ch.j.session, HostKey: ch.j.hostKey,
-				Channels: ch.j.channels, Caps: ch.j.caps, Delivery: ch.j.delivery, JoinedAt: ch.j.joinedAt})
+			err = s.store.PutJoin(ctx, ch.j.record())
 		}
 		if err != nil {
-			s.log.Error("hub: prune join", "user", ch.j.user, "session", ch.j.session, "err", err)
+			s.log.Error("hub: prune join", "user", ch.old.user, "session", ch.old.session, "err", err)
+		}
+		if ch.removed || ch.j.group != ch.old.group {
+			s.auditf("join_pruned", map[string]any{"user": ch.old.user, "session": ch.old.session, "group": ch.old.group,
+				"removed": ch.removed})
 		}
 	}
 	s.boardGC(ctx)
@@ -441,7 +502,17 @@ func (s *Server) post(ctx context.Context, c caller, a team.PostArgs) (team.Post
 			replyOf = &cp
 		}
 	}
-	recips, err := s.recipients(b, c, &fromCopy, to, replyOf)
+	var acl chanACL
+	if to.Kind == team.AddrChannel {
+		s.withGroups(func(gs *team.GroupState) {
+			if gs == nil {
+				return
+			}
+			acl.ch, acl.ok = gs.ChannelByName(to.Channel)
+			acl.canPost = gs.CanPost(c.user, to.Channel)
+		})
+	}
+	recips, err := s.recipients(b, c, &fromCopy, to, replyOf, acl)
 	if err != nil {
 		return team.PostResult{}, err
 	}
@@ -534,8 +605,16 @@ func (s *Server) post(ctx context.Context, c caller, a team.PostArgs) (team.Post
 	return out, nil
 }
 
+// chanACL is a channel post target as the group state resolved it (implicit
+// group channels included; design §18.6), computed before chanState.mu.
+type chanACL struct {
+	ch      team.Channel
+	ok      bool // the channel exists
+	canPost bool // GroupState.CanPost for the poster
+}
+
 // recipients resolves a post's target into copies (checks caps and ACLs).
-func (s *Server) recipients(b *team.RosterBody, c caller, from *hubJoin, to team.Address, replyOf *hubstore.MsgCopy) ([]recipient, error) {
+func (s *Server) recipients(b *team.RosterBody, c caller, from *hubJoin, to team.Address, replyOf *hubstore.MsgCopy, acl chanACL) ([]recipient, error) {
 	forbid := func(format string, args ...any) ([]recipient, error) {
 		return nil, proto.Errorf(proto.CodeForbidden, "post: "+format, args...)
 	}
@@ -549,14 +628,13 @@ func (s *Server) recipients(b *team.RosterBody, c caller, from *hubJoin, to team
 		if !from.in(to.Channel) {
 			return forbid("session %s is not joined to #%s", from.session, to.Channel)
 		}
-		ch, ok := b.ChannelByName(to.Channel)
-		if !ok {
+		if !acl.ok {
 			return nil, proto.Errorf(proto.CodeNotFound, "post: no channel #%s", to.Channel)
 		}
-		if ch.Frozen {
+		if acl.ch.Frozen {
 			return forbid("#%s is frozen", to.Channel)
 		}
-		if !b.CanPost(c.user, to.Channel) {
+		if !acl.canPost {
 			return forbid("%s may not post to #%s", c.user, to.Channel)
 		}
 		var out []recipient

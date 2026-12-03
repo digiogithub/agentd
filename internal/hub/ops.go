@@ -134,7 +134,9 @@ func (s *Server) dispatch(ctx context.Context, c caller, req proto.Request) (any
 		var ok bool
 		if out, ok, err = s.asksDispatch(ctx, c, req); !ok { // asks.go
 			if out, ok, err = s.leasesDispatch(ctx, c, req); !ok { // leases.go
-				return nil, proto.Errorf(proto.CodeInvalid, "unknown op %q", req.Op)
+				if out, ok, err = s.groupsDispatch(ctx, c, req); !ok { // groups.go
+					return nil, proto.Errorf(proto.CodeInvalid, "unknown op %q", req.Op)
+				}
 			}
 		}
 	}
@@ -468,6 +470,7 @@ func (s *Server) rosterPropose(ctx context.Context, c caller, a team.RosterPropo
 	for _, m := range closing {
 		_ = m.Close()
 	}
+	s.groupsRoster(ctx, &head.Body) // before pruneJoins: joins follow the new memberships
 	s.pruneJoins(ctx, &head.Body)
 	s.asksRoster(ctx, &head.Body)
 	s.leasesRoster(ctx, &head.Body)

@@ -6,7 +6,8 @@
 // Story AGED-US-0054 (F1) covers ops hello, subscribe, invite, pending,
 // roster_propose and device_add; AGED-US-0057 adds channels (join, leave,
 // post, ack, pending_msgs: channels.go), AGED-US-0058 cross asks (asks.go),
-// AGED-US-0060 the team board (board.go), AGED-US-0062 leases (leases.go).
+// AGED-US-0060 the team board (board.go), AGED-US-0062 leases (leases.go),
+// AGED-US-0070 team groups (groups.go).
 //
 // It imports relaywire, team, proto (types) and hubstore only: never the
 // daemon, sessions, the mailbox or the desktop.
@@ -86,6 +87,7 @@ type Server struct {
 	ch        chanState  // channel joins, rates, loop guard (channels.go)
 	bd        boardState // team board feed (board.go)
 	ls        leaseState // shared resource leases (leases.go)
+	grp       groupHub   // folded group state (groups.go)
 
 	mu           sync.Mutex
 	chain        *team.Chain                            // nil before the genesis
@@ -333,7 +335,7 @@ func (s *Server) load() error {
 	}
 	s.audit = openAudit(filepath.Join(s.cfg.Dir, AuditFileName), s.cfg.AuditMaxBytes, s.now)
 	s.bus = newBus(s.epoch, s.cfg.EventRing)
-	return nil
+	return s.loadGroups(ctx)
 }
 
 // restoreChain replays every stored roster version through the chain rules
