@@ -11,6 +11,7 @@ import (
 	"github.com/digiogithub/agentd/internal/mailbox"
 	"github.com/digiogithub/agentd/internal/proto"
 	"github.com/digiogithub/agentd/internal/screen"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 // Identity-aware op handlers: type and the mailbox ops. who is the caller as
@@ -58,6 +59,9 @@ func (s *Server) knownRecipient(to string) bool {
 }
 
 func (s *Server) send(ctx context.Context, who caller, a proto.SendArgs) (proto.Message, error) {
+	if team.IsAddress(a.To) {
+		return s.teamSend(ctx, who, a)
+	}
 	opts, err := s.checkQuestion(who, &a)
 	if err != nil {
 		return proto.Message{}, err
@@ -227,6 +231,9 @@ func (s *Server) reply(ctx context.Context, who caller, a proto.ReplyArgs) (prot
 	orig, err := s.Store.Get(ctx, a.ID)
 	if err != nil {
 		return proto.Message{}, mailboxErr(err, a.ID, who.id)
+	}
+	if orig.Origin != "" {
+		return s.teamReply(ctx, who, orig, a.Body)
 	}
 	if orig.Recipient == who.id && !s.Cfg.Allowed(orig.Sender, who.id) {
 		return proto.Message{}, proto.Errorf(proto.CodeForbidden, "reply: %q is not allowed to message %q", who.id, orig.Sender)

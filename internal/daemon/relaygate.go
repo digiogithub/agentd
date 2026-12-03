@@ -17,7 +17,10 @@ import (
 var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, proto.OpSend, proto.OpReply,
 	proto.OpViewAck, proto.OpLabel, proto.OpDocSet, proto.OpAttach,
 	proto.OpNoteAdd, proto.OpNoteUpdate, proto.OpNoteRm, proto.OpNoteAssign,
-	proto.OpPushRegister, proto.OpPushUnregister, proto.OpUpload}
+	proto.OpPushRegister, proto.OpPushUnregister, proto.OpUpload,
+	proto.OpTeamJoinLink, proto.OpTeamInvite, proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd,
+	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
+	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce}
 
 // relayGate checks (and may rewrite) a request from device d. It returns the
 // session the request names ("" if none) for the audit log.
@@ -120,6 +123,31 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", forbid("guests cannot use push notifications")
 		}
 		return "", nil
+	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
+		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume:
+		// Team ops are host-wide and act for the host's user: owner devices
+		// with the operate scope that are not limited to some sessions.
+		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
+			return "", forbid("team ops are for owner devices that are not limited to some sessions")
+		}
+		return "", need(config.RelayScopeOperate)
+	case proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamRoster:
+		// Joins act on one session: owner devices with the operate scope,
+		// session globs apply.
+		if d.Kind != relayDeviceKindOwner {
+			return "", forbid("team ops are for owner devices")
+		}
+		if err := need(config.RelayScopeOperate); err != nil {
+			return "", err
+		}
+		return session()
+	case proto.OpTeamOutbox, proto.OpTeamOutboxReview, proto.OpTeamBoard,
+		proto.OpTeamAsks, proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward,
+		proto.OpTeamLeases, proto.OpTeamLeaseForce:
+		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
+			return "", forbid("team ops are for owner devices that are not limited to some sessions")
+		}
+		return "", need(config.RelayScopeOperate)
 	case proto.OpDocGet, proto.OpDocSet:
 		if len(d.Sessions) > 0 {
 			return "", forbid("documents are host-wide; this device is limited to some sessions")

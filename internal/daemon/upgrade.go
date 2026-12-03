@@ -200,6 +200,7 @@ func (s *Server) upgrade(bin string) error {
 	s.stopHC("daemon upgrade")
 	s.stopNotify()
 	s.stopPush()
+	s.stopTeam()
 	s.bus.close()
 	s.stopRelay()
 	for _, c := range conns {
@@ -495,6 +496,8 @@ func (s *Server) watchExit(e *entry, name string) {
 	code, _ := e.sess.ExitCode()
 	s.Log.Info("session exited", "name", name, "code", code)
 	s.publish(proto.EvSessionExited, name, proto.ExitedData{ExitCode: code})
+	// An exited session leaves every team channel.
+	s.teamSessionGone(name)
 	close(e.exitPub) // rm waits for this before it publishes session.removed
 }
 

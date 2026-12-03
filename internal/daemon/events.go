@@ -119,7 +119,7 @@ func (f eventFilter) match(be busEvent) bool {
 		if limited && (ev.Session == "" || strings.HasPrefix(ev.Kind, "mail.")) {
 			return false
 		}
-		if ev.Kind == proto.EvNoteChanged && !f.dev.atLeast(config.RelayScopeOperate) {
+		if (ev.Kind == proto.EvNoteChanged || strings.HasPrefix(ev.Kind, "team.")) && !f.dev.atLeast(config.RelayScopeOperate) {
 			return false
 		}
 	}
@@ -127,8 +127,8 @@ func (f eventFilter) match(be busEvent) bool {
 		return false
 	}
 	if f.self != "" {
-		if ev.Kind == proto.EvNoteChanged {
-			return false // the backlog is for humans, whatever agent_view says
+		if ev.Kind == proto.EvNoteChanged || strings.HasPrefix(ev.Kind, "team.") {
+			return false // the backlog and team state are for humans, whatever agent_view says
 		}
 		if strings.HasPrefix(ev.Kind, "mail.") {
 			if be.queue != "" && f.canClaim != nil && f.canClaim(be.queue) {
@@ -310,7 +310,8 @@ var knownKinds = []string{
 	proto.EvStatusChanged, proto.EvViewChanged, proto.EvInputChanged, proto.EvAttentionChanged,
 	proto.EvMailQueued, proto.EvMailDelivered, proto.EvMailRead, proto.EvMailClaimed,
 	proto.EvSessionLabels, proto.EvDocChanged, proto.EvStatusReported, proto.EvTurnCompleted,
-	proto.EvTaskChanged, proto.EvNoteChanged,
+	proto.EvTaskChanged, proto.EvNoteChanged, proto.EvTeamStatus, proto.EvTeamRoster,
+	proto.EvTeamOutbox, proto.EvTeamLoop, proto.EvTeamBoard, proto.EvTeamAsk, proto.EvTeamLease,
 }
 
 func validKind(k string) bool {

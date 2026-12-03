@@ -84,11 +84,16 @@ func (s *Server) serveConn(conn net.Conn, peer peerInfo) {
 			}
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		timeout := requestTimeout
+		if req.Op == proto.OpTeamLeaseAcquire || req.Op == proto.OpTeamLeaseAcquireAll {
+			timeout += proto.MaxLeaseWait * time.Second // it may wait for a grant (bounded by its own wait)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		stop := func() {}
-		if req.Op == proto.OpAct {
-			// An act holds the input lock and types into a terminal: it must
-			// not outlive a client that went away.
+		if req.Op == proto.OpAct || timeout != requestTimeout {
+			// An act holds the input lock and types into a terminal, and a
+			// lease wait holds a queued request: neither may outlive a client
+			// that went away.
 			ctx, stop = s.cancelOnDisconnect(ctx, conn, codec)
 		}
 		data, err := s.dispatch(ctx, req, peer)
@@ -159,6 +164,16 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 		var a proto.RunArgs
 		if err := req.DecodeArgs(&a); err != nil {
 			return nil, err
+		}
+		if a.Team != nil {
+			who, err := s.resolveCaller(peer, req.Auth)
+			if err != nil {
+				return nil, err
+			}
+			if !who.human() {
+				return nil, proto.Errorf(proto.CodeForbidden, "run: only a human may join a session to a team")
+			}
+			return s.runWithTeam(ctx, a)
 		}
 		return s.run(ctx, a)
 	case proto.OpLs:
@@ -518,6 +533,43 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.upgradeOp(who, a)
+	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
+		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume,
+		proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutbox, proto.OpTeamOutboxReview:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamDispatch(ctx, req, who)
+	case proto.OpTeamBoard:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamBoardDispatch(ctx, req, who)
+	case proto.OpTeamAsk, proto.OpTeamAsks, proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamAskDispatch(ctx, req, who) // teamask.go
+	case proto.OpTeamLeaseAcquire, proto.OpTeamLeaseAcquireAll, proto.OpTeamLeaseRenew, proto.OpTeamLeaseRelease,
+		proto.OpTeamLeaseRespond, proto.OpTeamLeases, proto.OpTeamLeaseForce:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamLeaseDispatch(ctx, req, who) // teamlease.go
+	case proto.OpTeamRoster:
+		var a proto.TeamRosterArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamRosterOp(who, a)
 	case "":
 		return nil, proto.Errorf(proto.CodeInvalid, "missing op")
 	default:
@@ -680,6 +732,7 @@ func (s *Server) info(ctx context.Context, e *entry) proto.SessionInfo {
 		Title:      sess.Title(),
 		Labels:     e.labelsCopy(),
 		Tasks:      e.taskSummary(),
+		Team:       s.teamSessionInfo(sess.Name()),
 	}
 	if ps := sess.ProgramStatus(); ps.Reported {
 		info.Reported = true
@@ -809,6 +862,7 @@ func (s *Server) rm(name string) error {
 	s.Log.Info("session removed", "name", name)
 	s.publish(proto.EvSessionRemoved, name, nil)
 	s.removeUploads(name)
+	s.teamSessionGone(name)
 	return nil
 }
 
@@ -870,6 +924,7 @@ func toWire(m mailbox.Message) proto.Message {
 		ReplyTo: m.ReplyTo, State: string(m.State), Attempts: m.Attempts, CreatedAt: m.CreatedAt,
 		DeliveredAt: m.DeliveredAt, ReadAt: m.ReadAt, RepliedAt: m.RepliedAt,
 		Queue: m.Queue, ClaimedAt: m.ClaimedAt, Kind: m.Kind, Options: m.Options, Task: m.Task,
+		Origin: m.Origin, Channel: m.Channel, TeamState: m.TeamState,
 	}
 }
 

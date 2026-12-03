@@ -98,6 +98,14 @@ type Server struct {
 	relay    relayState   // [relay]: link to agentd-relay, devices, invites (relay.go)
 	ntf      daemonNotify // [notify]: ntfy/webhook tap on the bus (notify.go)
 	pushd    daemonPush   // [push]: FCM tap on the bus (push.go)
+	team     teamState    // team links to agentd-hub (team.go)
+	// TeamMinBackoff / TeamMaxBackoff bound the team link reconnect backoff
+	// (0 = 1 s / 60 s; tests set them short). Set before Serve.
+	TeamMinBackoff, TeamMaxBackoff time.Duration
+	// TeamRoot overrides the team state root ($STATE/team) and RelayDir the
+	// relay state dir ($STATE/relay: host key, devices, audit). Set before
+	// Serve; tests running two daemons in one process use them.
+	TeamRoot, RelayDir string
 	// upgradeBin is the binary op upgrade will exec ("" = no upgrade
 	// pending; upgrade.go).
 	upgradeBin string
@@ -302,6 +310,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	go s.sweepUploads()
 	s.startHC()
 	s.startRelay()
+	s.startTeam()
 	s.startNotify()
 	s.startPush()
 	go func() {
@@ -442,6 +451,7 @@ func (s *Server) Shutdown() {
 		s.stopHC("daemon shutdown")
 		s.stopNotify() // before the bus closes
 		s.stopPush()
+		s.stopTeam() // before the bus closes (team.status events)
 		if ln != nil {
 			_ = ln.Close()
 		}

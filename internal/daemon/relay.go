@@ -167,9 +167,13 @@ func (s *Server) relayInit() error {
 	r.devices = map[string]*relayDevice{}
 	r.state = relayStateOff
 	r.loadErr = func() error {
-		dir, err := config.RelayDir()
-		if err != nil {
-			return err
+		dir := s.RelayDir
+		if dir == "" {
+			d, err := config.RelayDir()
+			if err != nil {
+				return err
+			}
+			dir = d
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
