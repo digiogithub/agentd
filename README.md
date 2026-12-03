@@ -490,20 +490,27 @@ Host (`~/.config/agentd/config.toml`, then `agentd daemon upgrade` to reload it)
 [relay]
 enabled = true
 url = "https://relay.example.com"
-join_token_env = "AGENTD_RELAY_JOIN_TOKEN"   # or join_token = "..."
+join_token_file = "~/.config/agentd/relay-token"   # recommended: read at link start, no restart needed
+# join_token_env = "AGENTD_RELAY_JOIN_TOKEN"        # alternative: the daemon's environment (needs a restart)
+# join_token = "..."                                # or inline (config.toml must be private)
 max_scope = "operate"                        # highest scope an invite may grant
 ```
 
-`join_token_env` is read from the **daemon's** environment. A daemon started by systemd (`systemctl --user`) does not
-see variables exported in your shell profile; give the unit the variable, then restart it:
+Precedence: `join_token_env` (when the variable is set in the daemon's environment) > `join_token_file` > `join_token`.
+The token file must be a regular file owned by you with no group/other permissions (`chmod 600`); a file the daemon
+cannot use is logged as an error. Put the token there and reload; **sessions keep running**:
 
 ```sh
-systemctl --user edit agentd      # add:  [Service]
-                                  #       Environment=AGENTD_RELAY_JOIN_TOKEN=<token>
-systemctl --user restart agentd   # a new variable needs a restart (an in-place upgrade keeps the old environment):
-                                  # sessions end with the daemon, do it when no agent is working
+install -m 600 /dev/null ~/.config/agentd/relay-token && printf '%s\n' '<token>' > ~/.config/agentd/relay-token
+systemctl --user reload agentd    # = agentd daemon upgrade: re-reads config.toml and the token file
 agentd relay status               # state: online
 ```
+
+`join_token_env` is read from the **daemon's** environment. A daemon started by systemd (`systemctl --user`) does not
+see variables exported in your shell profile; the unit needs `systemctl --user edit agentd` with
+`Environment=AGENTD_RELAY_JOIN_TOKEN=<token>`, and a new variable needs `systemctl --user restart agentd`
+(an in-place upgrade keeps the old environment). A restart **ends all sessions**: do it when no agent is working and
+bring them back with `agentd restore`.
 
 While the state is not `online` (`error: relay refused the host: join token refused`), invites can still be printed
 but no device can redeem them; `agentd relay invite` warns about it.

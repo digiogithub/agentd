@@ -287,10 +287,15 @@ func (s *Server) startRelay() {
 		s.Log.Error("relay: state", "err", err)
 		return
 	}
-	if rc.JoinTokenEnv != "" && os.Getenv(rc.JoinTokenEnv) == "" && rc.JoinToken == "" {
+	joinToken, tokErr := rc.ResolveToken(nil)
+	if tokErr != nil {
+		s.Log.Error("relay: cannot use the join token file; the relay will refuse this host if it asks for a join token",
+			"err", tokErr)
+	}
+	if rc.JoinTokenEnv != "" && os.Getenv(rc.JoinTokenEnv) == "" && joinToken == "" && tokErr == nil {
 		// Typical under systemd --user: the variable lives in a shell profile
 		// the unit never reads, and the relay then refuses the host.
-		s.Log.Error("relay: [relay] join_token_env names a variable that is not set in the daemon's environment; the relay will refuse this host if it asks for a join token",
+		s.Log.Error("relay: [relay] join_token_env names a variable that is not set in the daemon's environment; the relay will refuse this host if it asks for a join token (use join_token_file to avoid a restart)",
 			"var", rc.JoinTokenEnv)
 	}
 	r := &s.relay
@@ -308,7 +313,7 @@ func (s *Server) startRelay() {
 		relaywire.RunHostLink(ctx, relaywire.HostLinkConfig{
 			URL:       rc.URL,
 			Key:       key,
-			JoinToken: rc.Token(nil),
+			JoinToken: joinToken,
 			Serve:     s.serveRelayTunnel,
 			OnState: func(state string, err error) {
 				r.mu.Lock()

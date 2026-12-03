@@ -28,7 +28,7 @@ func relayCmd() *cobra.Command {
   [relay]
   enabled = true
   url = "https://relay.example.com"
-  join_token_env = "AGENTD_RELAY_JOIN_TOKEN"   # or join_token = "..."
+  join_token_file = "~/.config/agentd/relay-token"   # chmod 600; or join_token_env / join_token
   max_scope = "operate"                       # view | operate | admin
 
 Devices pair with a one-time invite (QR or link) and then connect end to end

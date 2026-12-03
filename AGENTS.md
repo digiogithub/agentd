@@ -480,7 +480,9 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   protocol v1): with `[relay] enabled = true` and `url` (https/wss; http/ws only on loopback) the daemon keeps one
   outbound WebSocket link to an `agentd-relay` (`relaywire.RunHostLink`, backoff 1 s → 60 s; started in `Serve`, stopped
   in `Shutdown` after the event bus said bye). It registers its route (`base32(SHA-256(ed25519 pub))[:26]`) by signing
-  the relay's challenge; `join_token` / `join_token_env` admit it. Per client tunnel the relay asks for a fresh host data
+  the relay's challenge; `join_token` / `join_token_env` / `join_token_file` admit it (precedence: env when set > file > inline;
+  the file, `~/` expanded, is read when the link starts, so `agentd daemon upgrade` applies a change without a restart; it must be a
+  regular file owned by the user with no group/other bits, else an error is logged and `join_token` is used; `RelayConfig.ResolveToken`). Per client tunnel the relay asks for a fresh host data
   connection; the tunnel is Noise end to end (prologue `agentd-relay/1\n<route>`; responder static = the host X25519 key
   pinned from the invite), then a stream mux whose streams carry today's socket protocol unchanged. Host state
   `$STATE/relay/`: `host_key.json` (generated on first use), `devices.json` (paired device public keys, scope, sessions,

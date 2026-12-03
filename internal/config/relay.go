@@ -3,9 +3,11 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -43,6 +45,13 @@ type RelayConfig struct {
 	// environment variable holding it instead (wins when set).
 	JoinToken    string `toml:"join_token"`
 	JoinTokenEnv string `toml:"join_token_env"`
+	// JoinTokenFile is a file holding the token ("~/" expanded; absolute),
+	// read when the link starts, so a token put there takes effect with
+	// `agentd daemon upgrade` (no restart, sessions keep running). It must be
+	// a regular file owned by the user with no group/other bits. Precedence:
+	// join_token_env (when set in the environment) > join_token_file >
+	// join_token.
+	JoinTokenFile string `toml:"join_token_file"`
 	// MaxScope caps what any invite may grant (default "operate").
 	MaxScope string `toml:"max_scope"`
 	// MaxDevices caps paired devices (default 16).
@@ -82,22 +91,97 @@ func (r RelayConfig) HostLabel() string {
 	return h
 }
 
-// Token resolves the join token (JoinTokenEnv wins when that variable is set).
+// Token resolves the join token (see ResolveToken), ignoring a token file
+// that cannot be used.
 func (r RelayConfig) Token(getenv func(string) string) string {
+	tok, _ := r.ResolveToken(getenv)
+	return tok
+}
+
+// maxTokenFile bounds a join token file.
+const maxTokenFile = 4096
+
+// ResolveToken resolves the join token: JoinTokenEnv when that variable is
+// set, else the content of JoinTokenFile (trimmed), else JoinToken. A token
+// file that cannot be used (missing, not a regular file, not owned by the
+// user, readable by group/other, empty) is an error; the token is then
+// JoinToken (possibly empty) so the caller can log the error and go on.
+func (r RelayConfig) ResolveToken(getenv func(string) string) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
 	if r.JoinTokenEnv != "" {
 		if v := getenv(r.JoinTokenEnv); v != "" {
-			return v
+			return v, nil
 		}
 	}
-	return r.JoinToken
+	if r.JoinTokenFile != "" {
+		v, err := readTokenFile(r.JoinTokenFile)
+		if err != nil {
+			return r.JoinToken, fmt.Errorf("relay.join_token_file: %w", err)
+		}
+		return v, nil
+	}
+	return r.JoinToken, nil
+}
+
+func expandHomePath(p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
+	}
+	return p, nil
+}
+
+func readTokenFile(path string) (string, error) {
+	p, err := expandHomePath(path)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("%q must be absolute (or start with ~/)", path)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat() // the opened file: no race between check and read
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", p)
+	}
+	if uid, ok := ownerUID(fi); ok && uid != os.Getuid() {
+		return "", fmt.Errorf("%s is not owned by the current user", p)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s is accessible by group or others (mode %04o); chmod 600 it", p, fi.Mode().Perm())
+	}
+	if fi.Size() > maxTokenFile {
+		return "", fmt.Errorf("%s is larger than %d bytes", p, maxTokenFile)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxTokenFile))
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(b))
+	if v == "" {
+		return "", fmt.Errorf("%s is empty", p)
+	}
+	return v, nil
 }
 
 func (r RelayConfig) validate() error {
 	if r.MaxScope != "" && RelayScopeRank(r.MaxScope) == 0 {
 		return fmt.Errorf("relay.max_scope: %q is not view, operate or admin", r.MaxScope)
+	}
+	if f := r.JoinTokenFile; f != "" && !filepath.IsAbs(f) && f != "~" && !strings.HasPrefix(f, "~/") {
+		return fmt.Errorf("relay.join_token_file: %q must be absolute (or start with ~/)", f)
 	}
 	if len(r.Label) > 64 {
 		return errors.New("relay.label: at most 64 characters")
