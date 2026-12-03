@@ -609,3 +609,102 @@ func (c *Client) PushTest(id string) (proto.PushTestResult, error) {
 	err := c.Call(proto.OpPushTest, proto.PushTestArgs{ID: id}, &r)
 	return r, err
 }
+
+// TeamStatus lists the linked teams (team "" = all).
+func (c *Client) TeamStatus(team string) (proto.TeamStatusResult, error) {
+	var r proto.TeamStatusResult
+	err := c.Call(proto.OpTeamStatus, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamJoinLink redeems a team invite link (the daemon pairs with the hub).
+func (c *Client) TeamJoinLink(a proto.TeamJoinLinkArgs) (proto.TeamJoinLinkResult, error) {
+	var r proto.TeamJoinLinkResult
+	err := c.Call(proto.OpTeamJoinLink, a, &r)
+	return r, err
+}
+
+// TeamMembers returns the accepted roster head of a team.
+func (c *Client) TeamMembers(team string) (proto.TeamMembersResult, error) {
+	var r proto.TeamMembersResult
+	err := c.Call(proto.OpTeamMembers, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamInvite asks the hub for a member invite link (admin).
+func (c *Client) TeamInvite(a proto.TeamInviteArgs) (proto.TeamInviteResult, error) {
+	var r proto.TeamInviteResult
+	err := c.Call(proto.OpTeamInvite, a, &r)
+	return r, err
+}
+
+// TeamPending lists the members and devices waiting for a roster (admin).
+func (c *Client) TeamPending(team string) (proto.TeamPendingResult, error) {
+	var r proto.TeamPendingResult
+	err := c.Call(proto.OpTeamPending, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamRosterPropose forwards an app-signed roster version to the hub.
+func (c *Client) TeamRosterPropose(a proto.TeamRosterProposeArgs) (proto.TeamRosterProposeResult, error) {
+	var r proto.TeamRosterProposeResult
+	err := c.Call(proto.OpTeamRosterPropose, a, &r)
+	return r, err
+}
+
+// TeamDeviceAdd registers an app's device key with the hub (pending).
+func (c *Client) TeamDeviceAdd(a proto.TeamDeviceAddArgs) (proto.TeamDeviceAddResult, error) {
+	var r proto.TeamDeviceAddResult
+	err := c.Call(proto.OpTeamDeviceAdd, a, &r)
+	return r, err
+}
+
+// TeamPause stops a team's hub link (persisted across restarts).
+func (c *Client) TeamPause(team string) (proto.TeamStatus, error) {
+	var r proto.TeamStatus
+	err := c.Call(proto.OpTeamPause, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamResume restarts a paused team's hub link.
+func (c *Client) TeamResume(team string) (proto.TeamStatus, error) {
+	var r proto.TeamStatus
+	err := c.Call(proto.OpTeamResume, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamJoin joins a session to team channels (humans).
+func (c *Client) TeamJoin(a proto.TeamJoinArgs) (proto.TeamJoinResult, error) {
+	var r proto.TeamJoinResult
+	err := c.Call(proto.OpTeamJoin, a, &r)
+	return r, err
+}
+
+// TeamLeave removes a session from some (none = all) team channels.
+func (c *Client) TeamLeave(a proto.TeamLeaveArgs) (proto.TeamJoinResult, error) {
+	var r proto.TeamJoinResult
+	err := c.Call(proto.OpTeamLeave, a, &r)
+	return r, err
+}
+
+// TeamOutbox lists the outbound team messages held for review.
+func (c *Client) TeamOutbox(team string) (proto.TeamOutboxResult, error) {
+	var r proto.TeamOutboxResult
+	err := c.Call(proto.OpTeamOutbox, proto.TeamArgs{Team: team}, &r)
+	return r, err
+}
+
+// TeamOutboxReview approves or drops a held team message.
+func (c *Client) TeamOutboxReview(id int64, action string) (proto.TeamOutboxReviewResult, error) {
+	var r proto.TeamOutboxReviewResult
+	err := c.Call(proto.OpTeamOutboxReview, proto.TeamOutboxReviewArgs{ID: id, Action: action}, &r)
+	return r, err
+}
+
+// TeamRoster is a joined session's view of its team (a session caller gets
+// its own; humans name the session).
+func (c *Client) TeamRoster(name string) (proto.TeamRosterResult, error) {
+	var r proto.TeamRosterResult
+	err := c.Call(proto.OpTeamRoster, proto.TeamRosterArgs{Name: name}, &r)
+	return r, err
+}
