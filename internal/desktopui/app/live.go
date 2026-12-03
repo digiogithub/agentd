@@ -22,12 +22,22 @@ type Live struct {
 	// Boards are the work boards of the hosts whose agentd is up (op board).
 	Boards       []backend.HostBoard
 	BoardsLoaded bool
+	// Teams are the teams linked on the hosts whose agentd is up, with their
+	// boards while the Panel's Equipo view watches them (WatchTeamBoards).
+	Teams       []backend.HostTeam
+	TeamsLoaded bool
+
+	teamBoardCancel context.CancelFunc
+	teamLease       time.Time
 
 	// OnSessions runs on the UI thread with the previous and new sessions
 	// (the notification service uses it).
 	OnSessions []func(prev, next []backend.Session)
 	// OnBoards runs on the UI thread with the previous and new boards.
 	OnBoards []func(prev, next []backend.HostBoard)
+	// OnTeams runs on the UI thread with the previous teams (nil for the
+	// first load) and the new ones.
+	OnTeams []func(prev, next []backend.HostTeam)
 }
 
 // Start subscribes to the backend (once). Call it on the UI thread.
@@ -54,6 +64,11 @@ func (l *Live) Start() {
 		}
 	})
 	a.Go(func(ctx context.Context) {
+		for ts := range a.Backend.WatchTeams(ctx, false) {
+			a.Update(func() { l.setTeams(ts) })
+		}
+	})
+	a.Go(func(ctx context.Context) {
 		for bs := range a.Backend.WatchBoard(ctx) {
 			a.Update(func() {
 				prev := l.Boards
@@ -67,6 +82,74 @@ func (l *Live) Start() {
 			})
 		}
 	})
+}
+
+func (l *Live) setTeams(ts []backend.HostTeam) {
+	prev := l.Teams
+	if !l.TeamsLoaded {
+		prev = nil
+	}
+	l.Teams, l.TeamsLoaded = ts, true
+	for _, fn := range l.OnTeams {
+		fn(prev, ts)
+	}
+}
+
+// TeamBoardLinger is how long team boards keep being fetched after the last
+// frame of the Equipo view asked for them.
+const TeamBoardLinger = 1500 * time.Millisecond
+
+// NeedTeamBoards is called on every frame the Panel's Equipo view is built:
+// it starts (once) the stream that keeps the team boards fresh and renews its
+// lease; SweepTeamBoards stops it when the view is no longer built. Statuses
+// are always kept (Start). UI thread only.
+func (l *Live) NeedTeamBoards() {
+	a := l.a
+	l.teamLease = time.Now()
+	if l.teamBoardCancel != nil || a.Backend == nil || a.Ctx == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(a.Ctx)
+	l.teamBoardCancel = cancel
+	ch := a.Backend.WatchTeams(ctx, true)
+	go func() {
+		for ts := range ch {
+			a.Update(func() {
+				if ctx.Err() == nil {
+					l.setTeams(ts)
+				}
+			})
+		}
+	}()
+	time.AfterFunc(TeamBoardLinger+100*time.Millisecond, a.Invalidate)
+}
+
+// SweepTeamBoards stops the team board stream once nothing asked for it for
+// TeamBoardLinger (every frame). UI thread only.
+func (l *Live) SweepTeamBoards() {
+	if l.teamBoardCancel == nil {
+		return
+	}
+	if time.Since(l.teamLease) < TeamBoardLinger {
+		time.AfterFunc(TeamBoardLinger-time.Since(l.teamLease)+50*time.Millisecond, l.a.Invalidate)
+		return
+	}
+	l.teamBoardCancel()
+	l.teamBoardCancel = nil
+}
+
+// TeamBoardsWatched reports whether the team board stream is running.
+func (l *Live) TeamBoardsWatched() bool { return l.teamBoardCancel != nil }
+
+// TeamsOf returns the teams linked on a host (hostID "" = every host).
+func (l *Live) TeamsOf(hostID string) []backend.HostTeam {
+	var out []backend.HostTeam
+	for _, t := range l.Teams {
+		if hostID == "" || t.HostID == hostID {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // Board returns the board of a host.

@@ -14,6 +14,7 @@ package fake
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,9 @@ type Fake struct {
 	replies       []ReplyCall
 	backlog       *backlogState
 	devs          deviceState
+	teams         teamState
+	teamBoard     teamBoardState
+	teamAdmin     *ecdsa.PrivateKey
 
 	hostSubs  []chan []backend.HostStatus
 	sessSubs  []chan []backend.Session
@@ -94,6 +98,8 @@ func New() *Fake {
 	f.seed(now)
 	f.seedBoard(now)
 	f.seedNotes(now)
+	f.seedTeams()
+	f.seedTeamBoards(now)
 	return f
 }
 
@@ -367,6 +373,12 @@ func (f *Fake) publishLocked() {
 	}
 	for _, ch := range f.sessSubs {
 		replace(ch, ss)
+	}
+	if len(f.teamBoard.subs) > 0 {
+		ts := f.hostTeamsLocked()
+		for _, ch := range f.teamBoard.subs {
+			replace(ch, ts)
+		}
 	}
 	if len(f.boardSubs) > 0 {
 		bs := f.boardSnapshot()

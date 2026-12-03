@@ -162,8 +162,12 @@ func Collect(l *app.Live, hostID string) Model {
 }
 
 // AttentionCount is the sidebar badge: open questions, waiting sessions and
-// blocked tasks of every host.
-func AttentionCount(a *app.Context) int { return len(Collect(a.Live, "").Items) }
+// blocked tasks of every host, plus blocked team tasks of my own sessions that
+// the host boards do not list and the team asks waiting for my decision.
+func AttentionCount(a *app.Context) int {
+	items := Collect(a.Live, "").Items
+	return len(items) + MyBlocked(a.Live, items) + len(AskItems(a.Live, ""))
+}
 
 // Counts are the summary tiles.
 type Counts struct {

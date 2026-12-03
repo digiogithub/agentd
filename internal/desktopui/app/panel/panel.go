@@ -61,6 +61,12 @@ type View struct {
 	expanded map[string]bool
 	// bl is the Backlog section (notes, dialogs).
 	bl backlogUI
+	// tm is the Equipo view.
+	tm teamUI
+	// askErr is the inline error of an ask card; askFwd the cards whose
+	// forward field is open (by AskItem.Key).
+	askErr map[string]string
+	askFwd map[string]bool
 	// query is the last ?view= of the route applied (a deep link to a view).
 	query string
 	// Now is the clock (tests).
@@ -70,10 +76,20 @@ type View struct {
 // New returns the Panel area.
 func New(a *app.Context) *View {
 	return &View{a: a, drafts: map[string]*string{}, dest: map[string]int{}, busy: map[string]bool{},
-		replyOpen: map[string]bool{}, expanded: map[string]bool{}, Now: time.Now}
+		replyOpen: map[string]bool{}, expanded: map[string]bool{}, askErr: map[string]string{}, askFwd: map[string]bool{}, Now: time.Now}
 }
 
-func (v *View) board() bool { return v.a.Prefs.Get().PanelView == app.PanelBoard }
+func (v *View) board() bool { return v.mode() == app.PanelBoard }
+
+// mode is the view shown: the saved one, with Equipo only while some host has
+// a linked team.
+func (v *View) mode() string {
+	m := v.a.Prefs.Get().PanelView
+	if m == app.PanelTeam && v.a.Live.TeamsLoaded && len(v.a.Live.Teams) == 0 {
+		return app.PanelByAgent
+	}
+	return m
+}
 
 func (v *View) draft(key string) *string {
 	if d, ok := v.drafts[key]; ok {
@@ -104,13 +120,20 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 			v.setView(app.PanelBoard)
 		case "agente":
 			v.setView(app.PanelByAgent)
+		case "equipo":
+			v.setView(app.PanelTeam)
 		}
 	}
 	m := Collect(a.Live, v.host)
 	now := v.Now()
-	board := v.board()
+	mode := v.mode()
+	board, teamMode := mode == app.PanelBoard, mode == app.PanelTeam
+	hasTeams := len(a.Live.Teams) > 0
+	if teamMode {
+		a.Live.NeedTeamBoards()
+	}
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		kit.ScreenHeader(c, v.overline(m, now, board), "Panel", func() {
+		kit.ScreenHeader(c, v.overline(m, now, board, teamMode), "Panel", func() {
 			if board && len(m.Items) > 0 {
 				if kit.Button(c.Key("waiting"), kit.ButtonOpts{Variant: kit.Outline, Label: fmt.Sprintf("%d esperan tu respuesta", len(m.Items)),
 					Height: 36}).Clicked() {
@@ -124,21 +147,32 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 				}
 			}
 			v.hostMenu(c, t)
-			sel := 0
-			if board {
+			sel, labels, width := 0, []string{"Por agente", "Tablero"}, float32(260)
+			switch {
+			case board:
 				sel = 1
+			case teamMode:
+				sel = 2
 			}
-			ui.Column(c).Width(260).AlignItems(ui.Stretch).Children(func() {
-				if kit.Segmented(c.Key("view"), &sel, []string{"Por agente", "Tablero"}, nil) {
+			if hasTeams {
+				labels, width = append(labels, "Equipo"), 340
+			}
+			ui.Column(c).Width(width).AlignItems(ui.Stretch).Children(func() {
+				if kit.Segmented(c.Key("view"), &sel, labels, nil) {
 					mode := app.PanelByAgent
-					if sel == 1 {
+					switch sel {
+					case 1:
 						mode = app.PanelBoard
+					case 2:
+						mode = app.PanelTeam
 					}
 					v.setView(mode)
 				}
 			})
 		}, nil)
 		switch {
+		case teamMode:
+			v.equipo(c, t, now)
 		case !a.Live.SessionsLoaded:
 			kit.EmptyState(c, "", "", "Cargando…")
 		case len(m.Agents) == 0 && len(Backlog(a.Live, v.host)) == 0:
@@ -165,7 +199,17 @@ func (v *View) setView(mode string) {
 	}
 }
 
-func (v *View) overline(m Model, now time.Time, board bool) string {
+func (v *View) overline(m Model, now time.Time, board, teamMode bool) string {
+	if teamMode {
+		teams := Teams(v.a.Live, v.host)
+		people := 0
+		for _, ht := range teams {
+			if ht.Board != nil {
+				people += len(ht.Board.Members)
+			}
+		}
+		return app.Plural(len(teams), "equipo", "equipos") + " · " + app.Plural(people, "persona", "personas")
+	}
 	if board {
 		n, reporting := 0, 0
 		for _, ag := range m.Agents {
@@ -231,9 +275,10 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 	w, _ := c.Size()
 	wide := w >= WideWidth
 	counts := CountTasks(m.Agents, now)
+	asks := AskItems(v.a.Live, v.host)
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(0, 24, 24, 24).Gap(18).Children(func() {
 		ui.Grid(c).Columns(4).Gap(12).Children(func() {
-			tile(c, t, len(m.Items), "Esperan tu respuesta", t.Waiting, true)
+			tile(c, t, len(m.Items)+len(asks), "Esperan tu respuesta", t.Waiting, true)
 			tile(c, t, counts.InProgress, "Tareas en curso", t.Working, false)
 			tile(c, t, counts.Pending, "Pendientes", t.Text, false)
 			tile(c, t, counts.DoneToday, "Hechas hoy", t.SuccessText, false)
@@ -241,8 +286,11 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 		attention := func() {
 			ui.Column(c).Gap(12).Children(func() {
 				kit.SectionLabel(c, "Necesita tu atención", t.Muted)
-				if len(m.Items) == 0 {
+				if len(m.Items) == 0 && len(asks) == 0 {
 					ui.Text(c, "Nada pendiente: ningún agente espera tu respuesta.").FontSize(13).TextColor(t.Muted)
+				}
+				for _, it := range asks {
+					v.askCard(c.Key(it.Key()), t, it, now)
 				}
 				views := 0
 				for _, it := range m.Items {

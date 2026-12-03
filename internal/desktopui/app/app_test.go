@@ -12,6 +12,7 @@ import (
 	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 func TestBatchCoalescesPushes(t *testing.T) {
@@ -258,5 +259,63 @@ func TestNotifierBoards(t *testing.T) {
 	}
 	if !DefaultSettings.NotifyQuestion || !DefaultSettings.NotifyBlocked {
 		t.Errorf("defaults %+v", DefaultSettings)
+	}
+}
+
+func TestNotifierTeamAsks(t *testing.T) {
+	a := NewContext(context.Background(), nil, nil)
+	sh := &fakeShell{}
+	a.SetShell(sh)
+	n := StartNotifier(a)
+	now := time.Now()
+	n.Now = func() time.Time { return now }
+	mk := func(id, role, from, state string) backend.HostAsk {
+		return backend.HostAsk{Role: role, AskInfo: team.AskInfo{AskStatement: team.AskStatement{Ask: id, From: from, To: "@jose",
+			Question: "¿Puedo  tocar\nel índice?"}, State: state}}
+	}
+	teams := func(asks ...backend.HostAsk) []backend.HostTeam {
+		return []backend.HostTeam{{HostID: "h", Status: backend.TeamStatus{TeamStatus: proto.TeamStatus{Team: "acme"}}, Asks: asks}}
+	}
+	var prev []backend.HostTeam
+	emit := func(next []backend.HostTeam) {
+		for _, fn := range a.Live.OnTeams {
+			fn(prev, next)
+		}
+		prev = next
+	}
+	rev := mk("a1", backend.AskRoleReviewer, "ana/claude@db", team.AskPendingReviewer)
+	emit(nil)        // first load: baseline only
+	emit(teams(rev)) // a team that was not listed: baseline
+	emit(teams(rev)) // unchanged
+	if len(sh.sent) != 0 {
+		t.Fatalf("baseline notified: %q", sh.sent)
+	}
+	own := mk("a2", backend.AskRoleOwner, "jose/pando@agentd", team.AskPendingOwner)
+	own.Review = &team.SignedReview{ReviewStatement: team.ReviewStatement{Reviewer: "beto", Decision: team.DecisionChanges}}
+	rev2 := mk("a3", backend.AskRoleReviewer, "carla/codex@api", team.AskPendingReviewer)
+	emit(teams(rev, rev2, own))
+	want := []string{"carla te pide una revisión|¿Puedo tocar el índice?",
+		"pando@agentd · respuesta pendiente de confirmar|beto pidió cambios · ¿Puedo tocar el índice?"}
+	if len(sh.sent) != 2 || sh.sent[0] != want[0] || sh.sent[1] != want[1] {
+		t.Fatalf("sent %q, want %q", sh.sent, want)
+	}
+	// owner_first: the question before review.
+	pre := mk("a4", backend.AskRoleOwner, "jose/claude@docs", team.AskPendingOwnerPre)
+	emit(teams(rev, rev2, own, pre))
+	if len(sh.sent) != 3 || sh.sent[2] != "claude@docs quiere hacer una consulta|¿Puedo tocar el índice?" {
+		t.Fatalf("sent %q", sh.sent)
+	}
+	// An ask that is not waiting for me (another state), a closed list, the
+	// setting off and the owner's mute send nothing.
+	emit(teams(mk("a5", backend.AskRoleOwner, "jose/pando@agentd", team.AskPendingReviewer)))
+	_ = a.Prefs.Update(func(st *Settings) { st.NotifyQuestion = false })
+	emit(teams(mk("a6", backend.AskRoleReviewer, "ana/claude@db", team.AskPendingReviewer)))
+	_ = a.Prefs.Update(func(st *Settings) {
+		st.NotifyQuestion = true
+		st.Muted = []Mute{{Session: BoardSessionKey("h", "pando@agentd"), Until: now.Add(time.Hour)}}
+	})
+	emit(teams(mk("a7", backend.AskRoleOwner, "jose/pando@agentd", team.AskPendingOwner)))
+	if len(sh.sent) != 3 {
+		t.Errorf("silenced notifications sent: %q", sh.sent)
 	}
 }

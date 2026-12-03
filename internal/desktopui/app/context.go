@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
 	"log/slog"
 	"runtime"
 	"runtime/debug"
@@ -66,6 +67,9 @@ type Context struct {
 	Views *Views
 	// Log is the UI logger.
 	Log *slog.Logger
+	// DeviceKey is this computer's team device key (signs roster
+	// statements); nil = team administration unavailable.
+	DeviceKey devicekey.Store
 
 	dispMu sync.RWMutex
 	disp   Dispatcher

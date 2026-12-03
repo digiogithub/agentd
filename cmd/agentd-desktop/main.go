@@ -27,8 +27,10 @@ import (
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
 	"github.com/digiogithub/agentd/internal/desktopui/core"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
 	"github.com/digiogithub/agentd/internal/desktopui/mux"
 	"github.com/digiogithub/agentd/internal/desktopui/provision"
+	"github.com/digiogithub/agentd/internal/desktopui/remote"
 )
 
 func main() { os.Exit(run()) }
@@ -40,13 +42,19 @@ func run() int {
 	opts := desktopui.Options{Ctx: ctx, Logger: log}
 	if os.Getenv("AGENTD_DESKTOP_FAKE") == "1" {
 		opts.Backend = fake.New()
+		opts.DeviceKey = devicekey.NewMemory()
 		opts.PrefsPath = "-" // fake runs never touch the real settings
 		opts.Seed = func(s *app.Settings) {
 			s.Muted = append(s.Muted, app.Mute{Session: "estudio/agentd/claude@docs", Label: "claude@docs",
 				Until: time.Now().Add(24 * time.Hour)})
 		}
 	} else {
-		b := newCore(log)
+		if dir, err := remote.Dir(); err != nil {
+			log.Warn("team device key unavailable", "error", err)
+		} else {
+			opts.DeviceKey = devicekey.NewFile(dir)
+		}
+		b := newCore(log, opts.DeviceKey)
 		// Deferred, so it also runs when Run returns an error.
 		defer func() { _ = b.Close() }()
 		opts.Backend = b
@@ -62,12 +70,13 @@ func run() int {
 // prompted for here: Connect fails with backend.HostKeyError /
 // backend.ErrPasswordRequired and the UI asks (TrustHostKey,
 // ConnectWithPassword).
-func newCore(log *slog.Logger) *core.Backend {
+func newCore(log *slog.Logger, key devicekey.Store) *core.Backend {
 	return core.New(core.Options{
 		LocalSocket: config.SocketPath(),
 		Mux:         muxAdapters,
 		Provisioner: provision.New(),
 		AutoConnect: true,
+		DeviceKey:   key,
 		Logger:      log.With("component", "core"),
 	})
 }

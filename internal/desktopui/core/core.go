@@ -26,6 +26,7 @@ import (
 
 	"github.com/digiogithub/agentd/internal/config"
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
 	"github.com/digiogithub/agentd/internal/desktopui/remote"
 )
 
@@ -96,6 +97,9 @@ type Options struct {
 	// FirstPromptTimeout bounds the wait for a launched session to become
 	// idle before its first prompt (default 60 s).
 	FirstPromptTimeout time.Duration
+	// DeviceKey is this computer's team device key: it signs the reviews and
+	// confirmations of cross asks (nil = those ops fail with a clear error).
+	DeviceKey devicekey.Store
 	// Logger receives diagnostics (never secrets); nil = discarded.
 	Logger *slog.Logger
 }
@@ -130,8 +134,12 @@ type Backend struct {
 	// boardWatchers counts WatchBoard consumers (boards are fetched only
 	// while there is one).
 	boardWatchers int
-	hostList      []backend.Host
-	hostOK        bool
+	// teamWatchers counts WatchTeams consumers; teamBoardWatchers those that
+	// asked for boards (team boards are fetched only while there is one).
+	teamWatchers      int
+	teamBoardWatchers int
+	hostList          []backend.Host
+	hostOK            bool
 	// passwords are one-time passwords of ConnectWithPassword, only
 	// while its dial runs (never stored or logged).
 	passwords map[string]string
@@ -143,6 +151,7 @@ type Backend struct {
 	hostsB *bcast[[]backend.HostStatus]
 	sessB  *bcast[[]backend.Session]
 	boardB *bcast[[]backend.HostBoard]
+	teamB  *bcast[[]backend.HostTeam]
 }
 
 var _ backend.Backend = (*Backend)(nil)
@@ -208,6 +217,7 @@ func New(opts Options) *Backend {
 		hostsB:    newBcast[[]backend.HostStatus](),
 		sessB:     newBcast[[]backend.Session](),
 		boardB:    newBcast[[]backend.HostBoard](),
+		teamB:     newBcast[[]backend.HostTeam](),
 	}
 	dial := opts.Dial
 	if dial == nil {
@@ -459,6 +469,7 @@ func (b *Backend) RemoveHost(ctx context.Context, id string) error {
 	b.publishHosts()
 	b.publishSessions()
 	b.publishBoard()
+	b.publishTeams()
 	return nil
 }
 

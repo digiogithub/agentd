@@ -51,6 +51,7 @@ func (r *Root) View(c *ui.Context) {
 	})
 	kit.ToastViewport(c)
 	a.Views.Sweep()
+	a.Live.SweepTeamBoards()
 }
 
 func (r *Root) match(route *ui.Route, all []Area) (Area, bool) {

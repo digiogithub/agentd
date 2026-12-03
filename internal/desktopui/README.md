@@ -29,6 +29,9 @@ The daemon and the `agentd` CLI never import anything here:
 | `mux/` | zellij and tmux adapters over a `Shell` (port of agentd-app `lib/src/mux`). `mux/muxtest/`: fake Shell | no |
 | `provision/` | Detect script, install plan and steps (agentd `install.sh` + `SHA256SUMS`, systemd user unit, `[herdr] listen`, MCP snippets, agent CLIs); port of agentd-app `lib/src/provision` | no |
 | `natives/` | libghostty-vt embedded per platform (go:embed); `Install` extracts it to `<user cache>/agentd-desktop/natives/<sha>/` and sets `$MYGO_GHOSTTY_VT` before the terminal loads | no |
+| `devicekey/` | This computer's team device key (ES256 / P-256): `Store` interface (`Load`, `Create`), `File` store (`team_device_key.pem`, PKCS#8, 0600, in `remote.Dir()`; HW=false, level `software`), `Memory` store for tests and the fake mode. An OS-keychain store can replace the file one (needs a new pinned dependency) | **no** |
+| `teamadmin/` | Pure roster work of Ajustes > Equipos: `ParseHead` (team_members answer to a verified roster), `CheckAdmin` (why this device cannot sign), `AddMember`/`AddDevice` (roster N+1), `GenesisBody`, `Sign` (roster statement with the device key; exact compact `json.Marshal` bytes kept for hashing and sending) | **no** |
+| `teamask/` | Pure signing of cross-ask decisions (design team-channels §5, §10): `SignReview` (approve / changes / reject over a `pending_reviewer` ask) and `SignConfirm` (owner confirmation over the stored review, or the `owner_first` pre-approval with review `-`), both with the device key and checked with `team.CheckReview` / `CheckConfirm` against the head roster before returning; `ErrKeyNotInRoster` / `ErrExpired` / `ErrStale` have Spanish UI messages | **no** |
 | `chatfmt/` | Pure Chat text parsing, no MyGo: `Split` finds tables in an assistant block (box-drawing light/heavy/double, columns from the border junctions, wrapped cell fragments joined with a space, header = first row before a separator, markdown pipe tables with alignment; anything inconsistent stays plain text), `Linkify`/`TrimURL` (http/https, trailing punctuation trimmed unless balanced), `OpenURL` (xdg-open / open, replaceable in tests) | no |
 | `kit/` | Palette of the mockups -> `ui.Theme`, embedded fonts (Inter, JetBrains Mono, Atkinson Hyperlegible Next, Literata; OFL 1.1, license texts in `kit/fonts/OFL-*.txt`, embedded too), lucide icon subset (`kit/icons`, ISC), base components | yes |
 | `shell/` | `mygo.App`, main window, application menu, desktop notifications; owns the event loop (main goroutine) | yes |
@@ -185,3 +188,30 @@ Developer ID (`scripts/codesign-macos`, hardened runtime, timestamp) before `go 
 hardened-runtime binary loads it without `disable-library-validation`: `NATIVES_SIGN=auto` (sign when
 `SIGNING_IDENTITY`/`MACOS_SIGN_IDENTITY` is set), `required` (release builds) or `off`. A binary built
 without the library falls back to MyGo's lookup (executable dir, download into the user cache).
+
+## Equipos (Ajustes > Equipos, `app/teams`, `/settings/teams`)
+
+Per host with a daemon up (relay devices need `CapTeam`: owner, operate or admin, not session-limited): its linked
+teams (state, role, roster version, members with devices, hosts and areas), `Unirse con enlace` (`TeamJoinLink`),
+`Registrar este equipo` (creates the device key if missing, `TeamDeviceAdd`), `Invitar` (admins: role + validity, the
+link is shown as copyable text), `Pausar` / `Reanudar`. Admins see the pending members and devices; `Aprobar` builds
+roster N+1, signs it with this computer's device key (which must be an admin device of the current roster, else the
+dialog explains why) and calls `TeamRosterPropose`. `Crear equipo` signs the genesis roster of a team that has none
+(this user as admin, this daemon's host key, this computer as admin device). Known gap: the daemon does not expose its
+own host key (`team_pending` is admin-only and a team without roster has no admin), so `Crear equipo` reports that
+instead of guessing. Ask cards come with the cross-ask story.
+
+## Consultas de equipo (cross asks, Panel and Equipo view)
+
+`backend.Backend.TeamAsks / TeamAskAnswer / TeamAskConfirm / TeamAskForward` (design team-channels §10, §16.1).
+`core` BUILDS and SIGNS the statement with `Options.DeviceKey` from the ask as the daemon has it now plus the head
+roster (`teamask`), and refuses before any op when the key is not a device of the right user ("este equipo no tiene
+registrada la clave..."). `WatchTeams` carries `HostTeam.Asks` (`backend.HostAsk`: role + `team.AskInfo`; reviewer
+`pending_reviewer`, owner `pending_owner_pre` / `pending_owner`) and `AsksErr`, refreshed on every `team.*` event
+while someone watches (debounced like the boards; an older daemon without op `team_asks` = `AsksErr`, no retries).
+The Panel shows one card per ask under "Necesita tu atención" and "Esperan tu decisión" in Equipo > Cuellos de
+botella (`app/panel/asks.go`): reviewer Aprobar / Pedir cambios / Rechazar + text; owner Confirmar / Rechazar +
+instruction, `Aprobar envío` for the pre-approval, Reenviar. Text from the other person is labelled as such. Errors stay
+inline on the card. Relay devices need `CapOperate` + `CapTeam`. `AttentionCount` adds the asks waiting for me (once
+per host/team/ask); the notifier (`Live.OnTeams`, `Settings.NotifyQuestion`) announces new ones after the baseline.
+Fake: `SeedTeamAsk`, `FailTeamAsk`, `TeamAskCalls` (the fake never signs).

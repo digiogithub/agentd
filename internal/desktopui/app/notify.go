@@ -2,10 +2,12 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 // TurnDoneWindow groups "turn done" notifications per session.
@@ -32,6 +34,7 @@ func StartNotifier(a *Context) *Notifier {
 	n := &Notifier{a: a, lastDone: map[string]time.Time{}, Now: time.Now}
 	a.Live.OnSessions = append(a.Live.OnSessions, n.onSessions)
 	a.Live.OnBoards = append(a.Live.OnBoards, n.onBoards)
+	a.Live.OnTeams = append(a.Live.OnTeams, n.onTeams)
 	return n
 }
 
@@ -99,6 +102,78 @@ func (n *Notifier) onBoards(prev, next []backend.HostBoard) {
 			}
 		}
 	}
+}
+
+// onTeams notifies cross asks that newly wait for me: a review to give
+// (pending_reviewer) and an answer (or an owner_first question) waiting for
+// my confirmation. A team's first load, and a team that was not listed
+// before, only set the baseline. Settings.NotifyQuestion gates both; my own
+// session's mute applies to its asks.
+func (n *Notifier) onTeams(prev, next []backend.HostTeam) {
+	if prev == nil {
+		return
+	}
+	old := map[string]backend.HostTeam{}
+	for _, t := range prev {
+		old[t.Key()] = t
+	}
+	set := n.a.Prefs.Get()
+	if !set.NotifyQuestion {
+		return
+	}
+	now := n.Now()
+	for _, ht := range next {
+		p, ok := old[ht.Key()]
+		if !ok || p.AsksErr != "" || ht.AsksErr != "" {
+			continue
+		}
+		before := map[string]string{}
+		for _, a := range p.Asks {
+			before[a.Role+"/"+a.Ask] = a.State
+		}
+		host := n.a.Live.HostName(ht.HostID)
+		for _, a := range ht.Asks {
+			if !a.WaitingForMe() || before[a.Role+"/"+a.Ask] == a.State {
+				continue
+			}
+			user, sess, _ := strings.Cut(a.From, "/")
+			key := BoardSessionKey(ht.HostID, sess)
+			if a.Role == backend.AskRoleReviewer {
+				n.sendPanel("team-ask:"+ht.Key()+"/"+a.Ask, withHost(user+" te pide una revisión", host), oneLine(a.Question, 160))
+				continue
+			}
+			if set.IsMuted(key, now) {
+				continue
+			}
+			title, body := sess+" · respuesta pendiente de confirmar", oneLine(a.Question, 160)
+			if a.State == team.AskPendingOwnerPre {
+				title = sess + " quiere hacer una consulta"
+			} else if a.Review != nil {
+				body = a.Review.Reviewer + " " + reviewWord(a.Review.Decision) + " · " + body
+			}
+			n.sendPanel("team-ask:"+ht.Key()+"/"+a.Ask, withHost(title, host), body)
+		}
+	}
+}
+
+func reviewWord(decision string) string {
+	switch decision {
+	case team.DecisionApprove:
+		return "aprobó"
+	case team.DecisionChanges:
+		return "pidió cambios"
+	case team.DecisionReject:
+		return "rechazó"
+	}
+	return decision
+}
+
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		return string(r[:max-1]) + "…"
+	}
+	return s
 }
 
 func withHost(title, host string) string {

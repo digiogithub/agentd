@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
 	"log/slog"
 	"os"
 
@@ -37,6 +38,7 @@ import (
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/panel"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/provision"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/settings"
+	_ "github.com/digiogithub/agentd/internal/desktopui/app/teams"
 )
 
 // ErrNoDisplay is returned by Run when no display server is reachable.
@@ -56,6 +58,9 @@ type Options struct {
 	// Seed changes the settings once at start (the fake mode seeds a muted
 	// session, as the mockup shows).
 	Seed func(s *app.Settings)
+	// DeviceKey is the team device key store (nil = team administration
+	// is unavailable).
+	DeviceKey devicekey.Store
 	// Logger receives UI logs (default slog.Default()).
 	Logger *slog.Logger
 }
@@ -83,6 +88,7 @@ func Run(o Options) error {
 		_ = prefs.Update(o.Seed)
 	}
 	a := app.NewContext(ctx, o.Backend, prefs)
+	a.DeviceKey = o.DeviceKey
 	if o.Logger != nil {
 		a.Log = o.Logger.With("component", "desktopui")
 	}

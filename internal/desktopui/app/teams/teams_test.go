@@ -1,0 +1,320 @@
+package teams_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/digiogithub/agentd/internal/desktopui/app/apptest"
+	"github.com/digiogithub/agentd/internal/desktopui/app/teams"
+	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
+	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
+)
+
+// open starts the app, lets seed adjust the fake (with the desktop device key
+// created) and shows the page.
+func open(t *testing.T, seed func(e *apptest.Env, info devicekey.Info)) *apptest.Env {
+	t.Helper()
+	e := apptest.New(t, "", 1400, 2800)
+	k, info, err := e.A.DeviceKey.Create("test")
+	if err != nil || k == nil {
+		t.Fatal(err)
+	}
+	if seed != nil {
+		seed(e, info)
+	}
+	e.A.Navigate(teams.Path)
+	e.Settle()
+	return e
+}
+
+// adminSeed makes the desktop key an admin device of acme on estudio, with a
+// pending member beto (and his device) and a pending device of ana.
+func adminSeed(e *apptest.Env, info devicekey.Info) {
+	k, _, _ := e.A.DeviceKey.Load()
+	betoDev, _ := team.GenerateDeviceKey()
+	spki, _ := team.MarshalPublicKey(&betoDev.PublicKey)
+	anaDev, _ := team.GenerateDeviceKey()
+	anaSPKI, _ := team.MarshalPublicKey(&anaDev.PublicKey)
+	err := e.F.SeedTeam(fake.TeamSeed{Host: "estudio", Team: "acme", User: "jose", HostKey: fake.FakeHostKey(1), HostLabel: "estudio",
+		Admin: k,
+		Members: []team.Member{{User: "ana", Display: "Ana", Role: team.RoleMember, Areas: []string{"db", "infra/*"},
+			Hosts: []team.Host{{Key: fake.FakeHostKey(40), Label: "ana-laptop"}}}},
+		PendingMembers: []proto.TeamPendingMember{{User: "beto", Display: "Beto", HostKey: fake.FakeHostKey(80), HostLabel: "beto-pc"}},
+		PendingDevices: []proto.TeamPendingDevice{
+			{User: "beto", KID: team.KeyID(spki), Pub: team.EncodeB64(spki), Name: "Pixel de Beto", HW: true, Level: "strongbox"},
+			{User: "ana", KID: team.KeyID(anaSPKI), Pub: team.EncodeB64(anaSPKI), Name: "Portátil de Ana", Level: "software"},
+		}})
+	if err != nil {
+		e.T.Fatal(err)
+	}
+}
+
+func TestListsTeamsAndMembers(t *testing.T) {
+	e := open(t, nil)
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Ana") }) {
+		t.Fatalf("roster not shown; texts %q", e.UI.Texts())
+	}
+	e.Has("Equipos", "acme", "en línea", "administrador", "roster v1", "Usuario jose",
+		"ana", "miembro", "Áreas: db, infra/*", "Hosts: ana-laptop", "Dispositivos: fake admin (admin)",
+		"Miembro pendiente: beto", "labs", "pendiente", "Sin roster",
+		"CLAVE DE ESTE EQUIPO", "Unirse con enlace", "Registrar este equipo")
+}
+
+func TestNonAdminExplained(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") })
+	e.Has("Este equipo no está en el roster de acme")
+	e.Click("Aprobar a beto")
+	e.Has("Aprobar a beto", "un administrador tiene que añadir su clave")
+	e.Click("Confirmar firmar y aprobar")
+	if n := len(e.F.TeamProposals()); n != 0 {
+		t.Fatalf("a non-admin device proposed %d rosters", n)
+	}
+}
+
+func TestApproveMemberSignsNextRoster(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") })
+	before := e.F.TeamChain("estudio", "acme")
+	if before == nil {
+		t.Fatal("no chain")
+	}
+	e.Click("Aprobar a beto")
+	e.Has("roster v2")
+	e.Click("Confirmar firmar y aprobar")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 })
+	props := e.F.TeamProposals()
+	if len(props) != 1 || !props[0].Accepted {
+		t.Fatalf("proposals %+v", props)
+	}
+	p := props[0]
+	if p.Statement.Version != 2 || p.Statement.Prev != before.Head().Hash() {
+		t.Fatalf("statement %+v", p.Statement)
+	}
+	raw, err := team.DecodeB64(p.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := team.SignedRoster{
+		RosterStatement: team.RosterStatement{Team: p.Statement.Team, Version: p.Statement.Version, Prev: p.Statement.Prev,
+			Body: p.Statement.Body, IssuedAt: p.Statement.IssuedAt},
+		Signature: team.Signature{KID: p.Statement.KID, Sig: p.Statement.Sig}}
+	if err := signed.Verify(before.Head().Body.AdminResolver()); err != nil {
+		t.Fatalf("VerifyStatement: %v", err)
+	}
+	if err := before.Accept(signed, raw); err != nil {
+		t.Fatalf("Chain.Accept: %v", err)
+	}
+	m, ok := before.Head().Body.MemberByUser("beto")
+	if !ok || m.Role != team.RoleMember || len(m.Hosts) != 1 || m.Hosts[0].Key != fake.FakeHostKey(80) || m.Hosts[0].Label != "beto-pc" {
+		t.Fatalf("member %+v", m)
+	}
+	if len(m.Devices) != 1 || m.Devices[0].Name != "Pixel de Beto" || m.Devices[0].Admin || !m.Devices[0].HW {
+		t.Fatalf("devices %+v", m.Devices)
+	}
+	// The page reloads: roster v2 with beto, no pending member.
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("roster v2") && !e.UI.HasText("Miembro pendiente: beto") }) {
+		t.Fatalf("page not refreshed; texts %q", e.UI.Texts())
+	}
+}
+
+func TestApproveDevice(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Dispositivo pendiente de ana") })
+	e.Has("Dispositivo pendiente de ana: Portátil de Ana")
+	kid := ""
+	for _, d := range []string{"ana"} {
+		res, _ := e.F.TeamPending(nil, "estudio", "acme")
+		for _, pd := range res.Devices {
+			if pd.User == d {
+				kid = pd.KID
+			}
+		}
+	}
+	e.Click("Aprobar dispositivo " + kid)
+	e.Click("Confirmar firmar y aprobar")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 })
+	c := e.F.TeamChain("estudio", "acme")
+	if c == nil || c.Head().Body.Version != 2 {
+		t.Fatalf("chain %+v", c)
+	}
+	_, d, ok := c.Head().Body.DeviceByKID(kid)
+	if !ok || d.Admin {
+		t.Fatalf("device %+v ok=%v", d, ok)
+	}
+}
+
+func TestGenesisCreatesTeam(t *testing.T) {
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		if err := e.F.SeedTeam(fake.TeamSeed{Host: "vps-hetzner", Team: "labs", User: "dev", HostKey: fake.FakeHostKey(120), HostLabel: "vps"}); err != nil {
+			e.T.Fatal(err)
+		}
+	})
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Crear equipo labs") })
+	e.Click("Crear equipo labs")
+	e.Click("Confirmar firmar y crear")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 })
+	props := e.F.TeamProposals()
+	if len(props) != 1 || !props[0].Accepted || props[0].Statement.Version != 1 || props[0].Statement.Prev != "-" {
+		t.Fatalf("proposals %+v", props)
+	}
+	p := props[0]
+	raw, _ := team.DecodeB64(p.Body)
+	signed := team.SignedRoster{
+		RosterStatement: team.RosterStatement{Team: p.Statement.Team, Version: 1, Prev: "-", Body: p.Statement.Body, IssuedAt: p.Statement.IssuedAt},
+		Signature:       team.Signature{KID: p.Statement.KID, Sig: p.Statement.Sig}}
+	h, err := team.StatementHash(signed.RosterStatement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := team.VerifyGenesis(signed, raw, h)
+	if err != nil {
+		t.Fatalf("VerifyGenesis: %v", err)
+	}
+	m, ok := c.Head().Body.MemberByUser("dev")
+	_, info, _ := e.A.DeviceKey.Load()
+	if !ok || m.Role != team.RoleAdmin || m.Hosts[0].Key != fake.FakeHostKey(120) || len(m.Devices) != 1 || m.Devices[0].KID != info.KID || !m.Devices[0].Admin {
+		t.Fatalf("genesis member %+v", m)
+	}
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("roster v1") && !e.UI.HasText("Crear equipo labs") }) {
+		t.Fatalf("page not refreshed; texts %q", e.UI.Texts())
+	}
+}
+
+func TestGenesisReportsMissingHostKey(t *testing.T) {
+	e := open(t, nil) // labs reports no host_key (older daemon)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Crear equipo labs") })
+	e.Click("Crear equipo labs")
+	e.Click("Confirmar firmar y crear")
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("actualiza el daemon") })
+	e.Has("actualiza el daemon")
+	if len(e.F.TeamProposals()) != 0 {
+		t.Fatal("proposed a guessed genesis")
+	}
+}
+
+func TestRegisterDevice(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Registrar este equipo en labs") })
+	e.Click("Registrar este equipo en labs")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamCalls()) > 0 })
+	_, info, _ := e.A.DeviceKey.Load()
+	calls := e.F.TeamCalls()
+	if len(calls) != 1 || calls[0].Op != "device_add" || calls[0].Args[0] != info.KID || calls[0].Team != "labs" {
+		t.Fatalf("calls %+v", calls)
+	}
+	e.Has("Equipo registrado (" + info.KID + "): pending")
+}
+
+func TestKeyCreatedOnRegister(t *testing.T) {
+	e := apptest.New(t, teams.Path, 1400, 2800)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Registrar este equipo en labs") })
+	e.Has("Este equipo aún no tiene clave de dispositivo")
+	e.Click("Registrar este equipo en labs")
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Clave de dispositivo: k") })
+	if _, _, err := e.A.DeviceKey.Load(); err != nil {
+		t.Fatalf("key not created: %v", err)
+	}
+	var _ devicekey.Store = e.A.DeviceKey
+}
+
+func TestJoinWithLink(t *testing.T) {
+	e := open(t, nil)
+	link := team.Invite{RelayURL: "wss://relay.example", Route: strings.Repeat("a", 26), HubKey: make([]byte, 32), ID: "0011223344556677",
+		Code: make([]byte, 32), Team: "nuevo", Genesis: team.HashHex([]byte("g"))}.String()
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Unirse con enlace en vps-hetzner") })
+	e.Click("Unirse con enlace en vps-hetzner")
+	e.Fill("Enlace de invitación", link)
+	e.Click("Confirmar unirse")
+	e.Eventually(3*time.Second, func() bool { return len(e.F.TeamCalls()) > 0 })
+	calls := e.F.TeamCalls()
+	if len(calls) != 1 || calls[0].Op != "join" || calls[0].Team != "nuevo" || calls[0].HostID != "vps-hetzner" {
+		t.Fatalf("calls %+v", calls)
+	}
+}
+
+func TestJoinBadLinkShowsError(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Unirse con enlace en vps-hetzner") })
+	e.Click("Unirse con enlace en vps-hetzner")
+	e.Fill("Enlace de invitación", "https://example.com")
+	e.Click("Confirmar unirse")
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("not an agentd team link") })
+	e.Has("not an agentd team link")
+}
+
+func TestInviteShowsLink(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Invitar a acme") })
+	e.Click("Invitar a acme")
+	e.Click("Crear invitación")
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Copiar enlace") })
+	e.Has("Copiar enlace", "agentd://team?")
+	calls := e.F.TeamCalls()
+	if len(calls) != 1 || calls[0].Op != "invite" || calls[0].Args[0] != "member" || calls[0].Args[1] != "10m" {
+		t.Fatalf("calls %+v", calls)
+	}
+}
+
+func TestPauseResume(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Pausar acme") })
+	e.Click("Pausar acme")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Reanudar acme") && e.UI.HasText("en pausa") }) {
+		t.Fatalf("not paused; texts %q", e.UI.Texts())
+	}
+	e.Click("Reanudar acme")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Pausar acme") }) {
+		t.Fatalf("not resumed; texts %q", e.UI.Texts())
+	}
+}
+
+func TestRelayHostWithoutTeamCap(t *testing.T) {
+	e := open(t, nil)
+	e.Has("nube")
+	// nube is an operate owner device: team ops are allowed; its list is empty.
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Sin equipos enlazados") })
+	e.Has("Sin equipos enlazados")
+}
+
+func TestOutboxReviewApproveAndDrop(t *testing.T) {
+	e := open(t, func(e *apptest.Env, _ devicekey.Info) {
+		if err := e.F.SeedTeamOutbox("estudio", "acme", []proto.TeamOutboxItem{
+			{ID: 7, Team: "acme", Name: "pando@agentd", To: "acme/ana", Subject: "Esquema del buzón", Body: "¿Puedes revisar la migración v4 antes de publicarla?"},
+			{ID: 8, Team: "acme", Name: "claude@webapp", To: "acme/#backend", Body: "Despliego en 5 min"},
+		}); err != nil {
+			e.T.Fatal(err)
+		}
+	})
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("SALIDA PENDIENTE") }) {
+		t.Fatalf("outbox not shown; texts %q", e.UI.Texts())
+	}
+	e.Has("SALIDA PENDIENTE", "pando@agentd → acme/ana", "Esquema del buzón", "¿Puedes revisar la migración v4 antes de publicarla?",
+		"claude@webapp → acme/#backend", "Despliego en 5 min")
+	e.Click("Descartar mensaje 8")
+	e.Click("Aprobar mensaje 7")
+	got := e.F.TeamReviews()
+	if len(got) != 2 || got[0] != (fake.TeamReviewCall{HostID: "estudio", ID: 8, Action: proto.TeamReviewDrop}) ||
+		got[1] != (fake.TeamReviewCall{HostID: "estudio", ID: 7, Action: proto.TeamReviewApprove}) {
+		t.Fatalf("reviews %+v", got)
+	}
+	if !e.Eventually(3*time.Second, func() bool { return !e.UI.HasText("SALIDA PENDIENTE") }) {
+		t.Errorf("outbox still shown after reviewing; texts %q", e.UI.Texts())
+	}
+}
+
+func TestOutboxReviewErrorToasts(t *testing.T) {
+	e := open(t, nil)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("SALIDA PENDIENTE") })
+	// The message vanished (reviewed elsewhere) before the click.
+	if err := e.F.SeedTeamOutbox("estudio", "acme", nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Click("Aprobar mensaje 7")
+	if !e.Eventually(2*time.Second, func() bool { return e.UI.HasText("No se pudo revisar el mensaje") }) {
+		t.Errorf("no error toast; texts %q", e.UI.Texts())
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 // fakeDaemon speaks just enough of the socket protocol (ping, ls, subscribe)
@@ -42,6 +44,21 @@ type fakeDaemon struct {
 	// relayArgs records op relay calls; relayErr makes it fail.
 	relayArgs []proto.RelayArgs
 	relayErr  bool
+	// teamOps records the team ops asked, with their raw args.
+	teamOps []string
+	// teamBoard is what op team_board answers (a call whose since_digest
+	// equals its Digest gets not_modified); teamBoardArgs records each call.
+	teamBoard     proto.TeamBoardResult
+	teamBoardArgs []proto.TeamBoardArgs
+	// members, when set, is what op team_members answers (a real roster);
+	// asks are the asks op team_asks answers by role (filtered by the states
+	// asked); noAsks answers like a daemon without the op; askArgs records the
+	// team_asks calls and askOps the answer / confirm / forward ones.
+	members *proto.TeamMembersResult
+	asks    map[string][]team.AskInfo
+	noAsks  bool
+	askArgs []proto.TeamAsksArgs
+	askOps  []string
 }
 
 func newFakeDaemon(t *testing.T) *fakeDaemon {
@@ -214,6 +231,89 @@ func (f *fakeDaemon) serve(c net.Conn) {
 				break
 			}
 			resp, _ = proto.OKResponse(proto.RelayResult{Devices: []proto.RelayDeviceInfo{{ID: "d1", Name: "Móvil", Scope: "operate", Kind: "owner"}}})
+		case proto.OpTeamBoard:
+			var a proto.TeamBoardArgs
+			_ = req.DecodeArgs(&a)
+			f.mu.Lock()
+			f.teamBoardArgs = append(f.teamBoardArgs, a)
+			b := f.teamBoard
+			f.mu.Unlock()
+			if a.SinceDigest != "" && a.SinceDigest == b.Digest {
+				resp, _ = proto.OKResponse(proto.TeamBoardResult{Team: b.Team, Digest: b.Digest, NotModified: true})
+			} else {
+				resp, _ = proto.OKResponse(b)
+			}
+		case proto.OpTeamAsks:
+			var a proto.TeamAsksArgs
+			_ = req.DecodeArgs(&a)
+			f.mu.Lock()
+			f.askArgs = append(f.askArgs, a)
+			list, no := f.asks[a.Role], f.noAsks
+			f.mu.Unlock()
+			if no {
+				resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "unknown op"))
+				break
+			}
+			out := proto.TeamAsksResult{Asks: []json.RawMessage{}}
+			for _, ai := range list {
+				if len(a.States) == 0 || slices.Contains(a.States, ai.State) {
+					out.Asks = append(out.Asks, rawJSON(ai))
+				}
+			}
+			resp, _ = proto.OKResponse(out)
+		case proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward:
+			f.mu.Lock()
+			f.askOps = append(f.askOps, req.Op+" "+string(req.Args))
+			f.mu.Unlock()
+			if req.Op == proto.OpTeamAskForward {
+				resp, _ = proto.OKResponse(proto.TeamAskResult{Team: "acme", Ask: "a9", State: "pending_reviewer"})
+			} else {
+				resp, _ = proto.OKResponse(proto.TeamAskStateResult{Ask: "a1", State: "pending_owner"})
+			}
+		case proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamRoster, proto.OpTeamOutbox, proto.OpTeamOutboxReview:
+			f.mu.Lock()
+			f.teamOps = append(f.teamOps, req.Op+" "+string(req.Args))
+			f.mu.Unlock()
+			switch req.Op {
+			case proto.OpTeamJoin, proto.OpTeamLeave:
+				resp, _ = proto.OKResponse(proto.TeamJoinResult{Name: "a@p", Team: "acme", Channels: []string{"general"}, Caps: []string{"post"}, Delivery: "mentions", Outbound: "auto"})
+			case proto.OpTeamRoster:
+				resp, _ = proto.OKResponse(proto.TeamRosterResult{Team: "acme", User: "jose", Name: "a@p", TeamChannels: []string{"general", "infra"}})
+			case proto.OpTeamOutbox:
+				resp, _ = proto.OKResponse(proto.TeamOutboxResult{Items: []proto.TeamOutboxItem{{ID: 7, Team: "acme", Name: "a@p", To: "acme/ana", Body: "hola"}}})
+			default:
+				resp, _ = proto.OKResponse(proto.TeamOutboxReviewResult{ID: 7, TeamState: "pending"})
+			}
+		case proto.OpTeamStatus, proto.OpTeamMembers, proto.OpTeamPending, proto.OpTeamInvite, proto.OpTeamRosterPropose,
+			proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoinLink:
+			f.mu.Lock()
+			f.teamOps = append(f.teamOps, req.Op+" "+string(req.Args))
+			f.mu.Unlock()
+			switch req.Op {
+			case proto.OpTeamStatus:
+				resp, _ = proto.OKResponse(proto.TeamStatusResult{Teams: []proto.TeamStatus{{Team: "acme", User: "jose", State: "online", Role: "admin", RosterVersion: 3}}})
+			case proto.OpTeamMembers:
+				f.mu.Lock()
+				m := f.members
+				f.mu.Unlock()
+				if m != nil {
+					resp, _ = proto.OKResponse(*m)
+				} else {
+					resp, _ = proto.OKResponse(proto.TeamMembersResult{Team: "acme", Version: 3, Body: "Ym9keQ"})
+				}
+			case proto.OpTeamPending:
+				resp, _ = proto.OKResponse(proto.TeamPendingResult{Members: []proto.TeamPendingMember{{User: "beto", HostKey: "hk"}}})
+			case proto.OpTeamInvite:
+				resp, _ = proto.OKResponse(proto.TeamInviteResult{Link: "agentd://team?x", Expires: "2026-12-02T10:00:00Z"})
+			case proto.OpTeamRosterPropose:
+				resp, _ = proto.OKResponse(proto.TeamRosterProposeResult{Version: 4})
+			case proto.OpTeamDeviceAdd:
+				resp, _ = proto.OKResponse(proto.TeamDeviceAddResult{KID: "kabc", State: "pending"})
+			case proto.OpTeamJoinLink:
+				resp, _ = proto.OKResponse(proto.TeamJoinLinkResult{Team: "acme", User: "jose", State: "pending"})
+			default:
+				resp, _ = proto.OKResponse(proto.TeamStatus{Team: "acme", State: "paused"})
+			}
 		default:
 			resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "fake: %s", req.Op))
 		}

@@ -1,0 +1,925 @@
+// Package teams is Ajustes > Equipos: the team channels of every host whose
+// daemon is up (design docs/design/team-channels.md): state, role and roster
+// of each team, joining with an invite link, registering this computer's
+// device key, inviting (admins), pausing, and the admin work of approving
+// pending members and devices by signing the next roster with this computer's
+// device key (internal/desktopui/teamadmin). Client only: the daemon never
+// holds a signing key.
+package teams
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/digiogithub/agentd/internal/desktopui/app"
+	"github.com/digiogithub/agentd/internal/desktopui/backend"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
+	"github.com/digiogithub/agentd/internal/desktopui/kit"
+	"github.com/digiogithub/agentd/internal/desktopui/teamadmin"
+	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
+	"github.com/egoist/mygo/ui"
+)
+
+// Path is the route of the page.
+const Path = "/settings/teams"
+
+func init() {
+	app.Register(app.Area{
+		ID: "teams", Path: Path, Title: "Equipos", Icon: kit.IconShield, Section: app.SectionHidden, Parent: "settings",
+		New: func(a *app.Context) app.View { return New(a) },
+	})
+}
+
+// teamView is what one linked team shows (UI thread only).
+type teamView struct {
+	st         proto.TeamStatus
+	hostKey    string // the daemon's own roster host entry
+	hostLabel  string
+	roster     *team.Roster
+	rosterErr  string
+	pending    *proto.TeamPendingResult
+	pendingErr string
+	// outbox are the outbound messages held for review ("Salida pendiente").
+	outbox    []proto.TeamOutboxItem
+	outboxErr string
+	// reviewing marks the item ids being reviewed.
+	reviewing map[int64]bool
+}
+
+// hostTeams is the team list of one host.
+type hostTeams struct {
+	loading, loaded bool
+	err             string
+	teams           []*teamView
+}
+
+// dialog kinds.
+const (
+	dJoin = iota + 1
+	dInvite
+	dApproveMember
+	dApproveDevice
+	dGenesis
+)
+
+// dialogState is the one open dialog.
+type dialogState struct {
+	kind   int
+	host   backend.Host
+	team   *teamView
+	member proto.TeamPendingMember
+	device proto.TeamPendingDevice
+	role   int // index into roles
+	ttl    string
+	link   string // join: the pasted link; invite: the created link
+	user   string
+	disp   string
+	expiry string
+	busy   bool
+	err    string
+}
+
+// roles of the role picker: label and team role.
+var (
+	roleLabels = []string{"Miembro", "Observador", "Invitado", "Administrador"}
+	roles      = []string{team.RoleMember, team.RoleObserver, team.RoleGuest, team.RoleAdmin}
+)
+
+// View is the page state (UI thread only).
+type View struct {
+	a     *app.Context
+	hosts map[string]*hostTeams
+	dlg   *dialogState
+	key   keyState
+	// Now is the signing clock (tests).
+	Now func() time.Time
+}
+
+type keyState struct {
+	loaded bool
+	info   devicekey.Info
+	has    bool
+	err    string
+}
+
+// New builds the page.
+func New(a *app.Context) *View {
+	return &View{a: a, Now: time.Now, hosts: map[string]*hostTeams{}}
+}
+
+// agentdHosts are the live hosts whose daemon is up.
+func (v *View) agentdHosts() []backend.HostStatus {
+	var out []backend.HostStatus
+	for _, h := range v.a.Live.Hosts {
+		if h.State != backend.HostOnline {
+			continue
+		}
+		if h.AgentdVer == "" && (h.Capabilities == nil || !h.Capabilities.Has("agentd")) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+func (v *View) loadKey() {
+	v.key.loaded = true
+	if v.a.DeviceKey == nil {
+		v.key.err = "Este equipo no tiene almacén de claves."
+		return
+	}
+	_, info, err := v.a.DeviceKey.Load()
+	switch {
+	case err == nil:
+		v.key.info, v.key.has, v.key.err = info, true, ""
+	case errors.Is(err, devicekey.ErrNoKey):
+		v.key.has, v.key.err = false, ""
+	default:
+		v.key.has, v.key.err = false, err.Error()
+	}
+}
+
+// ensureKey creates the device key when there is none.
+func (v *View) ensureKey() (*ecdsa.PrivateKey, devicekey.Info, error) {
+	if v.a.DeviceKey == nil {
+		return nil, devicekey.Info{}, errors.New("este equipo no tiene almacén de claves")
+	}
+	k, info, err := v.a.DeviceKey.Load()
+	if errors.Is(err, devicekey.ErrNoKey) {
+		k, info, err = v.a.DeviceKey.Create(v.a.DeviceName())
+	}
+	return k, info, err
+}
+
+// load fetches the teams of one host: status, then roster and (admins and
+// bootstrap members) the pending lists of each team.
+func (v *View) load(hostID string) {
+	d := v.hosts[hostID]
+	if d == nil {
+		d = &hostTeams{}
+		v.hosts[hostID] = d
+	}
+	if d.loading {
+		return
+	}
+	d.loading = true
+	a := v.a
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		sts, err := a.Backend.TeamStatus(ctx, hostID)
+		var list []*teamView
+		for _, ts := range sts {
+			st := ts
+			tv := &teamView{st: st.TeamStatus, hostKey: st.HostKey, hostLabel: st.HostLabel}
+			if res, e := a.Backend.TeamMembers(ctx, hostID, st.Team); e != nil {
+				tv.rosterErr = app.ErrorText(e)
+			} else if head, e := teamadmin.ParseHead(res); e != nil {
+				tv.rosterErr = e.Error()
+			} else {
+				tv.roster = head
+			}
+			if st.Role == team.RoleAdmin || tv.roster == nil {
+				if p, e := a.Backend.TeamPending(ctx, hostID, st.Team); e != nil {
+					tv.pendingErr = app.ErrorText(e)
+				} else {
+					tv.pending = p
+				}
+			}
+			if ob, e := a.Backend.TeamOutbox(ctx, hostID, st.Team); e != nil {
+				tv.outboxErr = app.ErrorText(e)
+			} else {
+				tv.outbox = ob.Items
+			}
+			tv.reviewing = map[int64]bool{}
+			list = append(list, tv)
+		}
+		a.Update(func() {
+			d.loading, d.loaded = false, true
+			if err != nil {
+				d.err, d.teams = app.ErrorText(err), nil
+				return
+			}
+			d.err, d.teams = "", list
+		})
+	})
+}
+
+func (v *View) refresh() {
+	v.loadKey()
+	for _, h := range v.agentdHosts() {
+		v.load(h.Host.ID)
+	}
+}
+
+// Build shows the page.
+func (v *View) Build(c *ui.Context, r *ui.Route) {
+	t := kit.Current()
+	if !v.key.loaded {
+		v.loadKey()
+	}
+	hosts := v.agentdHosts()
+	for _, h := range hosts {
+		if v.hosts[h.Host.ID] == nil {
+			v.load(h.Host.ID)
+		}
+	}
+	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		if kit.RouteHeader(c, "Equipos", "Canales y aprobaciones entre personas y agentes", func() {
+			if kit.Button(c.Key("refresh"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconRefresh, Label: "Actualizar", Height: 32}).Clicked() {
+				v.refresh()
+			}
+		}) {
+			v.a.Navigate("/settings")
+		}
+		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(12, 24, 24, 24).Children(func() {
+			ui.Column(c).Gap(10).MaxWidth(820).FillWidth().Children(func() {
+				v.keySection(c, t)
+				if len(hosts) == 0 {
+					ui.Text(c, "Ningún host con agentd conectado").FontSize(12).TextColor(t.Muted).Padding(14)
+				}
+				for _, hs := range hosts {
+					v.hostSection(c.Key("h:"+hs.Host.ID), t, hs.Host)
+				}
+			})
+		})
+	})
+	v.dialogs(c, t)
+}
+
+func group(c *ui.Context, t *kit.Tokens, fn func()) {
+	ui.Column(c).Radius(14).Background(t.Surface).Border(1, t.Border).Dividers(1, t.Divider).Children(fn)
+}
+
+func (v *View) keySection(c *ui.Context, t *kit.Tokens) {
+	kit.SectionLabel(c, "Clave de este equipo", t.Muted)
+	group(c, t, func() {
+		ui.Row(c).MinHeight(56).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			kit.Icon(c, kit.IconKey).FontSize(18).TextColor(t.Muted)
+			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+				switch {
+				case v.key.err != "":
+					ui.Text(c, "No se pudo leer la clave: "+v.key.err).FontSize(13).TextColor(t.Danger)
+				case v.key.has:
+					ui.Text(c, "Clave de dispositivo: "+v.key.info.KID).FontSize(14).Font(kit.MonoFamily())
+					lvl := v.key.info.Level
+					if lvl == "" {
+						lvl = "software"
+					}
+					ui.Text(c, "Nivel "+lvl+" · firma los cambios del equipo en este ordenador").FontSize(12).TextColor(t.Muted)
+				default:
+					ui.Text(c, "Este equipo aún no tiene clave de dispositivo").FontSize(14)
+					ui.Text(c, "Se crea al registrar el equipo; la clave privada no sale de este ordenador.").FontSize(12).TextColor(t.Muted)
+				}
+			})
+		})
+	})
+}
+
+func (v *View) hostSection(c *ui.Context, t *kit.Tokens, h backend.Host) {
+	d := v.hosts[h.ID]
+	allowed := h.Allows(backend.CapTeam)
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Margin(12, 0, 0, 0).Children(func() {
+		kit.SectionLabel(c, h.Name, t.Muted).Grow(1)
+		if allowed && kit.Button(c.Key("join"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconPlus, Label: "Unirse con enlace", Height: 32,
+			Aria: "Unirse con enlace en " + h.Name}).Clicked() {
+			v.dlg = &dialogState{kind: dJoin, host: h}
+		}
+	})
+	if !allowed {
+		group(c, t, func() {
+			ui.Text(c, "Este dispositivo no puede gestionar equipos en "+h.Name+" (hace falta un dispositivo propio con permiso de operar).").
+				FontSize(12).TextColor(t.Muted).Padding(14)
+		})
+		return
+	}
+	switch {
+	case d == nil || (d.loading && !d.loaded):
+		group(c, t, func() { ui.Text(c, "Cargando…").FontSize(12).TextColor(t.Muted).Padding(14) })
+	case d.err != "":
+		group(c, t, func() { ui.Text(c, "No se pudo leer: "+d.err).FontSize(12).TextColor(t.Muted).Padding(14) })
+	case len(d.teams) == 0:
+		group(c, t, func() { ui.Text(c, "Sin equipos enlazados").FontSize(12).TextColor(t.Muted).Padding(14) })
+	default:
+		for _, tv := range d.teams {
+			v.teamCard(c.Key("t:"+tv.st.Team), t, h, tv)
+		}
+	}
+}
+
+func stateLabel(s string) string {
+	switch s {
+	case proto.TeamOnline:
+		return "en línea"
+	case proto.TeamOffline:
+		return "sin conexión"
+	case proto.TeamConnecting:
+		return "conectando"
+	case proto.TeamPaused:
+		return "en pausa"
+	case proto.TeamPending:
+		return "pendiente"
+	}
+	return s
+}
+
+func roleLabel(r string) string {
+	switch r {
+	case team.RoleAdmin:
+		return "administrador"
+	case team.RoleMember:
+		return "miembro"
+	case team.RoleObserver:
+		return "observador"
+	case team.RoleGuest:
+		return "invitado"
+	}
+	return r
+}
+
+func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
+	st := tv.st
+	isAdmin := st.Role == team.RoleAdmin
+	group(c, t, func() {
+		ui.Column(c).Padding(12, 14).Gap(8).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Text(c, st.Team).FontSize(15).FontWeight(600)
+				kit.Pill(c, stateLabel(st.State), t.Secondary, t.Raised)
+				if st.Role != "" {
+					kit.Pill(c, roleLabel(st.Role), t.Secondary, t.Raised)
+				}
+				if st.RosterVersion > 0 {
+					kit.Pill(c, "roster v"+strconv.FormatUint(st.RosterVersion, 10), t.Secondary, t.Raised)
+				}
+			})
+			ui.Text(c, "Usuario "+st.User+" · hub "+st.HubRoute).FontSize(12).TextColor(t.Muted)
+			if st.LastError != "" {
+				ui.Text(c, st.LastError).FontSize(12).TextColor(t.Danger)
+			}
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				v.teamButtons(c, h, tv, isAdmin)
+			})
+		})
+		if tv.roster != nil {
+			v.membersTable(c, t, tv.roster)
+		} else if tv.rosterErr != "" {
+			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
+		}
+		if len(tv.outbox) > 0 {
+			v.outboxSection(c, t, h, tv)
+		}
+		if tv.pending != nil && (len(tv.pending.Members) > 0 || len(tv.pending.Devices) > 0) {
+			v.pendingSection(c, t, h, tv)
+		} else if tv.pendingErr != "" && isAdmin {
+			ui.Text(c, "No se pudo leer lo pendiente: "+tv.pendingErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
+		}
+	})
+}
+
+func (v *View) teamButtons(c *ui.Context, h backend.Host, tv *teamView, isAdmin bool) {
+	st := tv.st
+	name := st.Team
+	inRoster := false
+	if tv.roster != nil && v.key.has {
+		_, _, inRoster = tv.roster.Body.DeviceByKID(v.key.info.KID)
+	}
+	if !inRoster && kit.Button(c.Key("reg"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconKey, Label: "Registrar este equipo", Height: 32,
+		Aria: "Registrar este equipo en " + name}).Clicked() {
+		v.registerDevice(h, tv)
+	}
+	if isAdmin && kit.Button(c.Key("invite"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconPlus, Label: "Invitar", Height: 32,
+		Aria: "Invitar a " + name}).Clicked() {
+		v.dlg = &dialogState{kind: dInvite, host: h, team: tv, ttl: "10m"}
+	}
+	if tv.roster == nil && st.Role == "" {
+		if kit.Button(c.Key("genesis"), kit.ButtonOpts{Variant: kit.Primary, Label: "Crear equipo", Height: 32,
+			Aria: "Crear equipo " + name}).Clicked() {
+			v.dlg = &dialogState{kind: dGenesis, host: h, team: tv, user: st.User, disp: st.User}
+		}
+	}
+	if st.State == proto.TeamPaused {
+		if kit.Button(c.Key("resume"), kit.ButtonOpts{Variant: kit.Outline, Label: "Reanudar", Height: 32,
+			Aria: "Reanudar " + name}).Clicked() {
+			v.pause(h, tv, false)
+		}
+	} else if kit.Button(c.Key("pause"), kit.ButtonOpts{Variant: kit.Outline, Label: "Pausar", Height: 32,
+		Aria: "Pausar " + name}).Clicked() {
+		v.pause(h, tv, true)
+	}
+}
+
+func (v *View) membersTable(c *ui.Context, t *kit.Tokens, r *team.Roster) {
+	for _, m := range r.Body.Members {
+		cc := c.Key("m:" + m.User)
+		ui.Row(cc).MinHeight(52).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(cc).Grow(1).Shrink(1).Gap(3).Children(func() {
+				ui.Row(cc).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Text(cc, m.User).FontSize(14).Font(kit.MonoFamily())
+					if m.Display != "" && m.Display != m.User {
+						ui.Text(cc, m.Display).FontSize(14)
+					}
+					kit.Pill(cc, roleLabel(m.Role), t.Secondary, t.Raised)
+				})
+				ui.Text(cc, memberDetail(m)).FontSize(12).TextColor(t.Muted)
+			})
+		})
+	}
+}
+
+func memberDetail(m team.Member) string {
+	var parts []string
+	var devs []string
+	for _, d := range m.Devices {
+		s := d.Name
+		if s == "" {
+			s = d.KID
+		}
+		if d.Admin {
+			s += " (admin)"
+		}
+		devs = append(devs, s)
+	}
+	if len(devs) > 0 {
+		parts = append(parts, "Dispositivos: "+strings.Join(devs, ", "))
+	} else {
+		parts = append(parts, "Sin dispositivos")
+	}
+	var hosts []string
+	for _, h := range m.Hosts {
+		if h.Label != "" {
+			hosts = append(hosts, h.Label)
+		} else {
+			hosts = append(hosts, h.Key[:8])
+		}
+	}
+	if len(hosts) > 0 {
+		parts = append(parts, "Hosts: "+strings.Join(hosts, ", "))
+	}
+	if len(m.Areas) > 0 {
+		parts = append(parts, "Áreas: "+strings.Join(m.Areas, ", "))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (v *View) pendingSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
+	ui.Column(c).Padding(10, 14, 4, 14).Gap(2).Children(func() {
+		kit.SectionLabel(c, "Pendientes", t.Muted)
+		if tv.roster != nil && v.key.has {
+			if err := teamadmin.CheckAdmin(tv.roster, v.key.info.KID); err != nil {
+				ui.Text(c, err.Error()).FontSize(12).TextColor(t.Muted)
+			}
+		}
+	})
+	for _, m := range tv.pending.Members {
+		m := m
+		cc := c.Key("pm:" + m.User)
+		ui.Row(cc).MinHeight(52).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(cc).Grow(1).Shrink(1).Gap(3).Children(func() {
+				ui.Text(cc, "Miembro pendiente: "+m.User).FontSize(14)
+				ui.Text(cc, strings.TrimSpace(m.Display+" · host "+m.HostLabel)).FontSize(12).TextColor(t.Muted)
+			})
+			if tv.roster != nil && kit.Button(cc.Key("ok"), kit.ButtonOpts{Variant: kit.Primary, Label: "Aprobar", Height: 34,
+				Aria: "Aprobar a " + m.User}).Clicked() {
+				v.dlg = &dialogState{kind: dApproveMember, host: h, team: tv, member: m}
+			}
+		})
+	}
+	for _, d := range tv.pending.Devices {
+		d := d
+		cc := c.Key("pd:" + d.KID)
+		ui.Row(cc).MinHeight(52).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(cc).Grow(1).Shrink(1).Gap(3).Children(func() {
+				ui.Text(cc, "Dispositivo pendiente de "+d.User+": "+d.Name).FontSize(14)
+				lvl := d.Level
+				if lvl == "" {
+					lvl = "software"
+				}
+				ui.Text(cc, d.KID+" · nivel "+lvl).FontSize(12).Font(kit.MonoFamily()).TextColor(t.Muted)
+			})
+			if tv.roster != nil && kit.Button(cc.Key("ok"), kit.ButtonOpts{Variant: kit.Primary, Label: "Aprobar", Height: 34,
+				Aria: "Aprobar dispositivo " + d.KID}).Clicked() {
+				v.dlg = &dialogState{kind: dApproveDevice, host: h, team: tv, device: d}
+			}
+		})
+	}
+}
+
+// outboxSection is "Salida pendiente": the messages of sessions whose outbound
+// mode is "Revisar", held until the owner approves or drops them.
+func (v *View) outboxSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
+	oc := c.Key("outbox:" + tv.st.Team)
+	ui.Column(oc).Padding(10, 14, 4, 14).Gap(2).Children(func() {
+		kit.SectionLabel(oc, "Salida pendiente", t.Muted)
+		ui.Text(oc, "Mensajes de tus sesiones al equipo que esperan tu aprobación antes de salir.").FontSize(12).TextColor(t.Muted)
+	})
+	for _, it := range tv.outbox {
+		it := it
+		ic := oc.Key("ob:" + strconv.FormatInt(it.ID, 10))
+		ui.Row(ic).MinHeight(52).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(ic).Grow(1).Shrink(1).Gap(3).Children(func() {
+				head := it.Name + " → " + it.To
+				ui.Text(ic, head).FontSize(14).Font(kit.MonoFamily()).SingleLine().Ellipsis("…")
+				if it.Subject != "" {
+					ui.Text(ic, it.Subject).FontSize(13).FontWeight(500)
+				}
+				ui.Text(ic, it.Body).FontSize(12.5).TextColor(t.Secondary).LineHeight(1.4).MaxLines(4).Ellipsis("…")
+			})
+			busy := tv.reviewing[it.ID]
+			id := strconv.FormatInt(it.ID, 10)
+			if kit.Button(ic.Key("drop"), kit.ButtonOpts{Variant: kit.Outline, Label: "Descartar", Height: 34, Disabled: busy,
+				Aria: "Descartar mensaje " + id}).Clicked() && !busy {
+				v.reviewOutbox(h, tv, it, proto.TeamReviewDrop)
+			}
+			if kit.Button(ic.Key("ok"), kit.ButtonOpts{Variant: kit.Primary, Label: "Aprobar", Height: 34, Disabled: busy,
+				Aria: "Aprobar mensaje " + id}).Clicked() && !busy {
+				v.reviewOutbox(h, tv, it, proto.TeamReviewApprove)
+			}
+		})
+	}
+}
+
+func (v *View) reviewOutbox(h backend.Host, tv *teamView, it proto.TeamOutboxItem, action string) {
+	a := v.a
+	tv.reviewing[it.ID] = true
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		_, err := a.Backend.TeamOutboxReview(ctx, h.ID, it.ID, action)
+		a.Update(func() {
+			delete(tv.reviewing, it.ID)
+			if err != nil {
+				v.fail("No se pudo revisar el mensaje", err)
+				return
+			}
+			if action == proto.TeamReviewApprove {
+				a.Toasts.Success("Mensaje aprobado: sale al equipo")
+			} else {
+				a.Toasts.Success("Mensaje descartado")
+			}
+			v.load(h.ID)
+		})
+	})
+}
+
+// --- actions ---
+
+func (v *View) fail(title string, err error) {
+	v.a.Toasts.Error(title, app.ErrorText(err))
+}
+
+func (v *View) registerDevice(h backend.Host, tv *teamView) {
+	a := v.a
+	name := tv.st.Team
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		_, info, err := v.ensureKey()
+		var res *proto.TeamDeviceAddResult
+		if err == nil {
+			res, err = a.Backend.TeamDeviceAdd(ctx, h.ID, name, info.Pub(), a.DeviceName(), info.HW, info.Level)
+		}
+		a.Update(func() {
+			v.loadKey()
+			if err != nil {
+				v.fail("No se pudo registrar este equipo", err)
+				return
+			}
+			a.Toasts.Success("Equipo registrado (" + res.KID + "): " + res.State)
+			v.load(h.ID)
+		})
+	})
+}
+
+func (v *View) pause(h backend.Host, tv *teamView, pause bool) {
+	a := v.a
+	name := tv.st.Team
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		var err error
+		if pause {
+			_, err = a.Backend.TeamPause(ctx, h.ID, name)
+		} else {
+			_, err = a.Backend.TeamResume(ctx, h.ID, name)
+		}
+		a.Update(func() {
+			if err != nil {
+				v.fail("No se pudo cambiar el estado del equipo", err)
+				return
+			}
+			v.load(h.ID)
+		})
+	})
+}
+
+// --- dialogs ---
+
+func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
+	d := v.dlg
+	if d == nil {
+		return
+	}
+	open := true
+	switch d.kind {
+	case dJoin:
+		v.joinDialog(c, t, d, &open)
+	case dInvite:
+		v.inviteDialog(c, t, d, &open)
+	case dApproveMember, dApproveDevice:
+		v.approveDialog(c, t, d, &open)
+	case dGenesis:
+		v.genesisDialog(c, t, d, &open)
+	}
+	if !open && !d.busy {
+		v.dlg = nil
+	}
+}
+
+func cancelBtn(c *ui.Context, open *bool, label string) {
+	if kit.Button(c.Key("dlg-cancel"), kit.ButtonOpts{Variant: kit.Outline, Label: label, Height: 36}).Clicked() {
+		*open = false
+	}
+}
+
+func errLine(c *ui.Context, t *kit.Tokens, s string) {
+	if s != "" {
+		ui.Text(c, s).FontSize(12.5).TextColor(t.Danger)
+	}
+}
+
+func (v *View) joinDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	kit.Dialog(c.Key("join-dialog"), open, kit.DialogOpts{Title: "Unirse a un equipo", Width: 520,
+		Description: "Pega el enlace agentd://team?… que generó un administrador. Quedarás pendiente hasta que firme tu alta.",
+		Body: func() {
+			kit.Field(c, "Enlace de invitación", func() {
+				kit.Input(c.Key("join-link"), &d.link, "agentd://team?v=1&…", true).Label("Enlace de invitación").AutoFocus()
+			})
+			kit.Field(c, "Usuario (opcional)", func() { kit.Input(c.Key("join-user"), &d.user, "", false).Label("Usuario (opcional)") })
+			kit.Field(c, "Nombre visible (opcional)", func() { kit.Input(c.Key("join-disp"), &d.disp, "", false).Label("Nombre visible (opcional)") })
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Unirse"
+			if d.busy {
+				label = "Uniéndose…"
+			}
+			if kit.Button(c.Key("join-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Aria: "Confirmar unirse", Height: 36,
+				Disabled: d.busy || strings.TrimSpace(d.link) == ""}).Clicked() && !d.busy {
+				v.doJoin(d)
+			}
+		}})
+}
+
+func (v *View) doJoin(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	link, user, disp, host := strings.TrimSpace(d.link), strings.TrimSpace(d.user), strings.TrimSpace(d.disp), d.host
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		res, err := a.Backend.TeamJoinLink(ctx, host.ID, link, user, disp)
+		a.Update(func() {
+			d.busy = false
+			if err != nil {
+				d.err = app.ErrorText(err)
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			a.Toasts.Success("Enlazado con " + res.Team + ": pendiente de aprobación")
+			v.load(host.ID)
+		})
+	})
+}
+
+func (v *View) inviteDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	kit.Dialog(c.Key("invite-dialog"), open, kit.DialogOpts{Title: "Invitar a " + d.team.st.Team, Width: 520,
+		Description: "El enlace es de un solo uso y lleva un código secreto: compártelo solo con la persona invitada.",
+		Body: func() {
+			if d.link != "" {
+				kit.CodeBox(c, d.link)
+				ui.Text(c, "Caduca: "+d.expiry).FontSize(12).TextColor(t.Muted)
+				return
+			}
+			kit.Field(c, "Rol", func() {
+				kit.Segmented(c.Key("invite-role"), &d.role, roleLabels, nil)
+			})
+			kit.Field(c, "Validez (p. ej. 10m, 2h, 1d)", func() { kit.Input(c.Key("invite-ttl"), &d.ttl, "10m", true).Label("Validez") })
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			if d.link != "" {
+				if kit.Button(c.Key("invite-copy"), kit.ButtonOpts{Variant: kit.Primary, Icon: kit.IconCopy, Label: "Copiar enlace", Height: 36}).Clicked() {
+					c.WriteClipboard(d.link)
+					v.a.Toasts.Success("Enlace copiado")
+				}
+				cancelBtn(c, open, "Cerrar")
+				return
+			}
+			cancelBtn(c, open, "Cancelar")
+			label := "Crear invitación"
+			if d.busy {
+				label = "Creando…"
+			}
+			if kit.Button(c.Key("invite-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Height: 36, Disabled: d.busy}).Clicked() && !d.busy {
+				v.doInvite(d)
+			}
+		}})
+}
+
+func (v *View) doInvite(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	host, name, role, ttl := d.host, d.team.st.Team, roles[d.role], strings.TrimSpace(d.ttl)
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		res, err := a.Backend.TeamInvite(ctx, host.ID, name, role, ttl)
+		a.Update(func() {
+			d.busy = false
+			if err != nil {
+				d.err = app.ErrorText(err)
+				return
+			}
+			d.link, d.expiry = res.Link, res.Expires
+		})
+	})
+}
+
+func (v *View) approveDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	member := d.kind == dApproveMember
+	title := "Aprobar dispositivo " + d.device.KID
+	if member {
+		title = "Aprobar a " + d.member.User
+	}
+	var notAdmin error
+	if d.team.roster != nil && v.key.has {
+		notAdmin = teamadmin.CheckAdmin(d.team.roster, v.key.info.KID)
+	} else if !v.key.has {
+		notAdmin = &teamadmin.NotAdminError{Reason: "Este equipo aún no tiene clave de dispositivo: regístralo primero con «Registrar este equipo»."}
+	}
+	kit.Dialog(c.Key("approve-dialog"), open, kit.DialogOpts{Title: title, Width: 520,
+		Description: "Se firmará el roster v" + strconv.FormatUint(d.team.roster.Body.Version+1, 10) +
+			" con la clave de este equipo; los demás daemons lo verifican antes de aceptarlo.",
+		Body: func() {
+			if notAdmin != nil {
+				ui.Text(c, notAdmin.Error()).FontSize(13).TextColor(t.Danger)
+				return
+			}
+			if member {
+				ui.Text(c, strings.TrimSpace(d.member.User+" · "+d.member.Display)+" · host "+d.member.HostLabel).FontSize(13)
+				kit.Field(c, "Rol", func() { kit.Segmented(c.Key("approve-role"), &d.role, roleLabels, nil) })
+			} else {
+				ui.Text(c, "Dispositivo "+d.device.Name+" de "+d.device.User).FontSize(13)
+			}
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Firmar y aprobar"
+			if d.busy {
+				label = "Firmando…"
+			}
+			if kit.Button(c.Key("approve-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Aria: "Confirmar firmar y aprobar", Height: 36,
+				Disabled: d.busy || notAdmin != nil}).Clicked() && !d.busy && notAdmin == nil {
+				v.doApprove(d)
+			}
+		}})
+}
+
+func (v *View) doApprove(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	host, tv := d.host, d.team
+	member, mem, dev, role := d.kind == dApproveMember, d.member, d.device, roles[d.role]
+	now := v.Now()
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		err := func() error {
+			priv, info, err := v.ensureKey()
+			if err != nil {
+				return err
+			}
+			// Fresh head and pending list: sign against what the daemon has now.
+			res, err := a.Backend.TeamMembers(ctx, host.ID, tv.st.Team)
+			if err != nil {
+				return err
+			}
+			head, err := teamadmin.ParseHead(res)
+			if err != nil {
+				return err
+			}
+			if err := teamadmin.CheckAdmin(head, info.KID); err != nil {
+				return err
+			}
+			var body teamadmin.Update
+			if member {
+				pend, err := a.Backend.TeamPending(ctx, host.ID, tv.st.Team)
+				if err != nil {
+					return err
+				}
+				body, err = teamadmin.AddMember(head, mem, pend.Devices, role)
+				if err != nil {
+					return err
+				}
+			} else if body, err = teamadmin.AddDevice(head, dev); err != nil {
+				return err
+			}
+			next, err := teamadmin.Sign(priv, head, body, now)
+			if err != nil {
+				return err
+			}
+			_, err = a.Backend.TeamRosterPropose(ctx, host.ID, tv.st.Team, next.Statement, next.Body)
+			return err
+		}()
+		a.Update(func() {
+			d.busy = false
+			if err != nil {
+				d.err = app.ErrorText(err)
+				var na *teamadmin.NotAdminError
+				if errors.As(err, &na) {
+					d.err = na.Reason
+				}
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			a.Toasts.Success("Roster firmado y enviado")
+			v.load(host.ID)
+		})
+	})
+}
+
+func (v *View) genesisDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	kit.Dialog(c.Key("genesis-dialog"), open, kit.DialogOpts{Title: "Crear equipo " + d.team.st.Team, Width: 520,
+		Description: "Se firma el roster inicial (v1): tú como administrador, este daemon como host y este equipo como dispositivo de administrador.",
+		Body: func() {
+			kit.Field(c, "Nombre visible", func() { kit.Input(c.Key("genesis-disp"), &d.disp, d.user, false).Label("Nombre visible") })
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Firmar y crear"
+			if d.busy {
+				label = "Firmando…"
+			}
+			if kit.Button(c.Key("genesis-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Aria: "Confirmar firmar y crear", Height: 36,
+				Disabled: d.busy}).Clicked() && !d.busy {
+				v.doGenesis(d)
+			}
+		}})
+}
+
+func (v *View) doGenesis(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	host, tv := d.host, d.team
+	user, disp := d.user, strings.TrimSpace(d.disp)
+	if disp == "" {
+		disp = user
+	}
+	now := v.Now()
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		err := func() error {
+			priv, info, err := v.ensureKey()
+			if err != nil {
+				return err
+			}
+			hostKey, label := tv.hostKey, tv.hostLabel
+			body, err := teamadmin.GenesisBody(tv.st.Team, user, disp, hostKey, label, info, a.DeviceName())
+			if err != nil {
+				return err
+			}
+			next, err := teamadmin.Sign(priv, nil, teamadmin.FromBody(body), now)
+			if err != nil {
+				return err
+			}
+			_, err = a.Backend.TeamRosterPropose(ctx, host.ID, tv.st.Team, next.Statement, next.Body)
+			return err
+		}()
+		a.Update(func() {
+			d.busy = false
+			v.loadKey()
+			if err != nil {
+				d.err = app.ErrorText(err)
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			a.Toasts.Success("Equipo creado: roster v1 firmado")
+			v.load(host.ID)
+		})
+	})
+}

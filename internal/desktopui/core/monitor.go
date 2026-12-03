@@ -24,6 +24,7 @@ type hostMon struct {
 	wake   chan struct{}
 	muxK   chan struct{}
 	boardK chan struct{}
+	teamK  chan struct{}
 
 	mu       sync.Mutex
 	sessions map[string]proto.SessionInfo
@@ -34,6 +35,7 @@ type hostMon struct {
 	mux      map[backend.Source][]backend.Session
 	views    map[string]map[chan struct{}]struct{}
 	board    boardState
+	team     teamState
 }
 
 var errBye = errors.New("core: daemon closed the event stream")
@@ -51,6 +53,7 @@ func (b *Backend) activate(id string) *hostMon {
 		wake:     make(chan struct{}, 1),
 		muxK:     make(chan struct{}, 1),
 		boardK:   make(chan struct{}, 1),
+		teamK:    make(chan struct{}, 1),
 		sessions: map[string]proto.SessionInfo{},
 		mux:      map[backend.Source][]backend.Session{},
 		views:    map[string]map[chan struct{}]struct{}{},
@@ -68,6 +71,11 @@ func (b *Backend) activate(id string) *hostMon {
 	go func() {
 		defer b.wg.Done()
 		m.runBoard()
+	}()
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		m.runTeams()
 	}()
 	if b.opts.Mux != nil {
 		b.wg.Add(1)
@@ -183,10 +191,12 @@ func (m *hostMon) setDown() {
 	m.sessions = map[string]proto.SessionInfo{}
 	m.kickViewsLocked("")
 	m.resetBoardLocked()
+	m.team = teamState{}
 	m.mu.Unlock()
 	if changed {
 		m.b.publishSessions()
 		m.b.publishBoard()
+		m.b.publishTeams()
 	}
 }
 
@@ -250,10 +260,12 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 	}
 	m.kickViewsLocked("")
 	m.board.unsupported = false // maybe a newer daemon: ask again
+	m.team.unsupported = false
 	m.mu.Unlock()
 	m.b.publishSessions()
 	kick(m.muxK)
 	kick(m.boardK)
+	kick(m.teamK)
 
 	var refresh <-chan time.Time
 	var timer *time.Timer
@@ -276,6 +288,9 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 			}
 			if boardEvent(ev.Kind) {
 				kick(m.boardK)
+			}
+			if teamEvent(ev.Kind) {
+				kick(m.teamK)
 			}
 			changed, reload, prev, bye := m.apply(ev)
 			if bye {

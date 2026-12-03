@@ -35,3 +35,24 @@ func TestHostAllows(t *testing.T) {
 		t.Error("transport")
 	}
 }
+
+func TestCapTeam(t *testing.T) {
+	relay := func(scope, kind string, sessions ...string) backend.Host {
+		return backend.Host{Relay: &backend.RelayTarget{Scope: scope, Kind: kind, Sessions: sessions}}
+	}
+	for _, c := range []struct {
+		h    backend.Host
+		want bool
+	}{
+		{backend.Host{}, true},
+		{relay(backend.ScopeView, "owner"), false},
+		{relay(backend.ScopeOperate, "owner"), true},
+		{relay(backend.ScopeAdmin, "owner"), true},
+		{relay(backend.ScopeAdmin, "guest"), false},
+		{relay(backend.ScopeOperate, "owner", "claude@*"), false},
+	} {
+		if got := c.h.Allows(backend.CapTeam); got != c.want {
+			t.Errorf("%+v: Allows(CapTeam) = %v, want %v", c.h.Relay, got, c.want)
+		}
+	}
+}

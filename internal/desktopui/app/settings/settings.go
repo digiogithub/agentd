@@ -103,6 +103,11 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 						v.showKey()
 					}
 				})
+				group(c, t, func() {
+					if link(c.Key("teams"), t, "Equipos", "canales, miembros y aprobaciones") {
+						v.a.Navigate("/settings/teams")
+					}
+				})
 				v.devicesSection(c, t)
 				kit.SectionLabel(c, "Vista chat", t.Muted).Margin(12, 0, 0, 0)
 				v.chatFont(c, t, s)

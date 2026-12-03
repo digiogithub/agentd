@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 // AuthKind is how the app logs in to a host.
@@ -120,6 +121,10 @@ const (
 	// devices / revoke): owner devices with admin, not session-limited.
 	// Without it a relay device may still revoke itself.
 	CapDevices
+	// CapTeam: the team ops (team_status, team_members, ...): owner devices
+	// with operate or admin that are not limited to some sessions (the
+	// daemon also needs the team role admin for the admin-only ops).
+	CapTeam
 )
 
 // Allows reports whether the app may offer c on h. SSH and local hosts
@@ -136,7 +141,7 @@ func (h Host) Allows(c Capability) bool {
 		return h.Relay.Scope == ScopeAdmin
 	case CapMailbox:
 		return h.Relay.Kind != "guest" && (h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
-	case CapBacklog:
+	case CapBacklog, CapTeam:
 		return h.Relay.Kind != "guest" && len(h.Relay.Sessions) == 0 &&
 			(h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
 	case CapDevices:
@@ -465,6 +470,60 @@ type Backend interface {
 	// host is unreachable until paired again).
 	RelayDevices(ctx context.Context, hostID string) ([]proto.RelayDeviceInfo, error)
 	RevokeRelayDevice(ctx context.Context, hostID, device string) error
+
+	// Team channels (agentd hosts; relay devices need CapTeam; design
+	// docs/design/team-channels.md §16.1). team "" = the only linked team.
+	TeamStatus(ctx context.Context, hostID string) ([]TeamStatus, error)
+	TeamMembers(ctx context.Context, hostID, team string) (*proto.TeamMembersResult, error)
+	TeamPending(ctx context.Context, hostID, team string) (*proto.TeamPendingResult, error)
+	TeamInvite(ctx context.Context, hostID, team, role, ttl string) (*proto.TeamInviteResult, error)
+	// TeamRosterPropose sends an app-signed roster version; body is the
+	// base64url of the exact body bytes the statement's hash covers.
+	TeamRosterPropose(ctx context.Context, hostID, team string, st proto.TeamRosterStatement, body string) (uint64, error)
+	// TeamDeviceAdd registers this app's device key (SPKI DER, base64url).
+	TeamDeviceAdd(ctx context.Context, hostID, team, pub, name string, hw bool, level string) (*proto.TeamDeviceAddResult, error)
+	TeamPause(ctx context.Context, hostID, team string) (*proto.TeamStatus, error)
+	TeamResume(ctx context.Context, hostID, team string) (*proto.TeamStatus, error)
+	TeamJoinLink(ctx context.Context, hostID, link, user, display string) (*proto.TeamJoinLinkResult, error)
+	// TeamBoard asks the hub board of a team (op team_board); a matching
+	// sinceDigest answers NotModified with empty lists.
+	TeamBoard(ctx context.Context, hostID, team, sinceDigest string) (*proto.TeamBoardResult, error)
+	// TeamJoin joins session name to channels of a team (op team_join:
+	// channels are added, caps / delivery / outbound replace the old ones when
+	// given); TeamLeave removes it from channels (none = all). The result's
+	// Channels is empty once the session left.
+	TeamJoin(ctx context.Context, hostID string, args proto.TeamJoinArgs) (*proto.TeamJoinResult, error)
+	TeamLeave(ctx context.Context, hostID, name, team string, channels []string) (*proto.TeamJoinResult, error)
+	// TeamRoster is what the session sees of its team (op team_roster):
+	// current join, members and every channel of the roster.
+	TeamRoster(ctx context.Context, hostID, name string) (*proto.TeamRosterResult, error)
+	// TeamOutbox lists the outbound team messages held for review;
+	// TeamOutboxReview approves (proto.TeamReviewApprove) or drops one.
+	TeamOutbox(ctx context.Context, hostID, team string) (*proto.TeamOutboxResult, error)
+	TeamOutboxReview(ctx context.Context, hostID string, id int64, action string) (*proto.TeamOutboxReviewResult, error)
+	// TeamAsks lists the cross asks of a role (backend.AskRoleReviewer |
+	// AskRoleOwner) in the given states (none = all), as the hub stored them.
+	TeamAsks(ctx context.Context, hostID, teamName, role string, states []string) ([]team.AskInfo, error)
+	// TeamAskAnswer is the reviewer's answer to an ask pending_reviewer;
+	// TeamAskConfirm the owner's confirmation of a pending_owner ask or the
+	// owner_first pre-approval of a pending_owner_pre one. decision is a
+	// backend.Review* / backend.Confirm* value; text the reviewer's answer or
+	// the owner's instruction. The backend BUILDS and SIGNS the statement with
+	// this computer's device key (from the ask as stored on the daemon) and
+	// refuses before any op when the key is not a device of that user in the
+	// team roster. A stale ask is a proto.CodeConflict error.
+	TeamAskAnswer(ctx context.Context, hostID, teamName, ask, decision, text string) (*proto.TeamAskStateResult, error)
+	TeamAskConfirm(ctx context.Context, hostID, teamName, ask, decision, text string) (*proto.TeamAskStateResult, error)
+	// TeamAskForward re-opens an ask (as its owner) to another reviewer: to is
+	// "@user" or "area:<area>".
+	TeamAskForward(ctx context.Context, hostID, teamName, ask, to string) (*proto.TeamAskResult, error)
+	// WatchTeams streams the teams linked on every host whose daemon is up,
+	// refreshed on team.status / team.roster events. With boards the team
+	// boards are fetched too (debounced, with since_digest, on team.board /
+	// team.outbox / team.status events) for as long as ctx lives; without it
+	// only statuses are kept fresh (a stream already carrying boards for
+	// another watcher delivers them to every consumer).
+	WatchTeams(ctx context.Context, boards bool) <-chan []HostTeam
 
 	// Provisioning
 	Detect(ctx context.Context, hostID string) (*Capabilities, error)

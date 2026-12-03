@@ -27,8 +27,8 @@ type Settings struct {
 	// AgentsGroup is how the agents list groups sessions: GroupProject
 	// (default) or GroupState.
 	AgentsGroup string `json:"agents_group,omitempty"`
-	// PanelView is the Panel's view: PanelByAgent ("" = default) or
-	// PanelBoard.
+	// PanelView is the Panel's view: PanelByAgent ("" = default),
+	// PanelBoard or PanelTeam.
 	PanelView string `json:"panel_view,omitempty"`
 	// ChatFontSize is the size of the chat view's prose in points (0 = the
 	// default, DefaultChatFontSize; kept within MinChatFontSize..MaxChatFontSize).
@@ -133,6 +133,7 @@ const (
 const (
 	PanelByAgent = "agent"
 	PanelBoard   = "board"
+	PanelTeam    = "team"
 )
 
 // Mute silences the notifications of one session until a time.

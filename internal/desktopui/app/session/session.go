@@ -54,6 +54,8 @@ type View struct {
 	inboxCancel context.CancelFunc
 
 	term *termState
+	// ts is the Equipo sheet (nil = closed).
+	ts *teamSheet
 	// kill is the Terminar confirmation.
 	kill *app.Terminator
 	ctx  context.Context
@@ -141,6 +143,7 @@ func (v *View) Build(c *ui.Context, s backend.Session, back func()) {
 		}
 	})
 	v.kill.Build(c)
+	v.teamDialog(c, t, s)
 	if view != nil && view.Attention.Set && status != "waiting" && v.tab == TabChat && v.a.Live.Allows(s.HostID, backend.CapOperate) {
 		// Looking at a finished turn clears its attention, as the mobile app.
 		v.ack(s)
@@ -192,6 +195,9 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 				ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 			})
 			kit.StatusPill(c, status)
+			if v.teamAvailable(s) {
+				v.teamButton(c, s)
+			}
 			operate := v.a.Live.Allows(s.HostID, backend.CapOperate)
 			if v.a.Live.Allows(s.HostID, backend.CapLaunch) && kit.Button(c.Key("terminate"), kit.ButtonOpts{Variant: kit.Danger, Label: "Terminar", Height: 34, Round: true, FontSize: 12,
 				Tooltip: "Forzar cierre y borrar la sesión", Aria: "Terminar sesión"}).Clicked() {

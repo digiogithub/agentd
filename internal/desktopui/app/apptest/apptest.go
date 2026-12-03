@@ -13,6 +13,7 @@ import (
 
 	"github.com/digiogithub/agentd/internal/desktopui/app"
 	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,6 +34,7 @@ func New(t *testing.T, path string, w, h int) *Env {
 	f.Delay = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	a := app.NewContext(ctx, f, nil)
+	a.DeviceKey = devicekey.NewMemory()
 	q := &app.QueueDispatcher{}
 	a.SetDispatcher(q)
 	if path != "" {

@@ -1,0 +1,282 @@
+// Package teamadmin builds and signs team roster updates for the desktop
+// (design docs/design/team-channels.md §5-§7): the pure, MyGo-free part of the
+// Ajustes > Equipos page. It turns a daemon's team_members answer into a
+// verified roster, derives roster N+1 (add a member, add a device) or the
+// genesis roster, and signs the statement with this computer's device key.
+// The exact body bytes (compact json.Marshal) are kept for hashing and
+// sending. Nothing here logs; keys and signatures never leave the results.
+package teamadmin
+
+import (
+	"crypto/ecdsa"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
+	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
+)
+
+// Errors with a message fit for the UI (Spanish: the page shows them).
+var (
+	ErrNoRoster = errors.New("el equipo aún no tiene roster")
+	ErrNoHost   = errors.New("actualiza el daemon: no informa de su clave de host (host_key), necesaria para el roster inicial")
+)
+
+// NotAdminError explains why this device cannot sign the next roster.
+type NotAdminError struct {
+	KID    string
+	Reason string
+}
+
+func (e *NotAdminError) Error() string { return e.Reason }
+
+// ParseHead rebuilds the verified head roster from a team_members answer:
+// the body hash must match the statement and the body must validate. The
+// signature chain is the daemon's job (it only stores verified heads).
+func ParseHead(r *proto.TeamMembersResult) (*team.Roster, error) {
+	raw, err := team.DecodeB64(r.Body)
+	if err != nil {
+		return nil, fmt.Errorf("roster: cuerpo no es base64url: %w", err)
+	}
+	st := team.SignedRoster{
+		RosterStatement: team.RosterStatement{Team: r.Statement.Team, Version: r.Statement.Version, Prev: r.Statement.Prev,
+			Body: r.Statement.Body, IssuedAt: r.Statement.IssuedAt},
+		Signature: team.Signature{KID: r.Statement.KID, Sig: r.Statement.Sig},
+	}
+	if _, err := st.Bytes(); err != nil {
+		return nil, err
+	}
+	if team.HashHex(raw) != st.Body {
+		return nil, team.ErrBodyMismatch
+	}
+	b, err := team.ParseRosterBody(raw)
+	if err != nil {
+		return nil, err
+	}
+	if b.Team != st.Team || b.Version != st.Version {
+		return nil, team.ErrBodyMismatch
+	}
+	return &team.Roster{Statement: st, Raw: raw, Body: b}, nil
+}
+
+// CheckAdmin reports why the device kid cannot sign the next version of head
+// (nil when it is an admin device of the current roster).
+func CheckAdmin(head *team.Roster, kid string) error {
+	m, d, ok := head.Body.DeviceByKID(kid)
+	switch {
+	case !ok:
+		return &NotAdminError{KID: kid, Reason: "Este equipo no está en el roster de " + head.Body.Team +
+			": un administrador tiene que añadir su clave (" + kid + ") antes de poder firmar cambios."}
+	case !d.Admin || m.Role != team.RoleAdmin:
+		return &NotAdminError{KID: kid, Reason: "La clave de este equipo (" + kid + ") está en el roster pero no es de administrador: " +
+			"solo los dispositivos de administrador pueden firmar cambios del equipo."}
+	}
+	return nil
+}
+
+// Next is a signed roster ready for team_roster_propose.
+type Next struct {
+	Statement proto.TeamRosterStatement
+	Body      string // base64url of Raw
+	Raw       []byte // the exact body bytes the statement hashes
+	Version   uint64
+}
+
+// Update is the body of the next roster: the parsed form for checks and the
+// exact bytes to hash and send. Raw is nil for a body built from scratch
+// (Sign marshals Body then).
+type Update struct {
+	Body team.RosterBody
+	Raw  []byte
+}
+
+// FromBody wraps a body built from scratch (the genesis roster).
+func FromBody(b team.RosterBody) Update { return Update{Body: b} }
+
+func deviceFromPending(d proto.TeamPendingDevice, admin bool) team.Device {
+	return team.Device{KID: d.KID, Pub: d.Pub, Name: d.Name, HW: d.HW, Level: d.Level, Admin: admin}
+}
+
+type rawObj = map[string]json.RawMessage
+
+func decodeObj(raw []byte) (rawObj, error) {
+	var o rawObj
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return nil, fmt.Errorf("roster: %w", err)
+	}
+	if o == nil {
+		return nil, errors.New("roster: cuerpo vacío")
+	}
+	return o, nil
+}
+
+// patch applies fn to the head body as a raw JSON object, so fields this
+// build does not know (a newer roster format) survive into version+1, bumps
+// the version and checks the result.
+func patch(head *team.Roster, fn func(o rawObj) error) (Update, error) {
+	o, err := decodeObj(head.Raw)
+	if err != nil {
+		return Update{}, err
+	}
+	v, _ := json.Marshal(head.Body.Version + 1)
+	o["version"] = v
+	if err := fn(o); err != nil {
+		return Update{}, err
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return Update{}, err
+	}
+	b, err := team.ParseRosterBody(raw)
+	if err != nil {
+		return Update{}, err
+	}
+	return Update{Body: b, Raw: raw}, nil
+}
+
+// AddMember returns head's body + the pending member as version+1: its host
+// (key and label from the pending request), its pending devices (admin
+// devices only for the admin role) and role. Display and areas stay as the
+// member asked. Unknown fields of the head body are kept.
+func AddMember(head *team.Roster, p proto.TeamPendingMember, devices []proto.TeamPendingDevice, role string) (Update, error) {
+	if !team.ValidUser(p.User) {
+		return Update{}, fmt.Errorf("usuario %q no válido", p.User)
+	}
+	if _, ok := head.Body.MemberByUser(p.User); ok {
+		return Update{}, fmt.Errorf("%s ya está en el roster", p.User)
+	}
+	switch role {
+	case team.RoleAdmin, team.RoleMember, team.RoleObserver, team.RoleGuest:
+	default:
+		return Update{}, fmt.Errorf("rol %q no válido", role)
+	}
+	m := team.Member{User: p.User, Display: p.Display, Role: role,
+		Hosts: []team.Host{{Key: p.HostKey, Label: p.HostLabel}}}
+	for _, d := range devices {
+		if d.User == p.User {
+			m.Devices = append(m.Devices, deviceFromPending(d, role == team.RoleAdmin))
+		}
+	}
+	return patch(head, func(o rawObj) error {
+		var members []json.RawMessage
+		if raw, ok := o["members"]; ok {
+			if err := json.Unmarshal(raw, &members); err != nil {
+				return err
+			}
+		}
+		mr, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		o["members"], err = json.Marshal(append(members, mr))
+		return err
+	})
+}
+
+// AddDevice returns head's body + a pending device of an existing member as
+// version+1 (an admin device when the member is an admin). Unknown fields of
+// the head body, of the member and of its devices are kept.
+func AddDevice(head *team.Roster, d proto.TeamPendingDevice) (Update, error) {
+	m, ok := head.Body.MemberByUser(d.User)
+	if !ok {
+		return Update{}, fmt.Errorf("%s no está en el roster: aprueba primero al miembro", d.User)
+	}
+	if _, _, dup := head.Body.DeviceByKID(d.KID); dup {
+		return Update{}, fmt.Errorf("el dispositivo %s ya está en el roster", d.KID)
+	}
+	dr, err := json.Marshal(deviceFromPending(d, m.Role == team.RoleAdmin))
+	if err != nil {
+		return Update{}, err
+	}
+	return patch(head, func(o rawObj) error {
+		var members []json.RawMessage
+		if err := json.Unmarshal(o["members"], &members); err != nil {
+			return err
+		}
+		for i, mr := range members {
+			mo, err := decodeObj(mr)
+			if err != nil {
+				return err
+			}
+			var user string
+			_ = json.Unmarshal(mo["user"], &user)
+			if user != d.User {
+				continue
+			}
+			var devs []json.RawMessage
+			if raw, ok := mo["devices"]; ok {
+				if err := json.Unmarshal(raw, &devs); err != nil {
+					return err
+				}
+			}
+			if mo["devices"], err = json.Marshal(append(devs, dr)); err != nil {
+				return err
+			}
+			if members[i], err = json.Marshal(mo); err != nil {
+				return err
+			}
+			o["members"], err = json.Marshal(members)
+			return err
+		}
+		return fmt.Errorf("%s no está en el roster", d.User)
+	})
+}
+
+// GenesisBody is roster version 1: this user as admin with this daemon's host
+// key and this computer as admin device.
+func GenesisBody(teamName, user, display, hostKey, hostLabel string, dev devicekey.Info, devName string) (team.RosterBody, error) {
+	if hostKey == "" {
+		return team.RosterBody{}, ErrNoHost
+	}
+	b := team.RosterBody{Team: teamName, Version: 1, Name: teamName, Members: []team.Member{{
+		User: user, Display: display, Role: team.RoleAdmin,
+		Hosts:   []team.Host{{Key: hostKey, Label: hostLabel}},
+		Devices: []team.Device{{KID: dev.KID, Pub: dev.Pub(), Name: devName, HW: dev.HW, Level: dev.Level, Admin: true}},
+	}}}
+	return b, b.Validate()
+}
+
+// Sign signs body as the next version after prev (nil = genesis) with priv.
+// For a non-genesis version priv must be an admin device of prev (CheckAdmin).
+func Sign(priv *ecdsa.PrivateKey, prev *team.Roster, u Update, now time.Time) (*Next, error) {
+	body, raw := u.Body, u.Raw
+	if raw == nil {
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
+			return nil, err
+		}
+	}
+	st := team.RosterStatement{Team: body.Team, Version: body.Version, Prev: team.GenesisPrev, Body: team.HashHex(raw),
+		IssuedAt: team.FormatTime(now)}
+	if prev != nil {
+		if body.Version != prev.Body.Version+1 {
+			return nil, fmt.Errorf("versión %d tras %d", body.Version, prev.Body.Version)
+		}
+		st.Prev = prev.Hash()
+	} else if body.Version != 1 {
+		return nil, errors.New("el roster inicial es la versión 1")
+	}
+	sig, err := team.SignStatement(priv, st)
+	if err != nil {
+		return nil, err
+	}
+	return &Next{
+		Statement: proto.TeamRosterStatement{Team: st.Team, Version: st.Version, Prev: st.Prev, Body: st.Body,
+			IssuedAt: st.IssuedAt, KID: sig.KID, Sig: sig.Sig},
+		Body: team.EncodeB64(raw), Raw: raw, Version: st.Version,
+	}, nil
+}
+
+// PendingDevicesOf returns the pending devices of one user.
+func PendingDevicesOf(res *proto.TeamPendingResult, user string) []proto.TeamPendingDevice {
+	var out []proto.TeamPendingDevice
+	for _, d := range res.Devices {
+		if d.User == user {
+			out = append(out, d)
+		}
+	}
+	return out
+}
