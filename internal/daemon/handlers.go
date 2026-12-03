@@ -523,6 +523,16 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 		return s.whoami(who), nil
 	case proto.OpShutdown:
 		return nil, nil
+	case proto.OpRestore:
+		var a proto.RestoreArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.restoreOp(ctx, who, a)
 	case proto.OpUpgrade:
 		var a proto.UpgradeArgs
 		if err := req.DecodeArgs(&a); err != nil {
@@ -826,6 +836,7 @@ func (s *Server) killSession(a proto.KillArgs) error {
 	if err != nil {
 		return err
 	}
+	e.opKilled.Store(true) // an exit the user asked for is not restored (restore.go)
 	if err := e.sess.Signal(sig); err != nil {
 		if errors.Is(err, session.ErrExited) {
 			return proto.Errorf(proto.CodeExited, "session %q has already exited", a.Name)

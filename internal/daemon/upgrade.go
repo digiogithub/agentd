@@ -494,6 +494,7 @@ func (s *Server) restoreSessions(h *handoff) {
 func (s *Server) watchExit(e *entry, name string) {
 	<-e.sess.Done()
 	code, _ := e.sess.ExitCode()
+	e.exitedAt.Store(time.Now().UnixNano())
 	s.Log.Info("session exited", "name", name, "code", code)
 	s.publish(proto.EvSessionExited, name, proto.ExitedData{ExitCode: code})
 	// An exited session leaves every team channel.

@@ -93,6 +93,10 @@ func MailboxPath() (string, error) { return inStateDir(mailboxName) }
 // DocsPath returns the path of the document store (ops doc_get/doc_set).
 func DocsPath() (string, error) { return inStateDir(docsName) }
 
+// LastSessionsPath returns <state>/last-sessions.json: the sessions a normal
+// daemon stop ended, read by op restore.
+func LastSessionsPath() (string, error) { return inStateDir("last-sessions.json") }
+
 // UploadsDir returns <state>/uploads (op upload: one subdirectory per session).
 func UploadsDir() (string, error) { return inStateDir(uploadsName) }
 

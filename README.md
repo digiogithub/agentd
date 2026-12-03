@@ -1,3 +1,12 @@
+Sessions live in the daemon process, so **how you stop the daemon matters**:
+
+| Command | Sessions |
+|---|---|
+| `systemctl --user reload agentd` / `agentd daemon upgrade` | **kept** (in-place handoff, same pid) |
+| `systemctl --user restart agentd`, `stop`, `agentd shutdown`, SIGTERM | **end** (the mailbox survives) |
+
+To install a new version, or to apply a `config.toml` change, upgrade in place instead:
+
 # agentd
 
 Lightweight terminal session manager for CLI coding agents, written in Go.
@@ -375,6 +384,22 @@ and event streams are disconnected (reattach; the desktop and mobile apps reconn
 pending relay invites are dropped. The new binary is checked first (`agentd daemon handoff-version`);
 if it cannot take over, nothing changes. Daemons older than 0.13.0 cannot hand over: they need one
 restart, when no agent is working.
+
+If you did stop the daemon (restart, stop, reboot of the unit), it writes the sessions that were running to
+`$STATE/last-sessions.json` first (command, directory, profile, size, labels, team join, and for Claude Code and
+Codex the conversation id; never environment or tokens) and logs `sessions stopped with the daemon; run 'agentd
+restore' to relaunch them`. After it is up again:
+
+```sh
+agentd restore --dry-run     # what would start
+agentd restore               # relaunch them; claude/codex resume their conversation
+agentd restore NAME...       # only some
+```
+
+Claude Code sessions get `--resume <id>` (an old `--resume`/`-r`/`-c` is replaced), Codex sessions get `resume <id>`;
+other commands start as they were. Names that are already running are skipped, started sessions leave the list and
+failures stay for another try. A stop with no running sessions keeps the previous list (restarting twice in a row
+does not lose it); lists older than 7 days expire when the next stop saves its own.
 
 ## Migrating from zellij/tmux scripts
 

@@ -73,6 +73,9 @@ func Main(ctx context.Context, opts Options) error {
 	// in-place upgrade (upgrade.go) the socket and the lock are handed over.
 	srv := New(cfg, aliases, nil, log)
 	srv.AliasesLoader = config.LoadAliasesEnv
+	if p, err := config.LastSessionsPath(); err == nil {
+		srv.LastSessionsFile = p
+	}
 	h, raw, herr := readHandoff()
 	if herr == nil && h != nil {
 		herr = srv.adoptListener(h)

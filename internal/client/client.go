@@ -413,6 +413,13 @@ func (c *Client) Upgrade(binary string) (proto.UpgradeResult, error) {
 	return r, err
 }
 
+// Restore relaunches the sessions the last daemon stop ended (op restore).
+func (c *Client) Restore(a proto.RestoreArgs) (proto.RestoreResult, error) {
+	var r proto.RestoreResult
+	err := c.Call(proto.OpRestore, a, &r)
+	return r, err
+}
+
 // Attach attaches to a session and returns the connection, already switched
 // to binary frames (see proto.ReadFrame / proto.FrameWriter). The first frame
 // received is the full redraw. The Client must not be used afterwards; close

@@ -297,7 +297,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Key behaviours (normative)
 
 - **Paths**: socket `$XDG_RUNTIME_DIR/agentd/agentd.sock` (fallback `/tmp/agentd-$UID/`), state
-  `$XDG_STATE_HOME/agentd` (fallback `~/.local/state/agentd`): `mailbox.db`, `backlog.db` (backlog notes, 0600), `push/tokens.json` (FCM tokens, dir 0700, file 0600), `docs.json` (document store, 0600), `hc/core-id`, `api/devices.json` (device tokens, dir 0700, file 0600, `api/devices.lock`), `api/tls/{cert.pem,key.pem}` (self-signed gateway cert), `logs/<session>.log`,
+  `$XDG_STATE_HOME/agentd` (fallback `~/.local/state/agentd`): `mailbox.db`, `backlog.db` (backlog notes, 0600), `push/tokens.json` (FCM tokens, dir 0700, file 0600), `docs.json` (document store, 0600), `last-sessions.json` (sessions a daemon stop ended, 0600, see "Session restore"), `hc/core-id`, `api/devices.json` (device tokens, dir 0700, file 0600, `api/devices.lock`), `api/tls/{cert.pem,key.pem}` (self-signed gateway cert), `logs/<session>.log`,
   `daemon.log`, `relay/{host_key.json,devices.json,audit.log}` (dir 0700, files 0600), `team/joins.json` (joined sessions, 0600), `team/<name>/{link.json,roster.json,paused}` (hub link data, accepted roster chain head, pause flag; 0600) and `team/audit.log` (team audit trail, hash chain, 0600; hub state dir: `host_key.json`, `hub.db`, `audit.log`), `uploads/<session>/` (op `upload`; dirs 0700, files 0600). Config `~/.config/agentd/config.toml`. `AGENTD_SOCKET` env overrides the socket path
   (tests must use a temp socket + temp state dir via `AGENTD_STATE_DIR`).
 - **Daemon lock**: the daemon holds an exclusive `flock` on `<socketdir>/agentd.lock` for its whole
@@ -648,6 +648,29 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   caps each tool/reasoning entry's text (tail kept) and call (head kept) in bytes with `truncated: true`; `id` returns that one
   entry uncapped (`not_found` when gone). Not in the upgrade handoff
   (re-bound after an upgrade).
+- **Session restore** (op `restore`, `internal/daemon/restore.go`, wire `internal/proto/restore.go`, CLI `agentd restore
+  [NAME...] [--dry-run] [--json]`; `info.features` lists `restore`): a normal stop (SIGTERM/SIGINT/op `shutdown`, i.e.
+  `systemctl --user restart|stop`; NOT the in-place upgrade, which keeps sessions) ends every session. `Shutdown` first
+  (`saveLastSessions`, before anything is stopped or closed) writes `$STATE/last-sessions.json` (`config.LastSessionsPath`,
+  0600, atomic rename; `Server.LastSessionsFile`, set by `daemon.Main`, empty = off) with, per session that was running:
+  `name`, `cmd` (the resolved argv), `cwd`, `profile`, `cols`/`rows` only when `run` gave a size (differs from the profile's),
+  `labels`, `team` (the team join spec, if joined), `harness` (`claude`|`codex`, `chatFormat`) and `conversation_id` (Claude:
+  basename of the bound transcript without `.jsonl`; Codex: `session_meta.payload.id`, else the uuid ending the rollout
+  name; the transcript is bound at that moment if op `chat` never was), `stopped_at`. **Never env, `AGENTD_TOKEN` or any
+  secret.** A session that died by SIGHUP/SIGINT/SIGKILL/SIGTERM (exit 129/130/137/143) within 15 s before `Shutdown`
+  started also counts (systemd kills the whole cgroup, so children can be gone before the daemon looks), unless a `kill` op
+  signalled it (`entry.opKilled`). One WARN line `sessions stopped with the daemon; run 'agentd restore' to relaunch them`
+  with the count. **With no running session nothing is written and an earlier file stays** (a second restart right after
+  the first must not wipe the list); otherwise the new list is merged with the old file (this stop wins by name; earlier
+  entries younger than 7 days stay, so restoring a few and stopping again keeps the rest). Op `restore {names?[], dry_run?,
+  env_base?}` (humans on the socket only; sessions and relay devices `forbidden`, relayGate never exposes it) → `{sessions[{name,
+  cmd, cwd, resumed, started, error?, code?, warning?}]}`: each entry starts through `Server.run` (same path as op `run`,
+  `env_base` = the caller's environment like `run`); an already registered name is an `exists` entry, never a whole failure;
+  started entries leave the file (deleted when empty), failures stay; a team rejoin failure is a `warning`. Resume rule =
+  `daemon.ResumeCommand` (pure): claude (a `claude` base name anywhere in argv, so `env -u X claude ...` and `cma claude
+  --profile p -- ...` work) drops `--resume ID`, `--resume=ID`, `-r ID`, `--continue`, `-c` after the binary and appends
+  `--resume ID`; codex inserts `resume ID` after the binary unless a `resume` subcommand is there; unknown harness or no id =
+  the command as saved (`resumed: false`). `dry_run` changes nothing.
 - **In-place upgrade** (op `upgrade`, `internal/daemon/upgrade.go`, `internal/session/handoff.go`, wire
   `internal/proto/upgrade.go`, CLI `agentd daemon upgrade [--binary PATH] [--wait 30s]`, systemd `ExecReload`; plan
   `docs/plans/agentd/daemon-upgrade_plan.md`): humans on the socket only (sessions and relay devices `forbidden`; relayGate
@@ -976,7 +999,7 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_board`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_board`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,

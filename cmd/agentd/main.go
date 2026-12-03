@@ -57,7 +57,7 @@ func newRootCmd() *cobra.Command {
 		daemonCmd(), runCmd(), lsCmd(), attachCmd(), dumpCmd(), viewCmd(), chatCmd(), eventsCmd(), typeCmd(), actCmd(), killCmd(), rmCmd(),
 		sendCmd(), askCmd(), inboxCmd(), readCmd(), replyCmd(), peersCmd(), aliasesCmd(), shutdownCmd(),
 		versionCmd(), mcpCmd(), whoamiCmd(), purgeCmd(), serveCmd(), hcCmd(), turnsCmd(),
-		claimCmd(), queueCmd(), relayCmd(), teamCmd(), leaseCmd(), taskCmd(), hooksCmd(), boardCmd(), noteCmd(), pushCmd(),
+		claimCmd(), queueCmd(), relayCmd(), teamCmd(), leaseCmd(), taskCmd(), hooksCmd(), boardCmd(), noteCmd(), pushCmd(), restoreCmd(),
 	)
 	return root
 }

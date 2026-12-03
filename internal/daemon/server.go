@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -74,7 +75,11 @@ type Server struct {
 	// UploadsDir overrides the root of op upload files (tests; "" =
 	// config.UploadsDir()).
 	UploadsDir string
-	uploads    uploads
+	// LastSessionsFile is where Shutdown saves the running sessions for op
+	// restore ("" = feature off; the daemon binary sets config.LastSessionsPath()).
+	LastSessionsFile string
+	restoreMu        sync.Mutex
+	uploads          uploads
 
 	// Clock drives mailbox retention and purge's older_than (nil = real time).
 	Clock Clock
@@ -447,6 +452,9 @@ func (s *Server) Shutdown() {
 		stopRetention, retentionDone := s.stopRetention, s.retentionDone
 		s.mu.Unlock()
 
+		// Before anything is stopped or closed: the sessions as they are now.
+		s.saveLastSessions(entries)
+
 		// The hc listener first: its connections are clients of this daemon.
 		s.stopHC("daemon shutdown")
 		s.stopNotify() // before the bus closes
@@ -540,6 +548,9 @@ type entry struct {
 	turns   turnTrack         // turn records (turns.go)
 	tasks   taskList          // the agent's task list (tasks.go)
 	chat    *chatTap          // transcript tap, created by op chat (chat.go)
+
+	exitedAt atomic.Int64 // unix nanos of the exit (watchExit); 0 while running
+	opKilled atomic.Bool  // a kill op signalled it: not restored after a stop
 }
 
 type attachClient struct {
