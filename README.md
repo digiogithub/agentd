@@ -581,8 +581,12 @@ agentd team add codex@webapp --channel backend --cap post,direct,ask,resources -
 agentd team add codex@webapp --channel backend --outbound review   # every outgoing message waits for your approval
 agentd team outbox; agentd team approve|drop ID
 agentd run webapp --team acme --channel backend --cap post,ask     # or join at start
+agentd team add codex@webapp --channel backend --group infra   # put it in one of your groups (see below)
+agentd team leave codex@webapp --group                          # leave only the group; team-wide channels stay
 agentd team rm codex@webapp
 ```
+
+Groups: `agentd team groups [TEAM]` lists them (`*` = you are a member) and `agentd team board --group G` / `--all` (admins) filters the board. Creating, joining, leaving and approving groups are signed statements made only in the desktop or mobile app (Ajustes > Equipos > Grupos); the CLI never signs.
 
 The agent then uses `agentd send team:acme/#backend TEXT` or the MCP tools `agentd_team_send`, `agentd_team_roster`,
 `agentd_team_ask`. Delivery modes: `mentions` (default), `digest`, `all`. Messages that arrive are typed into the agent

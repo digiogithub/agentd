@@ -202,11 +202,11 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 				Name: name, Target: target, Harness: harness, Cwd: cwd, Cmd: argv,
 				EnvBase: os.Environ(), Env: env, Profile: profile, Cols: cols, Rows: rows,
 			}
-			if teamSpec.Team != "" || len(teamChannels) > 0 {
+			if teamSpec.Team != "" || teamSpec.Group != "" || len(teamChannels) > 0 {
 				spec := teamSpec
 				spec.Channels, spec.Caps = splitList(teamChannels), splitList(teamCaps)
 				if len(spec.Channels) == 0 {
-					return fmt.Errorf("--team needs at least one --channel")
+					return fmt.Errorf("--team/--group need at least one --channel")
 				}
 				ra.Team = &spec
 			}
@@ -216,8 +216,8 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 			}
 			fmt.Printf("started %s (pid %d, profile %s) in %s\n", info.Name, info.Pid, info.Profile, info.Cwd)
 			if info.Team != nil {
-				fmt.Printf("joined team %s: #%s (caps %s)\n", info.Team.Team, strings.Join(info.Team.Channels, ", #"),
-					strings.Join(info.Team.Caps, ","))
+				fmt.Printf("joined team %s: #%s (caps %s)%s\n", info.Team.Team, strings.Join(info.Team.Channels, ", #"),
+					strings.Join(info.Team.Caps, ","), groupSuffix(info.Team.Group))
 			}
 			return nil
 		},

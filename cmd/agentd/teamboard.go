@@ -12,14 +12,19 @@ import (
 )
 
 func teamBoardCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, all bool
+	var group string
 	cmd := &cobra.Command{
-		Use:   "board [TEAM]",
+		Use:   "board [TEAM] [--group G | --all]",
 		Short: "Show what the team's agents are doing (sessions, tasks, open asks, leases)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ba, err := boardArgs(firstArg(args), group, all)
+			if err != nil {
+				return err
+			}
 			return withClient(func(c *client.Client) error {
-				res, err := c.TeamBoard(proto.TeamBoardArgs{Team: firstArg(args)})
+				res, err := c.TeamBoard(ba)
 				if err != nil {
 					return err
 				}
@@ -31,7 +36,21 @@ func teamBoardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().StringVar(&group, "group", "", "only this group (one you belong to)")
+	cmd.Flags().BoolVar(&all, "all", false, "the whole team, not only your groups (team admins; others get the daemon's refusal)")
 	return cmd
+}
+
+// boardArgs builds the team_board request of the --group / --all flags.
+func boardArgs(teamName, group string, all bool) (proto.TeamBoardArgs, error) {
+	if all && group != "" {
+		return proto.TeamBoardArgs{}, fmt.Errorf("--group and --all are exclusive")
+	}
+	a := proto.TeamBoardArgs{Team: teamName, Group: group}
+	if all {
+		a.Scope = proto.TeamBoardScopeTeam
+	}
+	return a, nil
 }
 
 // boardCurrent is the title of the first in_progress task, else the first

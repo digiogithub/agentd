@@ -35,6 +35,7 @@ func teamJoinFlags(cmd *cobra.Command, spec *proto.TeamJoinSpec, channels, caps 
 	f.StringArrayVar(caps, "cap", nil, "caps: post, direct, ask, resources, board (default post,board)")
 	f.StringVar(&spec.Delivery, "delivery", "", "mentions (default), digest or all")
 	f.StringVar(&spec.Outbound, "outbound", "", "auto (default) or review (the owner approves every outgoing message)")
+	f.StringVar(&spec.Group, "group", "", "team group the session joins (you must be a member; see 'agentd team groups')")
 }
 
 func printJoin(cmd *cobra.Command, r proto.TeamJoinResult) {
@@ -42,15 +43,15 @@ func printJoin(cmd *cobra.Command, r proto.TeamJoinResult) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s left team %s.\n", r.Name, r.Team)
 		return
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s in team %s: channels #%s, caps %s, delivery %s, outbound %s.\n", r.Name, r.Team,
-		strings.Join(r.Channels, ", #"), strings.Join(r.Caps, ","), r.Delivery, r.Outbound)
+	fmt.Fprintf(cmd.OutOrStdout(), "%s in team %s: channels #%s, caps %s, delivery %s, outbound %s%s.\n", r.Name, r.Team,
+		strings.Join(r.Channels, ", #"), strings.Join(r.Caps, ","), r.Delivery, r.Outbound, groupSuffix(r.Group))
 }
 
 func teamAddCmd() *cobra.Command {
 	var spec proto.TeamJoinSpec
 	var channels, caps []string
 	cmd := &cobra.Command{
-		Use:   "add SESSION --channel C [--cap post,direct] [--delivery mentions|digest|all] [--outbound review]",
+		Use:   "add SESSION --channel C [--group G] [--cap post,direct] [--delivery mentions|digest|all] [--outbound review]",
 		Short: "Join a session to team channels (it gets a briefing notice)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -91,6 +92,59 @@ func teamRmCmd() *cobra.Command {
 	cmd.Flags().StringVar(&a.Team, "team", "", "team name")
 	cmd.Flags().StringArrayVar(&channels, "channel", nil, "channel to leave (repeatable; default all)")
 	return cmd
+}
+
+// teamLeaveCmd removes a session from its current group only: the group's
+// channels go, team-wide channels stay (the daemon decides; design §18.7).
+func teamLeaveCmd() *cobra.Command {
+	var a proto.TeamLeaveArgs
+	var group bool
+	cmd := &cobra.Command{
+		Use:   "leave SESSION --group",
+		Short: "Take a session out of its current team group (team-wide channels stay)",
+		Long: `Removes SESSION from the group it joined: the group's channels go, team-wide
+channels stay. Use 'agentd team rm SESSION' to leave the team entirely.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !group {
+				return fmt.Errorf("--group is required (agentd team rm SESSION removes the session from channels or the team)")
+			}
+			a.Name = args[0]
+			return withClient(func(c *client.Client) error {
+				cur, err := sessionGroup(c, a.Name)
+				if err != nil {
+					return err
+				}
+				a.Group = cur
+				r, err := c.TeamLeave(a)
+				if err != nil {
+					return err
+				}
+				printJoin(cmd, r)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&a.Team, "team", "", "team name")
+	cmd.Flags().BoolVar(&group, "group", false, "leave the session's current group only")
+	return cmd
+}
+
+// sessionGroup returns the group of session name, or an error when it has none.
+func sessionGroup(c *client.Client, name string) (string, error) {
+	list, err := c.Ls()
+	if err != nil {
+		return "", err
+	}
+	for _, s := range list {
+		if s.Name == name {
+			if s.Team == nil || s.Team.Group == "" {
+				return "", fmt.Errorf("session %s is not in a team group", name)
+			}
+			return s.Team.Group, nil
+		}
+	}
+	return "", fmt.Errorf("no session %q", name)
 }
 
 func teamOutboxCmd() *cobra.Command {

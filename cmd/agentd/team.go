@@ -35,22 +35,27 @@ over an agentd-relay. This daemon keeps one outbound tunnel per team it joined.
   agentd team invite           a member invite link + QR (admins)
   agentd team pending [TEAM]   members and devices waiting for a roster (admins)
   agentd team pause|resume     drop or restore the link (kept across restarts)
-  agentd team add SESSION --channel C [--cap post,direct] [--delivery D] [--outbound review]
+  agentd team add SESSION --channel C [--group G] [--cap post,direct] [--delivery D] [--outbound review]
                                join an agent session to channels
   agentd team rm SESSION [--channel C]
+  agentd team leave SESSION --group
+                               take a session out of its group (the group's channels go)
+  agentd team groups [TEAM]    groups of the team, who is in them, requests waiting
   agentd team outbox           outgoing messages held for review
   agentd team approve|drop ID  release or drop a held message
-  agentd team board [TEAM]     what every agent of the team is doing
+  agentd team board [TEAM] [--group G | --all]
+                               what every agent of the team is doing
   agentd team asks [TEAM]      cross asks you review, confirm or your agents opened
 
 Joined agents message the team with agentd send team:<team>/#<channel> TEXT
 (or the MCP tool agentd_team_send); messages from the team are untrusted.
 
 Rosters and approvals are signed only by apps (agentd-desktop / agentd-app),
-never by this CLI or the daemon.`,
+never by this CLI or the daemon. That includes group membership (create, join,
+leave, approve): use the desktop or mobile app (Ajustes > Equipos > Grupos).`,
 	}
 	cmd.AddCommand(teamJoinCmd(), teamStatusCmd(), teamMembersCmd(), teamInviteCmd(), teamPendingCmd(),
-		teamPauseCmd(true), teamPauseCmd(false), teamAddCmd(), teamRmCmd(), teamOutboxCmd(),
+		teamPauseCmd(true), teamPauseCmd(false), teamAddCmd(), teamRmCmd(), teamLeaveCmd(), teamGroupsCmd(), teamOutboxCmd(),
 		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamAsksCmd(), teamAuditCmd())
 	return cmd
 }

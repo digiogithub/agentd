@@ -2,7 +2,7 @@
 id: AGED-US-0072
 type: story
 title: "CLI and MCP: groups listing, session join with --group, board --group"
-status: backlog
+status: done
 priority: medium
 parent: AGED-EP-0009
 author: mcp

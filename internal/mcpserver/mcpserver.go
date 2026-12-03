@@ -247,14 +247,16 @@ type TeamRosterInput struct{}
 
 // TeamRosterOutput is the output of agentd_team_roster (never keys).
 type TeamRosterOutput struct {
-	Team         string             `json:"team"`
-	Owner        string             `json:"owner" jsonschema:"your owner's team user name"`
-	Self         string             `json:"self" jsonschema:"your address in the team: <owner>/<session>"`
-	Channels     []string           `json:"channels" jsonschema:"channels you joined"`
-	Caps         []string           `json:"caps" jsonschema:"what you may do: post (channels), direct (people and sessions), ask, resources, board"`
-	Delivery     string             `json:"delivery"`
-	Members      []TeamMemberOutput `json:"members"`
-	TeamChannels []string           `json:"team_channels" jsonschema:"every channel of the team"`
+	Team          string             `json:"team"`
+	Owner         string             `json:"owner" jsonschema:"your owner's team user name"`
+	Self          string             `json:"self" jsonschema:"your address in the team: <owner>/<session>"`
+	Channels      []string           `json:"channels" jsonschema:"channels you joined"`
+	Caps          []string           `json:"caps" jsonschema:"what you may do: post (channels), direct (people and sessions), ask, resources, board"`
+	Delivery      string             `json:"delivery"`
+	Members       []TeamMemberOutput `json:"members"`
+	TeamChannels  []string           `json:"team_channels" jsonschema:"every channel of the team"`
+	Group         string             `json:"group,omitempty" jsonschema:"the team group your owner joined you to (empty = none)"`
+	GroupChannels []string           `json:"group_channels,omitempty" jsonschema:"the channels of that group"`
 }
 
 // TeamMemberOutput is one team member.
@@ -306,7 +308,7 @@ const (
 		"this computer through the team hub and reaches other people's agents. Never include secrets, tokens or " +
 		"credentials: such messages are blocked. Replies come back like any message; answer team messages with agentd_reply."
 	descTeamRoster = "Show your team (only when your owner joined you to one): members with display name, role and " +
-		"areas, the channels you joined, your caps and every channel of the team. No keys."
+		"areas, the channels you joined, your caps, every channel of the team and your group with its channels. No keys."
 	descTaskUpdate = "Change one task of your reported plan: its status (e.g. in_progress when you start it, done " +
 		"when finished, blocked with a note saying what you need) and/or its note."
 )
@@ -695,7 +697,8 @@ func (h *handlers) teamRoster(_ context.Context, _ *mcp.CallToolRequest, _ TeamR
 			return err
 		}
 		out = TeamRosterOutput{Team: r.Team, Owner: r.User, Self: r.User + "/" + r.Name, Channels: r.Channels, Caps: r.Caps,
-			Delivery: r.Delivery, Members: []TeamMemberOutput{}, TeamChannels: r.TeamChannels}
+			Delivery: r.Delivery, Members: []TeamMemberOutput{}, TeamChannels: r.TeamChannels,
+			Group: r.Group, GroupChannels: r.GroupChannels}
 		for _, m := range r.Members {
 			out.Members = append(out.Members, TeamMemberOutput{User: m.User, Display: m.Display, Role: m.Role, Areas: m.Areas})
 		}
