@@ -202,13 +202,13 @@ func leaseReleaseCmd() *cobra.Command {
 }
 
 func leaseRespondCmd() *cobra.Command {
-	var teamName string
+	var teamName, sessionName string
 	cmd := &cobra.Command{
 		Use:   "respond LEASE release|eta MINUTES|refuse",
-		Short: "Answer a request to give up a lease you hold",
+		Short: "Answer a request to give up a lease you hold (a human: --session names the holder)",
 		Args:  cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a := proto.TeamLeaseRespondArgs{Team: teamName, Lease: args[0], Answer: args[1]}
+			a := proto.TeamLeaseRespondArgs{Team: teamName, Name: sessionName, Lease: args[0], Answer: args[1]}
 			switch {
 			case a.Answer == "eta" && len(args) == 3:
 				n, err := strconv.Atoi(args[2])
@@ -231,6 +231,7 @@ func leaseRespondCmd() *cobra.Command {
 			})
 		},
 	}
+	cmd.Flags().StringVar(&sessionName, "session", "", "answer as the owner for this local session that holds the lease")
 	cmd.Flags().StringVar(&teamName, "team", "", "team (default: the session's team)")
 	return cmd
 }

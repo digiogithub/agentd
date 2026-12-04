@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/digiogithub/agentd/internal/config"
 	"github.com/digiogithub/agentd/internal/delivery"
 	"github.com/digiogithub/agentd/internal/proto"
 	"github.com/digiogithub/agentd/internal/relayclient"
@@ -419,6 +420,12 @@ func (s *Server) teamLeaseRespond(ctx context.Context, who caller, a proto.TeamL
 	if !team.ValidLeaseAnswer(a.Answer) {
 		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeInvalid, "%s: answer must be release, eta or refuse", op)
 	}
+	if !who.session {
+		return s.teamLeaseRespondByOwner(ctx, who, a)
+	}
+	if a.Name != "" && a.Name != who.id {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeForbidden, "%s: a session answers only for itself", op)
+	}
 	l, tun, err := s.teamLeaseSession(who, op, a.Team)
 	if err != nil {
 		return proto.TeamLeaseStateResult{}, err
@@ -431,6 +438,79 @@ func (s *Server) teamLeaseRespond(ctx context.Context, who caller, a proto.TeamL
 	s.teamAudit("lease_respond", map[string]any{"team": l.name, "session": who.id, "lease": a.Lease, "answer": a.Answer,
 		"eta_minutes": a.ETAMinutes})
 	return proto.TeamLeaseStateResult{Team: l.name, Lease: res.Lease, Resource: res.Resource, State: res.State}, nil
+}
+
+// teamLeaseRespondByOwner answers a request to give a lease up for the local
+// running session a.Name that holds it: the caller is the owner (a human on
+// the socket, or an owner relay device already gated on scope and session
+// globs). The hub checks that the session holds the lease; the session is
+// told what its owner answered.
+func (s *Server) teamLeaseRespondByOwner(ctx context.Context, who caller, a proto.TeamLeaseRespondArgs) (proto.TeamLeaseStateResult, error) {
+	const op = proto.OpTeamLeaseRespond
+	if a.Name == "" {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeInvalid, "%s: name (the session that holds the lease) is required", op)
+	}
+	if who.dev != nil && (who.dev.Kind != relayDeviceKindOwner || !who.dev.atLeast(config.RelayScopeOperate) || !who.dev.allows(a.Name)) {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeForbidden, "%s: this device may not answer for %s", op, a.Name)
+	}
+	e, err := s.lookup(a.Name)
+	if err != nil {
+		return proto.TeamLeaseStateResult{}, err
+	}
+	if e.sess.State() == session.StateExited {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeExited, "%s: session %s has exited", op, a.Name)
+	}
+	j := s.teamJoinOf(a.Name)
+	if j == nil {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeForbidden, "%s: %s is not joined to a team", op, a.Name)
+	}
+	if a.Team != "" && a.Team != j.Team {
+		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeForbidden, "%s: %s is not joined to team %s", op, a.Name, a.Team)
+	}
+	l, err := s.teamPick(j.Team)
+	if err != nil {
+		return proto.TeamLeaseStateResult{}, err
+	}
+	tun, err := l.liveTunnel()
+	if err != nil {
+		return proto.TeamLeaseStateResult{}, err
+	}
+	fields := map[string]any{"team": l.name, "session": a.Name, "lease": a.Lease, "answer": a.Answer, "eta_minutes": a.ETAMinutes,
+		"via": who.via}
+	if who.dev != nil {
+		fields["device"] = who.dev.ID
+	}
+	var res team.LeaseStateResult
+	if err := teamHubCall(ctx, tun, team.OpLeaseRespond, team.LeaseRespondArgs{Lease: a.Lease, Session: a.Name, Answer: a.Answer,
+		ETAMinutes: a.ETAMinutes}, &res); err != nil {
+		fields["code"] = proto.CodeOf(err)
+		s.teamAudit("team_lease_respond_by_owner_refused", fields)
+		return proto.TeamLeaseStateResult{}, err
+	}
+	s.teamAudit("team_lease_respond_by_owner", fields)
+	s.Log.Info("team lease answered by owner", "team", l.name, "session", a.Name, "lease", a.Lease, "answer", a.Answer)
+	s.teamLeaseNotice(ctx, l, a.Name, "lease/"+a.Lease+"/owner_answer/"+strconv.FormatInt(time.Now().UnixNano(), 36), res.Resource,
+		teamLeaseOwnerNotice(res.Resource, a.Lease, l.user(), a.Answer, a.ETAMinutes, res.State))
+	return proto.TeamLeaseStateResult{Team: l.name, Lease: res.Lease, Resource: res.Resource, State: res.State}, nil
+}
+
+// teamLeaseOwnerNotice tells a session what its owner answered for it.
+func teamLeaseOwnerNotice(resource, lease, owner, answer string, etaMinutes int, state string) string {
+	head := "[agentd team lease " + resource + " answered by owner] "
+	who := "Your owner"
+	if owner != "" {
+		who += " @" + owner
+	}
+	switch answer {
+	case team.LeaseAnswerRelease:
+		return head + who + " answered for you: RELEASE lease " + lease + " on resource " + resource + " (now " + state + "). " +
+			"Stop using the resource now; acquire it again (agentd_lease_acquire) if you still need it."
+	case team.LeaseAnswerETA:
+		return head + who + " answered for you: you will give up lease " + lease + " on resource " + resource + " in about " +
+			strconv.Itoa(etaMinutes) + " minutes. Finish up and release it (agentd_lease_release) within that time."
+	}
+	return head + who + " answered for you: REFUSE to give up lease " + lease + " on resource " + resource + ". " +
+		"Keep working with it; the requester's owner and the resource's stewards are told."
 }
 
 // teamLeasesOp lists leases: humans any team linked (Name narrows to one

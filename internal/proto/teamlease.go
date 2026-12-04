@@ -20,7 +20,7 @@ const (
 	OpTeamLeaseAcquireAll = "team_lease_acquire_all" // TeamLeaseAcquireAllArgs → TeamLeaseAllResult
 	OpTeamLeaseRenew      = "team_lease_renew"       // TeamLeaseRefArgs → TeamLease
 	OpTeamLeaseRelease    = "team_lease_release"     // TeamLeaseRefArgs → TeamLeaseStateResult
-	OpTeamLeaseRespond    = "team_lease_respond"     // TeamLeaseRespondArgs → TeamLeaseStateResult
+	OpTeamLeaseRespond    = "team_lease_respond"     // TeamLeaseRespondArgs → TeamLeaseStateResult (sessions; owners with Name)
 	// OpTeamLeases lists held leases and queues (humans, owner relay devices
 	// with scope >= operate not limited to sessions, and joined sessions):
 	// TeamLeasesArgs → TeamLeasesResult.
@@ -98,9 +98,14 @@ type TeamLeaseRefArgs struct {
 }
 
 // TeamLeaseRespondArgs answers a request to give a held lease up: release,
-// eta (ETAMinutes 1..1440) or refuse.
+// eta (ETAMinutes 1..1440) or refuse. A joined session answers for itself
+// (Name empty or its own name). The owner may answer for its session: a human
+// on the socket or an owner relay device (scope >= operate, Name within its
+// session globs) names the local running session that holds the lease in
+// Name (audited as team_lease_respond_by_owner; the session gets a notice).
 type TeamLeaseRespondArgs struct {
 	Team       string `json:"team,omitempty"`
+	Name       string `json:"name,omitempty"`
 	Lease      string `json:"lease"`
 	Answer     string `json:"answer"`
 	ETAMinutes int    `json:"eta_minutes,omitempty"`

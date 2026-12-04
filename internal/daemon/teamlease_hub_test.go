@@ -205,3 +205,62 @@ func TestTeamLeaseNegotiationAndForce(t *testing.T) {
 	}
 	waitInbox(t, x.ca, "api", "[agentd team lease db granted]")
 }
+
+// TestTeamLeaseRespondByOwner: the owner (a human on the socket) answers a
+// request for the session that holds the lease; the session is told, the hub
+// lists the request fields, and nobody else may answer for it.
+func TestTeamLeaseRespondByOwner(t *testing.T) {
+	x := startLeaseTeam(t)
+	first, err := x.api.TeamLeaseAcquire(proto.TeamLeaseAcquireArgs{TeamLeaseReq: proto.TeamLeaseReq{Resource: "db", Purpose: "migration"}})
+	if err != nil || first.Queued {
+		t.Fatalf("api acquire %+v %v", first, err)
+	}
+	if _, err := x.web2.TeamLeaseAcquire(proto.TeamLeaseAcquireArgs{TeamLeaseReq: proto.TeamLeaseReq{Resource: "db", Purpose: "tests"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitInbox(t, x.ca, "api", "[agentd team lease db requested]")
+	ls := heldLeases(t, x.ca)
+	if len(ls) != 1 || ls[0].RequestedAt == "" || ls[0].Escalated != "" || ls[0].EscalatedAt != "" {
+		t.Fatalf("request fields %+v", ls)
+	}
+
+	// A session cannot name another session; a human needs a name; the name
+	// must be the holder.
+	if _, err := x.web.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "api", Lease: first.Lease, Answer: "release"}); client.ErrorCode(err) != proto.CodeForbidden {
+		t.Fatalf("session naming another: %v", err)
+	}
+	if _, err := x.ca.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Lease: first.Lease, Answer: "release"}); client.ErrorCode(err) != proto.CodeInvalid {
+		t.Fatalf("human without name: %v", err)
+	}
+	if _, err := x.ca.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "nope", Lease: first.Lease, Answer: "release"}); client.ErrorCode(err) != proto.CodeNotFound {
+		t.Fatalf("unknown session: %v", err)
+	}
+	if _, err := x.ca.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "api", Lease: first.Lease, Answer: "maybe"}); client.ErrorCode(err) != proto.CodeInvalid {
+		t.Fatalf("bad answer: %v", err)
+	}
+	if _, err := x.cb.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "web", Lease: first.Lease, Answer: "release"}); err == nil {
+		t.Fatal("beto answered for a lease his session does not hold")
+	}
+
+	// ETA: the hub records it and the session gets a notice.
+	st, err := x.ca.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "api", Lease: first.Lease, Answer: "eta", ETAMinutes: 5})
+	if err != nil || st.State != team.LeaseHeldState {
+		t.Fatalf("eta by owner %+v %v", st, err)
+	}
+	m := waitInbox(t, x.ca, "api", "[agentd team lease db answered by owner]")
+	if m.Kind != "team_notice" || !strings.Contains(m.Body, "5 minutes") || !strings.Contains(m.Body, "@ana") {
+		t.Fatalf("notice %+v", m)
+	}
+	if l := heldLeases(t, x.ca); len(l) != 1 || l[0].Answer != "eta" || l[0].ETA == "" {
+		t.Fatalf("lease after eta %+v", l)
+	}
+
+	// Release by the owner: the waiter is granted.
+	if st, err := x.ca.TeamLeaseRespond(proto.TeamLeaseRespondArgs{Name: "api", Lease: first.Lease, Answer: "release"}); err != nil || st.State != team.LeaseReleasedState {
+		t.Fatalf("release by owner %+v %v", st, err)
+	}
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		l := heldLeases(t, x.ca)
+		return len(l) == 1 && l[0].Holder.User == "beto"
+	}, "web granted after the owner's release", nil)
+}
