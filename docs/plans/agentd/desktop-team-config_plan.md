@@ -7,8 +7,8 @@ or browse for the push credentials file.
 
 ## Decisions
 - Wire contract `internal/proto/config.go`: ops `config_get` / `config_set`, feature `config_edit`.
-- The daemon rewrites only the [relay], [push] and [team.<name>] tables (text splice, rest of the file and its
-  comments kept), backup `config.toml.bak` (0600), new file must load (`config.Load`) before the atomic rename,
+- The daemon rewrites only the [relay], [push] and [team.<name>] tables (in-place key merge: every comment kept, also inside
+  the managed tables; José 2026-12-04 "conserva los comentarios del toml"), backup `config.toml.bak` (0600), new file must load (`config.Load`) before the atomic rename,
   mode kept (0600 when new). No new TOML library.
 - Secrets never returned. A join token typed in the app goes to `join_token_file` (default
   `~/.config/agentd/relay-join-token`, 0600), never inline. Push credentials JSON validated as a service account

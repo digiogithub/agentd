@@ -64,7 +64,7 @@ func TestRewriteTablesReplacesAndAppends(t *testing.T) {
 	s := string(out)
 	for _, want := range []string{
 		"# agentd config\n[run]\nlog_max_mb = 10 # keep logs small\n",
-		"[relay]\nenabled = true\nurl = \"https://r2.example.com\"\njoin_token_file = \"~/.config/agentd/relay-join-token\"\n\n# Profiles below.\n[profiles.claude]",
+		"[relay]\n# the relay\nenabled = true\nurl = \"https://r2.example.com\"\njoin_token_file = \"~/.config/agentd/relay-join-token\"\n\n# Profiles below.\n[profiles.claude]",
 		"note = \"\"\"\n[push]\nnot a header\n\"\"\"\n",
 		"[team.acme]\ndelivery = \"all\"\n\n[push]",
 		"[push]\nenabled = true\non = [\"question\"]\ndebounce = \"1m0s\"\n",
@@ -74,8 +74,8 @@ func TestRewriteTablesReplacesAndAppends(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "inline-secret") || strings.Contains(s, "# the relay") {
-		t.Errorf("old relay body kept:\n%s", s)
+	if strings.Contains(s, "inline-secret") || strings.Contains(s, "relay.example.com") {
+		t.Errorf("old relay values kept:\n%s", s)
 	}
 }
 
@@ -157,7 +157,7 @@ func TestEditFileBackupModeAndLoad(t *testing.T) {
 		t.Fatalf("team = %+v", c2.Team["acme"])
 	}
 	b, _ := os.ReadFile(p)
-	if !strings.HasPrefix(string(b), "# mine\n[run]\nlog_max_mb = 7\n\n[push]\nenabled = true\n") {
+	if !strings.HasPrefix(string(b), "# mine\n[run]\nlog_max_mb = 7\n\n[push]\nenabled = true # old\n") {
 		t.Fatalf("file:\n%s", b)
 	}
 	// Second edit changes only the team; push stays as written.
@@ -215,5 +215,69 @@ func TestPushReasonsMatchValidation(t *testing.T) {
 		if !pushReasons[r] {
 			t.Fatalf("%q not accepted", r)
 		}
+	}
+}
+
+func TestRewriteTablesKeepsComments(t *testing.T) {
+	doc := `# top
+[push]
+# Push through FCM.
+enabled = false   # off for now
+credentials_file = "~/fcm.json" # service account
+# Reasons that notify:
+on = [
+  "question", # agents asking
+  "permission",
+]
+debounce = "30s"
+custom_note = "unknown key stays"
+
+# Teams below.
+[team.acme]
+# Acme team
+delivery = "digest" # quiet
+`
+	out, err := RewriteTables([]byte(doc), TableEdit{
+		Push:  &PushConfig{Enabled: true, CredentialsFile: "~/fcm.json", On: []string{"question", "permission"}, Debounce: Duration(30 * time.Second), AndroidMode: "notification", HostLabel: "estudio"},
+		Teams: map[string]TeamConfig{"acme": {Delivery: "all", Outbound: "auto"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `# top
+[push]
+# Push through FCM.
+enabled = true   # off for now
+credentials_file = "~/fcm.json" # service account
+# Reasons that notify:
+on = [
+  "question", # agents asking
+  "permission",
+]
+debounce = "30s"
+custom_note = "unknown key stays"
+host_label = "estudio"
+
+# Teams below.
+[team.acme]
+# Acme team
+delivery = "all" # quiet
+`
+	if string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+	// Removing a key drops only its line.
+	out, err = RewriteTables(out, TableEdit{Push: &PushConfig{Enabled: true, CredentialsFile: "~/fcm.json", On: []string{"question"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, w := range []string{"# Push through FCM.\n", "enabled = true   # off for now\n", "# Reasons that notify:\non = [\"question\"]\n", "custom_note", "# Acme team\n"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("missing %q in:\n%s", w, s)
+		}
+	}
+	if strings.Contains(s, "debounce") && !strings.Contains(s, "debounce = \"30s\"") || strings.Contains(s, "host_label") {
+		t.Errorf("removed keys kept:\n%s", s)
 	}
 }

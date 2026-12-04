@@ -2,10 +2,11 @@ package config
 
 // Text editing of config.toml for ops config_get / config_set: only the
 // [relay], [push] and [team.<name>] tables are rewritten; everything else in
-// the file (other tables, comments, layout) is kept byte for byte. No TOML
-// writer library: the file is split into tables with a small lexer that knows
-// strings, comments and multi-line arrays, the managed blocks are replaced by
-// generated text, and the result is checked twice before it replaces the old
+// the file (other tables, comments, layout) is kept byte for byte, and inside
+// a managed table only the values of the keys this editor owns change (their
+// lines' comments, the other lines and unknown keys are kept). No TOML writer
+// library: the file is split into tables and statements with a small lexer
+// that knows strings, comments and multi-line arrays, and the result is checked twice before it replaces the old
 // file: every other key decodes exactly as before, and the managed tables
 // read back (through Load) as intended.
 
@@ -249,12 +250,10 @@ func isBareKeyByte(c byte) bool {
 }
 
 // block is the byte range of one table: its header line through the line
-// before the next header. keep is where trailing blank/comment lines start
-// (they usually describe the next table and are kept on a rewrite).
+// before the next header.
 type block struct {
 	h          tomlHeader
 	start, end int
-	keep       int
 }
 
 func splitBlocks(doc []byte, hs []tomlHeader) []block {
@@ -264,34 +263,9 @@ func splitBlocks(doc []byte, hs []tomlHeader) []block {
 		if i+1 < len(hs) {
 			end = hs[i+1].start
 		}
-		out[i] = block{h: h, start: h.start, end: end, keep: trailingTrivia(doc, h.start, end)}
+		out[i] = block{h: h, start: h.start, end: end}
 	}
 	return out
-}
-
-// trailingTrivia returns the start of the run of blank and comment lines at
-// the end of doc[start:end] (never before the header line's end).
-func trailingTrivia(doc []byte, start, end int) int {
-	first := bytes.IndexByte(doc[start:end], '\n')
-	if first < 0 {
-		return end
-	}
-	min := start + first + 1
-	pos := end
-	for pos > min {
-		// The line ending at pos (exclusive).
-		ls := bytes.LastIndexByte(doc[min:pos-1], '\n')
-		lineStart := min
-		if ls >= 0 {
-			lineStart = min + ls + 1
-		}
-		line := strings.TrimSpace(string(doc[lineStart:pos]))
-		if line != "" && !strings.HasPrefix(line, "#") {
-			break
-		}
-		pos = lineStart
-	}
-	return pos
 }
 
 // RewriteTables returns doc with the tables named by e replaced (appended at
@@ -311,14 +285,14 @@ func RewriteTables(doc []byte, e TableEdit) ([]byte, error) {
 
 	type repl struct {
 		keys []string
-		text string
+		spec tableSpec
 	}
 	var repls []repl
 	if e.Relay != nil {
-		repls = append(repls, repl{[]string{"relay"}, relayTable(*e.Relay)})
+		repls = append(repls, repl{[]string{"relay"}, relaySpec(*e.Relay)})
 	}
 	if e.Push != nil {
-		repls = append(repls, repl{[]string{"push"}, pushTable(*e.Push)})
+		repls = append(repls, repl{[]string{"push"}, pushSpec(*e.Push)})
 	}
 	names := make([]string, 0, len(e.Teams))
 	for n := range e.Teams {
@@ -329,7 +303,7 @@ func RewriteTables(doc []byte, e TableEdit) ([]byte, error) {
 	}
 	slices.Sort(names)
 	for _, n := range names {
-		repls = append(repls, repl{[]string{"team", n}, teamTable(n, e.Teams[n])})
+		repls = append(repls, repl{[]string{"team", n}, teamSpec(n, e.Teams[n])})
 	}
 
 	// Locate each edited table; a sub-table or array of one of them is not
@@ -376,30 +350,37 @@ func RewriteTables(doc []byte, e TableEdit) ([]byte, error) {
 		}
 	}
 
-	// Build the new document.
+	// Build the new document: existing tables are merged in place (comments
+	// kept), missing ones appended.
 	var out bytes.Buffer
 	last = 0
-	byBlock := map[int]string{}
+	byBlock := map[int]tableSpec{}
 	var appendText []string
 	for ri, r := range repls {
 		if idx[ri] >= 0 {
-			byBlock[idx[ri]] = r.text
+			byBlock[idx[ri]] = r.spec
 		} else {
-			appendText = append(appendText, r.text)
+			appendText = append(appendText, r.spec.text())
 		}
 	}
 	for bi, b := range blocks {
-		text, ok := byBlock[bi]
+		spec, ok := byBlock[bi]
 		if !ok {
 			continue
 		}
-		out.Write(doc[last:b.start])
-		out.WriteString(text)
-		if b.keep < b.end {
-			out.Write(doc[b.keep:b.end])
-		} else if b.end < len(doc) {
-			out.WriteString("\n") // keep a blank line before the next table
+		bodyStart := b.end
+		if nl := bytes.IndexByte(doc[b.start:b.end], '\n'); nl >= 0 {
+			bodyStart = b.start + nl + 1
 		}
+		body, err := mergeTable(doc, bodyStart, b.end, spec)
+		if err != nil {
+			return nil, fmt.Errorf("%w: [%s]: %v; edit the file by hand", ErrUnmanageable, strings.Join(b.h.keys, "."), err)
+		}
+		out.Write(doc[last:bodyStart])
+		if bodyStart == b.end && b.end > 0 && doc[b.end-1] != '\n' {
+			out.WriteByte('\n') // header on the last line without a newline
+		}
+		out.Write(body)
 		last = b.end
 	}
 	out.Write(doc[last:])
@@ -521,23 +502,68 @@ func tomlKey(k string) string {
 	return k
 }
 
-type tableWriter struct{ b strings.Builder }
+// kv is one key = value line of a managed table; val is TOML text.
+type kv struct{ key, val string }
 
-func (w *tableWriter) str(k, v string) {
+// tableSpec is the generated content of one managed table: its header, the
+// keys this editor owns (any other key in the table is left alone), the
+// wanted key/values and the values that equal the defaults (a key absent from
+// the file whose wanted value is its default is not added).
+type tableSpec struct {
+	header   string
+	known    []string
+	pairs    []kv
+	defaults map[string]string
+	always   map[string]bool // written even when equal to the default
+}
+
+func (t tableSpec) text() string {
+	var b strings.Builder
+	b.WriteString(t.header + "\n")
+	for _, p := range t.pairs {
+		if !t.always[p.key] && t.defaults[p.key] == p.val {
+			continue
+		}
+		fmt.Fprintf(&b, "%s = %s\n", p.key, p.val)
+	}
+	return b.String()
+}
+
+type pairWriter struct{ out []kv }
+
+func (w *pairWriter) str(k, v string) {
 	if v != "" {
-		fmt.Fprintf(&w.b, "%s = %s\n", k, tomlString(v))
+		w.out = append(w.out, kv{k, tomlString(v)})
 	}
 }
-func (w *tableWriter) boolean(k string, v bool) { fmt.Fprintf(&w.b, "%s = %t\n", k, v) }
-func (w *tableWriter) dur(k string, d Duration) {
+func (w *pairWriter) boolean(k string, v bool) { w.out = append(w.out, kv{k, fmt.Sprintf("%t", v)}) }
+func (w *pairWriter) dur(k string, d Duration) {
 	if d != 0 {
 		w.str(k, time.Duration(d).String())
 	}
 }
+func (w *pairWriter) strs(k string, v []string) {
+	if len(v) > 0 {
+		w.out = append(w.out, kv{k, tomlStrings(v)})
+	}
+}
 
-func relayTable(r RelayConfig) string {
-	var w tableWriter
-	w.b.WriteString("[relay]\n")
+func pairMap(ps []kv) map[string]string {
+	m := make(map[string]string, len(ps))
+	for _, p := range ps {
+		m[p.key] = p.val
+	}
+	return m
+}
+
+var (
+	relayKeys = []string{"enabled", "url", "label", "join_token", "join_token_env", "join_token_file", "max_scope", "max_devices"}
+	pushKeys  = []string{"enabled", "credentials_file", "on", "include_preview", "debounce", "host_label", "android_mode"}
+	teamKeys  = []string{"enabled", "delivery", "outbound", "digest_interval", "secret_patterns"}
+)
+
+func relayPairs(r RelayConfig) []kv {
+	var w pairWriter
 	w.boolean("enabled", r.Enabled)
 	w.str("url", r.URL)
 	w.str("label", r.Label)
@@ -546,41 +572,284 @@ func relayTable(r RelayConfig) string {
 	w.str("join_token_file", r.JoinTokenFile)
 	w.str("max_scope", r.MaxScope)
 	if r.MaxDevices > 0 {
-		fmt.Fprintf(&w.b, "max_devices = %d\n", r.MaxDevices)
+		w.out = append(w.out, kv{"max_devices", fmt.Sprintf("%d", r.MaxDevices)})
 	}
-	return w.b.String()
+	return w.out
 }
 
-func pushTable(p PushConfig) string {
-	var w tableWriter
-	w.b.WriteString("[push]\n")
+func relaySpec(r RelayConfig) tableSpec {
+	return tableSpec{header: "[relay]", known: relayKeys, pairs: relayPairs(r), always: map[string]bool{"enabled": true}}
+}
+
+func pushPairs(p PushConfig) []kv {
+	var w pairWriter
 	w.boolean("enabled", p.Enabled)
 	w.str("credentials_file", p.CredentialsFile)
-	if len(p.On) > 0 {
-		fmt.Fprintf(&w.b, "on = %s\n", tomlStrings(p.On))
-	}
-	if p.IncludePreview {
-		w.boolean("include_preview", true)
-	}
+	w.strs("on", p.On)
+	w.boolean("include_preview", p.IncludePreview)
 	w.dur("debounce", p.Debounce)
 	w.str("host_label", p.HostLabel)
 	w.str("android_mode", p.AndroidMode)
-	return w.b.String()
+	return w.out
 }
 
-func teamTable(name string, t TeamConfig) string {
-	var w tableWriter
-	fmt.Fprintf(&w.b, "[team.%s]\n", tomlKey(name))
+func pushSpec(p PushConfig) tableSpec {
+	var d PushConfig
+	d.applyDefaults()
+	return tableSpec{header: "[push]", known: pushKeys, pairs: pushPairs(p), defaults: pairMap(pushPairs(d)), always: map[string]bool{"enabled": true}}
+}
+
+func teamPairs(t TeamConfig) []kv {
+	var w pairWriter
 	if t.Enabled != nil {
 		w.boolean("enabled", *t.Enabled)
 	}
 	w.str("delivery", t.Delivery)
 	w.str("outbound", t.Outbound)
 	w.dur("digest_interval", t.DigestInterval)
-	if len(t.SecretPatterns) > 0 {
-		fmt.Fprintf(&w.b, "secret_patterns = %s\n", tomlStrings(t.SecretPatterns))
+	w.strs("secret_patterns", t.SecretPatterns)
+	return w.out
+}
+
+func teamSpec(name string, t TeamConfig) tableSpec {
+	var d TeamConfig
+	d.applyDefaults()
+	return tableSpec{header: "[team." + tomlKey(name) + "]", known: teamKeys, pairs: teamPairs(t), defaults: pairMap(teamPairs(d)), always: map[string]bool{"enabled": true}}
+}
+
+// stmt is one key = value statement inside a table body: the byte ranges of
+// the whole statement (line start through its newline), of the value text and
+// of the key as written.
+type stmt struct {
+	key              string // unquoted key ("" for dotted or unparsable keys)
+	start, end       int
+	valStart, valEnd int
+}
+
+// scanStatements returns the key/value statements of doc[from:to] (a table
+// body: no headers inside). Comments and blank lines are not statements.
+func scanStatements(doc []byte, from, to int) ([]stmt, error) {
+	var out []stmt
+	i := from
+	for i < to {
+		ls := i
+		j := i
+		for j < to && (doc[j] == ' ' || doc[j] == '\t') {
+			j++
+		}
+		if j >= to || doc[j] == '\n' || doc[j] == '\r' || doc[j] == '#' {
+			nl := bytes.IndexByte(doc[j:to], '\n')
+			if nl < 0 {
+				i = to
+			} else {
+				i = j + nl + 1
+			}
+			continue
+		}
+		eq := -1
+		k := j
+		for k < to && doc[k] != '\n' {
+			if doc[k] == '"' || doc[k] == '\'' {
+				q := doc[k]
+				k++
+				for k < to && doc[k] != q && doc[k] != '\n' {
+					if q == '"' && doc[k] == '\\' {
+						k++
+					}
+					k++
+				}
+			} else if doc[k] == '=' {
+				eq = k
+				break
+			}
+			k++
+		}
+		if eq < 0 {
+			return nil, errors.New("line without '=' in a managed table")
+		}
+		key := strings.TrimSpace(string(doc[j:eq]))
+		if len(key) >= 2 && (key[0] == '"' && key[len(key)-1] == '"' || key[0] == '\'' && key[len(key)-1] == '\'') {
+			key = key[1 : len(key)-1]
+		} else if strings.ContainsAny(key, ". \t") {
+			key = ""
+		}
+		v := eq + 1
+		for v < to && (doc[v] == ' ' || doc[v] == '\t') {
+			v++
+		}
+		vEnd, lineEnd, err := scanValue(doc, v, to)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, stmt{key: key, start: ls, end: lineEnd, valStart: v, valEnd: vEnd})
+		i = lineEnd
 	}
-	return w.b.String()
+	return out, nil
+}
+
+// scanValue returns the end of the value starting at v (trailing blanks
+// trimmed, before any comment) and the offset just past its last line.
+func scanValue(doc []byte, v, to int) (int, int, error) {
+	depth := 0
+	i := v
+	lastNonBlank := v
+	for i < to {
+		c := doc[i]
+		switch {
+		case c == '\n':
+			if depth == 0 {
+				return lastNonBlank, i + 1, nil
+			}
+			i++
+			continue
+		case c == '#':
+			nl := bytes.IndexByte(doc[i:to], '\n')
+			if depth == 0 {
+				if nl < 0 {
+					return lastNonBlank, to, nil
+				}
+				return lastNonBlank, i + nl + 1, nil
+			}
+			if nl < 0 {
+				return 0, 0, errors.New("unterminated array")
+			}
+			i += nl
+			continue
+		case bytes.HasPrefix(doc[i:], []byte(`"""`)) || bytes.HasPrefix(doc[i:], []byte(`'''`)):
+			q := doc[i : i+3]
+			end := bytes.Index(doc[i+3:to], q)
+			for end >= 0 && q[0] == '"' && escaped(doc[i+3:], end) {
+				next := bytes.Index(doc[i+3+end+1:to], q)
+				if next < 0 {
+					end = -1
+					break
+				}
+				end = end + 1 + next
+			}
+			if end < 0 {
+				return 0, 0, errors.New("unterminated multi-line string")
+			}
+			i += 3 + end + 3
+			for i < to && doc[i] == q[0] {
+				i++
+			}
+		case c == '"':
+			j := i + 1
+			for j < to && doc[j] != '"' && doc[j] != '\n' {
+				if doc[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j >= to || doc[j] != '"' {
+				return 0, 0, errors.New("unterminated string")
+			}
+			i = j + 1
+		case c == '\'':
+			j := bytes.IndexAny(doc[i+1:to], "'\n")
+			if j < 0 || doc[i+1+j] != '\'' {
+				return 0, 0, errors.New("unterminated literal string")
+			}
+			i += j + 2
+		case c == '[' || c == '{':
+			depth++
+			i++
+		case c == ']' || c == '}':
+			if depth > 0 {
+				depth--
+			}
+			i++
+		default:
+			i++
+		}
+		if c != ' ' && c != '\t' && c != '\r' {
+			lastNonBlank = i
+		}
+	}
+	if depth != 0 {
+		return 0, 0, errors.New("unterminated array or inline table")
+	}
+	return lastNonBlank, to, nil
+}
+
+// sameValue reports whether two TOML value texts decode to the same value.
+func sameValue(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var ma, mb map[string]any
+	if _, err := toml.Decode("v = "+a, &ma); err != nil {
+		return false
+	}
+	if _, err := toml.Decode("v = "+b, &mb); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(ma, mb)
+}
+
+// mergeTable rewrites the body doc[bodyStart:bodyEnd] of an existing table in
+// place: owned keys get their new value (the line's indentation, key spelling,
+// spacing and trailing comment kept; an unchanged value keeps its exact text),
+// owned keys no longer wanted are removed (their line only: comments around
+// them stay), new keys are added after the last statement. Comments, blank
+// lines and keys this editor does not own are kept byte for byte.
+func mergeTable(doc []byte, bodyStart, bodyEnd int, t tableSpec) ([]byte, error) {
+	sts, err := scanStatements(doc, bodyStart, bodyEnd)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, k := range t.known {
+		known[k] = true
+	}
+	want := pairMap(t.pairs)
+	seen := map[string]bool{}
+	var out bytes.Buffer
+	last := bodyStart
+	insertAt := bodyStart
+	for _, st := range sts {
+		insertAt = st.end
+		if st.key == "" || !known[st.key] {
+			continue
+		}
+		if seen[st.key] {
+			return nil, fmt.Errorf("key %q is defined twice", st.key)
+		}
+		seen[st.key] = true
+		out.Write(doc[last:st.start])
+		last = st.end
+		val, ok := want[st.key]
+		switch {
+		case !ok:
+			// Removed: drop the statement.
+		case sameValue(string(doc[st.valStart:st.valEnd]), val):
+			out.Write(doc[st.start:st.end])
+		default:
+			out.Write(doc[st.start:st.valStart])
+			out.WriteString(val)
+			out.Write(doc[st.valEnd:st.end])
+		}
+	}
+	// New keys go after the last statement (before trailing comments).
+	var add strings.Builder
+	for _, p := range t.pairs {
+		if seen[p.key] || (!t.always[p.key] && t.defaults[p.key] == p.val) {
+			continue
+		}
+		fmt.Fprintf(&add, "%s = %s\n", p.key, p.val)
+	}
+	if insertAt < last {
+		insertAt = last
+	}
+	out.Write(doc[last:insertAt])
+	if add.Len() > 0 {
+		if insertAt > 0 && doc[insertAt-1] != '\n' {
+			out.WriteByte('\n')
+		}
+		out.WriteString(add.String())
+	}
+	out.Write(doc[insertAt:bodyEnd])
+	return out.Bytes(), nil
 }
 
 // SameRelay reports whether two [relay] tables hold the same settings.

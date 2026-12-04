@@ -667,8 +667,10 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 - **Config editing** (ops `config_get` / `config_set`, `internal/daemon/configedit.go`, `internal/config/edit.go`, wire
   `internal/proto/config.go`; `info.features` lists `config_edit`; plan `docs/plans/agentd/desktop-team-config_plan.md`): a client
   reads and edits the `[relay]`, `[push]` and `[team.<name>]` tables of config.toml (`Server.ConfigFile`, set by `daemon.Main`).
-  Only those tables are rewritten as text (other tables and comments kept byte for byte; comments inside a rewritten table are
-  lost); keys of an edited table defined elsewhere (dotted keys, inline tables) or sub-tables = `conflict` (`ErrUnmanageable`),
+  Only those tables are edited, in place (`mergeTable`): an owned key's value is replaced keeping its line's indentation, spacing
+  and trailing comment (an unchanged value keeps its exact text, multi-line arrays included), an owned key no longer wanted loses
+  its line only, new keys go after the table's last statement, a key absent from the file whose new value is the default is not
+  added; comments, blank lines, unknown keys and every other table are kept byte for byte; keys of an edited table defined elsewhere (dotted keys, inline tables) or sub-tables = `conflict` (`ErrUnmanageable`),
   nothing written. The new text is validated like `Load`, written to a temp file, loaded and compared, then the old file is copied
   to `config.toml.bak` (0600) and the temp file renamed (mode kept, 0600 when new). `config_get` → `ConfigView` (values with push
   and team defaults applied; `teams` = every table plus linked teams; `apply_needed` = file differs from what the running daemon

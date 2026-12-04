@@ -2,9 +2,9 @@ package proto
 
 // Ops config_get / config_set: read and edit the [relay], [push] and
 // [team.<name>] tables of the daemon's config.toml from a client (the desktop
-// app's Ajustes > Configuración del host). The daemon rewrites only those
-// tables of the file (other tables and their comments are kept; comments
-// inside a rewritten table are lost), keeps a backup (config.toml.bak) and
+// app's Ajustes > Configuración del host). The daemon edits only the values
+// of those tables' keys in place (every comment, blank line, unknown key and
+// other table is kept), keeps a backup (config.toml.bak) and
 // checks that the new file loads before replacing the old one. Changes take
 // effect when the daemon reloads its config: op upgrade (`agentd daemon
 // upgrade`, systemd reload), which keeps the sessions running.
