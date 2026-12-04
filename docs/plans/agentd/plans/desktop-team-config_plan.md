@@ -1,0 +1,5 @@
+---
+created_at: 2026-12-04T16:31:58.526520833Z
+updated_at: 2026-12-04T16:31:58.526520833Z
+---
+See repo docs/plans/agentd/desktop-team-config_plan.md (2026-12-04). Summary: ops config_get/config_set (internal/proto/config.go, feature config_edit) let the desktop edit [relay], [push], [team.*] of config.toml (table splice, backup .bak, validated load, secrets never returned, join token to join_token_file 0600, push credentials JSON validated and written 0600); apply = op upgrade (keeps sessions). Desktop: sidebar area Equipo above Ajustes while a team exists (badge pending + group requests), join-request notifier + Panel card, Ajustes > Configuración del host with drop zone / Examinar for push credentials. Links: [[desktop-team-ux-0.17.3]] [[team-groups-desktop]] [[push-fcm_plan]] [[relay_plan]]

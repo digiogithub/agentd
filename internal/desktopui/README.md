@@ -197,7 +197,22 @@ hardened-runtime binary loads it without `disable-library-validation`: `NATIVES_
 `SIGNING_IDENTITY`/`MACOS_SIGN_IDENTITY` is set), `required` (release builds) or `off`. A binary built
 without the library falls back to MyGo's lookup (executable dir, download into the user cache).
 
-## Equipos (Ajustes > Equipos, `app/teams`, `/settings/teams`)
+## Equipo (sidebar, `app/teams`, `/team`; `/settings/teams` kept)
+
+The sidebar entry `Equipo` sits above Ajustes and shows only while some host has a linked team (`Area.Visible` =
+`app.HasTeams`); its badge is `app.TeamAttention` (pending members and devices of teams where I am admin + group requests
+I own). New pending members/devices raise a desktop notification `Solicitud de acceso` (`Settings.NotifyTeamPending`,
+first load = baseline) and a Panel card with `Revisar` (`app/panel/access.go`), which opens `/team?team=host/team`.
+
+## Configuración del host (`app/hostconfig`, `/settings/config`)
+
+Edits `[relay]`, `[push]` and `[team.<name>]` of each host's config.toml through `Backend.ConfigGet`/`ConfigSet`
+(daemon ops `config_get`/`config_set`), one Guardar per card. The push credentials JSON comes from a drop on the window
+(`Context.OnFileDrop`, wired from the MyGo window in `desktopui.Run`) or `Examinar…` (`PickFile`), is checked as a service
+account locally and sent as `push_credentials`; it is never displayed or logged. `Aplicar ahora` = `Backend.ApplyConfig`
+(op upgrade, sessions kept; local and SSH hosts only). Daemons older than 0.18 = `ErrConfigUnsupported`.
+
+### Team details
 
 Per host with a daemon up (relay devices need `CapTeam`: owner, operate or admin, not session-limited): its linked
 teams (state, role, roster version, members with devices, hosts and areas), `Unirse con enlace` (`TeamJoinLink`),

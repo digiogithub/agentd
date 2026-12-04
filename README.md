@@ -283,6 +283,12 @@ make desktop-run-fake                 # AGENTD_DESKTOP_FAKE=1: sample data, no h
 The mobile app (Android and iOS, Flutter) is a separate project, `agentd-app`, with the same model: SSH only,
 an inbox of sessions across hosts, chat, terminal, mailbox and provisioning.
 
+**Team and host settings.** While you belong to a team, `Equipo` appears in the sidebar above Ajustes: pending members
+and devices are listed first (with a desktop notification when someone asks to join), then members, groups and channels.
+Ajustes > `Configuración del host` edits the `[relay]`, `[push]` and `[team.*]` tables of each host's `config.toml`
+(drop the Firebase service account JSON on the window or pick it with `Examinar…`); `Aplicar ahora` reloads the daemon in
+place without closing sessions. A backup of the previous file is kept as `config.toml.bak`.
+
 ## Herdr clients (Desktop and mobile)
 
 agentd speaks the herdr-core protocol, so the [Herdr](https://herdr.dev) desktop app and the official mobile
