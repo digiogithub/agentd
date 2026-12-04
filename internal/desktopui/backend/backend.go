@@ -272,6 +272,11 @@ type HostStatus struct {
 	Capabilities *Capabilities
 	Sessions     int
 	AgentdVer    string
+	// AsSession is set when the host's daemon resolves this app as one of
+	// its sessions (whoami: process ancestry), not as the human: the app was
+	// started from inside an agent's terminal. Team ops, view_ack and other
+	// human-only ops are refused then. "" = human (or unknown).
+	AsSession string
 }
 
 // Source says where a session runs.

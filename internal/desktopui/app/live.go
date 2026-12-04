@@ -141,6 +141,19 @@ func (l *Live) SweepTeamBoards() {
 // TeamBoardsWatched reports whether the team board stream is running.
 func (l *Live) TeamBoardsWatched() bool { return l.teamBoardCancel != nil }
 
+// LocalAsSession is the session a daemon resolves this app as ("" = the
+// human): the app was started from an agent's terminal. Only this
+// computer's daemon can do that (SSH and relay callers are always the
+// human), so any host reporting it is that one.
+func (l *Live) LocalAsSession() string {
+	for _, h := range l.Hosts {
+		if h.AsSession != "" {
+			return h.AsSession
+		}
+	}
+	return ""
+}
+
 // TeamsOf returns the teams linked on a host (hostID "" = every host).
 func (l *Live) TeamsOf(hostID string) []backend.HostTeam {
 	var out []backend.HostTeam

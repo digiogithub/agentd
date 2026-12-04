@@ -32,6 +32,9 @@ func (r *Root) View(c *ui.Context) {
 		if host != nil {
 			r.titleBar(c, t, host)
 		}
+		if as := a.Live.LocalAsSession(); as != "" {
+			SessionBanner(c, t, as)
+		}
 		ui.Row(c).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			r.sidebar(c, t, all)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
@@ -52,6 +55,17 @@ func (r *Root) View(c *ui.Context) {
 	kit.ToastViewport(c)
 	a.Views.Sweep()
 	a.Live.SweepTeamBoards()
+}
+
+// SessionBanner is the persistent warning shown while the local daemon
+// resolves this app as one of its sessions (see SessionIdentityText).
+func SessionBanner(c *ui.Context, t *kit.Tokens, session string) {
+	text := SessionIdentityText(session)
+	ui.Row(c.Key("as-session")).Padding(10, 16).Gap(10).AlignItems(ui.Center).Background(t.Raised).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Danger).Children(func() {
+		kit.Icon(c, kit.IconError).FontSize(16).TextColor(t.Danger)
+		ui.Text(c, text).FontSize(12.5).LineHeight(1.4).Grow(1).Shrink(1).Selectable().Label("Aviso: " + text)
+	})
 }
 
 func (r *Root) match(route *ui.Route, all []Area) (Area, bool) {

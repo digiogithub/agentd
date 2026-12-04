@@ -157,7 +157,7 @@ func TestAskInlineErrors(t *testing.T) {
 		want string
 	}{
 		{proto.Errorf(proto.CodeConflict, "ask changed"), "La consulta cambió"},
-		{proto.Errorf(proto.CodeForbidden, "not a reviewer"), "No permitido: not a reviewer"},
+		{proto.Errorf(proto.CodeForbidden, "not a reviewer"), "No eres revisor de esta consulta"},
 		{proto.Errorf(proto.CodeInvalid, "ask a1 expired"), "La consulta ha caducado."},
 		{errString("este equipo no tiene registrada la clave de este equipo de escritorio: pide al admin"), "este equipo no tiene registrada la clave"},
 	} {

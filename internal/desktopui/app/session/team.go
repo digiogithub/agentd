@@ -91,7 +91,7 @@ func (v *View) loadTeam(s backend.Session) {
 			}
 			sh.loading = false
 			if err != nil {
-				sh.err = app.ErrorText(err)
+				sh.err = app.TeamErrorText(err)
 				return
 			}
 			sh.groups = gs
@@ -399,7 +399,7 @@ func (v *View) teamLeaveAll(s backend.Session) {
 func (v *View) teamDone(sh *teamSheet, err error, ok string) {
 	sh.busy = false
 	if err != nil {
-		sh.err = app.ErrorText(err)
+		sh.err = app.TeamErrorText(err)
 		return
 	}
 	if v.ts == sh {

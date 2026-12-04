@@ -68,6 +68,8 @@ type fakeDaemon struct {
 	ledger     []team.LedgerEntry
 	pageSize   int
 	groupStmts []json.RawMessage
+	// whoami, when set, is what op whoami answers (else unknown op).
+	whoami *proto.WhoamiResult
 }
 
 func newFakeDaemon(t *testing.T) *fakeDaemon {
@@ -139,6 +141,15 @@ func (f *fakeDaemon) serve(c net.Conn) {
 		switch req.Op {
 		case proto.OpPing:
 			resp, _ = proto.OKResponse(proto.PingResult{Version: "fake-1", Epoch: "E1"})
+		case proto.OpWhoami:
+			f.mu.Lock()
+			w := f.whoami
+			f.mu.Unlock()
+			if w == nil {
+				resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "fake: whoami"))
+			} else {
+				resp, _ = proto.OKResponse(*w)
+			}
 		case proto.OpLs:
 			f.mu.Lock()
 			f.lsCalls++
@@ -462,6 +473,21 @@ func TestSubscribeEventsResyncAndReconnect(t *testing.T) {
 	waitHosts(t, hosts, "agentd version", func(hs []backend.HostStatus) bool {
 		h, _ := hostStatus(hs, "local")
 		return h.AgentdVer == "fake-1" && h.Sessions == 1
+	})
+}
+
+// TestWhoamiSessionReported: a daemon that resolves the app as one of its
+// sessions (started from an agent's terminal) is reported in AsSession.
+func TestWhoamiSessionReported(t *testing.T) {
+	dir := isolate(t)
+	fd := newFakeDaemon(t)
+	fd.whoami = &proto.WhoamiResult{Identity: "claude@agentd", Session: true, Via: "process"}
+	b := newBackend(t, sshOpts(dir, fd.sock))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	waitHosts(t, b.WatchHosts(ctx), "as session", func(hs []backend.HostStatus) bool {
+		h, _ := hostStatus(hs, "local")
+		return h.AgentdVer == "fake-1" && h.AsSession == "claude@agentd"
 	})
 }
 

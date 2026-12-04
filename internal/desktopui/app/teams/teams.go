@@ -185,7 +185,7 @@ func (v *View) load(hostID string) {
 			st := ts
 			tv := &teamView{st: st.TeamStatus, hostKey: st.HostKey, hostLabel: st.HostLabel}
 			if res, e := a.Backend.TeamMembers(ctx, hostID, st.Team); e != nil {
-				tv.rosterErr = app.ErrorText(e)
+				tv.rosterErr = app.TeamErrorText(e)
 			} else if head, e := teamadmin.ParseHead(res); e != nil {
 				tv.rosterErr = e.Error()
 			} else {
@@ -193,13 +193,13 @@ func (v *View) load(hostID string) {
 			}
 			if st.Role == team.RoleAdmin || tv.roster == nil {
 				if p, e := a.Backend.TeamPending(ctx, hostID, st.Team); e != nil {
-					tv.pendingErr = app.ErrorText(e)
+					tv.pendingErr = app.TeamErrorText(e)
 				} else {
 					tv.pending = p
 				}
 			}
 			if ob, e := a.Backend.TeamOutbox(ctx, hostID, st.Team); e != nil {
-				tv.outboxErr = app.ErrorText(e)
+				tv.outboxErr = app.TeamErrorText(e)
 			} else {
 				tv.outbox = ob.Items
 			}
@@ -213,7 +213,7 @@ func (v *View) load(hostID string) {
 		a.Update(func() {
 			d.loading, d.loaded = false, true
 			if err != nil {
-				d.err, d.teams = app.ErrorText(err), nil
+				d.err, d.teams = app.TeamErrorText(err), nil
 				return
 			}
 			d.err, d.teams = "", list
@@ -595,7 +595,7 @@ func (v *View) reviewOutbox(h backend.Host, tv *teamView, it proto.TeamOutboxIte
 // --- actions ---
 
 func (v *View) fail(title string, err error) {
-	v.a.Toasts.Error(title, app.ErrorText(err))
+	v.a.Toasts.Error(title, app.TeamErrorText(err))
 }
 
 func (v *View) registerDevice(h backend.Host, tv *teamView) {
@@ -717,7 +717,7 @@ func (v *View) doJoin(d *dialogState) {
 		a.Update(func() {
 			d.busy = false
 			if err != nil {
-				d.err = app.ErrorText(err)
+				d.err = app.TeamErrorText(err)
 				return
 			}
 			if v.dlg == d {
@@ -775,7 +775,7 @@ func (v *View) doInvite(d *dialogState) {
 		a.Update(func() {
 			d.busy = false
 			if err != nil {
-				d.err = app.ErrorText(err)
+				d.err = app.TeamErrorText(err)
 				return
 			}
 			d.link, d.expiry = res.Link, res.Expires
@@ -873,7 +873,7 @@ func (v *View) doApprove(d *dialogState) {
 		a.Update(func() {
 			d.busy = false
 			if err != nil {
-				d.err = app.ErrorText(err)
+				d.err = app.TeamErrorText(err)
 				var na *teamadmin.NotAdminError
 				if errors.As(err, &na) {
 					d.err = na.Reason
@@ -942,7 +942,7 @@ func (v *View) doGenesis(d *dialogState) {
 			d.busy = false
 			v.loadKey()
 			if err != nil {
-				d.err = app.ErrorText(err)
+				d.err = app.TeamErrorText(err)
 				return
 			}
 			if v.dlg == d {
@@ -1062,7 +1062,7 @@ func (v *View) doChannel(d *dialogState) {
 		a.Update(func() {
 			d.busy = false
 			if err != nil {
-				d.err = app.ErrorText(err)
+				d.err = app.TeamErrorText(err)
 				var na *teamadmin.NotAdminError
 				if errors.As(err, &na) {
 					d.err = na.Reason

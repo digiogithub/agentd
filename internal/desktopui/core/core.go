@@ -403,9 +403,9 @@ func (b *Backend) hostStatuses() []backend.HostStatus {
 		st.Sessions = len(b.shells[h.ID])
 		b.mu.Unlock()
 		if m != nil {
-			n, ver := m.counts()
+			n, ver, as := m.counts()
 			st.Sessions += n
-			st.AgentdVer = ver
+			st.AgentdVer, st.AsSession = ver, as
 		}
 		out = append(out, st)
 	}

@@ -66,12 +66,8 @@ func GroupResultText(state, label, user string) string {
 
 // GroupErrText turns a group action error into the text shown to the user.
 func GroupErrText(err error) string {
-	msg := strings.TrimSpace(err.Error())
-	switch proto.CodeOf(err) {
-	case proto.CodeConflict:
-		return "El grupo cambió o la acción ya no tiene efecto: " + msg
-	case proto.CodeForbidden:
-		return "No permitido: " + msg
+	if proto.CodeOf(err) == proto.CodeConflict {
+		return "El grupo cambió o la acción ya no tiene efecto: pulsa «Actualizar» (detalle: " + strings.TrimSpace(remoteMsg(err)) + ")"
 	}
-	return msg
+	return TeamErrorText(err)
 }

@@ -979,6 +979,17 @@ func (f *Fake) SetRelayScope(id, scope string) {
 	}
 }
 
+// SetAsSession makes the daemon of host id resolve this app as session name
+// ("" = the human again) (tests).
+func (f *Fake) SetAsSession(id, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hostLocked(id); h != nil {
+		h.st.AsSession = name
+		f.publishLocked()
+	}
+}
+
 // FakePassword is the only password the fake accepts.
 const FakePassword = "secret"
 

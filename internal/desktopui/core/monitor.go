@@ -30,12 +30,15 @@ type hostMon struct {
 	sessions map[string]proto.SessionInfo
 	up       bool
 	version  string
-	epoch    string
-	seq      uint64
-	mux      map[backend.Source][]backend.Session
-	views    map[string]map[chan struct{}]struct{}
-	board    boardState
-	team     teamState
+	// asSession is the session the daemon resolves this app as (whoami),
+	// "" for the human.
+	asSession string
+	epoch     string
+	seq       uint64
+	mux       map[backend.Source][]backend.Session
+	views     map[string]map[chan struct{}]struct{}
+	board     boardState
+	team      teamState
 }
 
 var errBye = errors.New("core: daemon closed the event stream")
@@ -108,14 +111,14 @@ func (m *hostMon) stop() { m.cancel() }
 
 func (m *hostMon) kickMux() { kick(m.muxK) }
 
-func (m *hostMon) counts() (int, string) {
+func (m *hostMon) counts() (n int, version, asSession string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	n := len(m.sessions)
+	n = len(m.sessions)
 	for _, l := range m.mux {
 		n += len(l)
 	}
-	return n, m.version
+	return n, m.version, m.asSession
 }
 
 func (m *hostMon) list() []backend.Session {
@@ -188,6 +191,7 @@ func (m *hostMon) setDown() {
 	changed := m.up || len(m.sessions) > 0
 	m.up = false
 	m.version = ""
+	m.asSession = ""
 	m.sessions = map[string]proto.SessionInfo{}
 	m.kickViewsLocked("")
 	m.resetBoardLocked()
@@ -236,6 +240,14 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 		_ = c.Close()
 		return false, err
 	}
+	// Who the daemon thinks we are: started from an agent's terminal, the
+	// process ancestry makes this app that session and every human-only op
+	// (team ops, view_ack) is refused. Best effort: older daemons answer too.
+	asSession := ""
+	if who, err := c.Whoami(); err == nil && who.Session {
+		asSession = who.Identity
+		m.b.log.Warn("the daemon sees this app as a session, not as the human", "host", m.id, "session", who.Identity)
+	}
 	args := proto.SubscribeArgs{}
 	m.mu.Lock()
 	if m.seq > 0 && m.epoch != "" {
@@ -253,6 +265,7 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 	m.mu.Lock()
 	m.up = true
 	m.version = ping.Version
+	m.asSession = asSession
 	m.epoch, m.seq = sub.Info.Epoch, sub.Info.Seq
 	m.sessions = map[string]proto.SessionInfo{}
 	for _, si := range sub.Info.Sessions {

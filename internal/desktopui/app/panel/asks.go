@@ -90,10 +90,8 @@ func askErrText(err error) string {
 		return "La consulta ha caducado."
 	case proto.CodeOf(err) == proto.CodeConflict:
 		return "La consulta cambió: se actualizará en un momento."
-	case proto.CodeOf(err) == proto.CodeForbidden:
-		return "No permitido: " + msg
 	}
-	return msg
+	return app.TeamErrorText(err)
 }
 
 func (v *View) askBlock(c *ui.Context, t *kit.Tokens, label, text string) {

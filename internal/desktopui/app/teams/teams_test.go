@@ -477,3 +477,29 @@ func TestGroupsEmptyState(t *testing.T) {
 	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("labs") })
 	e.Has("Aún no hay grupos.")
 }
+
+// TestSessionIdentityBanner: when the daemon resolves the app as a session
+// (started from an agent's terminal) a persistent banner says what to do.
+func TestSessionIdentityBanner(t *testing.T) {
+	e := open(t, nil)
+	e.F.SetAsSession("estudio", "claude@agentd")
+	if !e.Eventually(3*time.Second, func() bool { return containsText(e, "la sesión «claude@agentd»") }) {
+		t.Fatalf("no banner; texts %q", e.UI.Texts())
+	}
+	if !containsText(e, "menú de aplicaciones") {
+		t.Fatalf("banner without the way out; texts %q", e.UI.Texts())
+	}
+	e.F.SetAsSession("estudio", "")
+	if !e.Eventually(3*time.Second, func() bool { return !containsText(e, "claude@agentd") }) {
+		t.Fatal("banner stays after the identity is human again")
+	}
+}
+
+func containsText(e *apptest.Env, sub string) bool {
+	for _, s := range e.UI.Texts() {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
