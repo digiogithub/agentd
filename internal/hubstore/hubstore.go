@@ -261,6 +261,9 @@ var migrations = []string{
 	);
 	CREATE INDEX group_ledger_accepted ON group_ledger(user, accepted_at);
 	ALTER TABLE joins ADD COLUMN grp TEXT NOT NULL DEFAULT '';`,
+	// v7: leases.escalation = the cause of the last escalation (refused,
+	// unanswered, eta_passed; '' = none), listed with escalated_at.
+	`ALTER TABLE leases ADD COLUMN escalation TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

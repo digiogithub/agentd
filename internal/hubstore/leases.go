@@ -36,10 +36,11 @@ type Lease struct {
 	Answer      string    // holder's answer: release | eta | refuse
 	ETA         time.Time
 	EscalatedAt time.Time
+	Escalation  string // cause of the last escalation ("" = none)
 }
 
 const leaseCols = `id, resource, user, session, host_key, mode, purpose, duration_ms, grp, state, token, ord, requested_at,
-	granted_at, expires_at, ended_at, asked_at, asked_by, answer, eta_at, escalated_at`
+	granted_at, expires_at, ended_at, asked_at, asked_by, answer, eta_at, escalated_at, escalation`
 
 func msOrZero(t time.Time) int64 {
 	if t.IsZero() {
@@ -59,7 +60,7 @@ func scanLease(r interface{ Scan(...any) error }) (Lease, error) {
 	var l Lease
 	var dur, tok, ord, req, gr, exp, end, ask, eta, esc int64
 	if err := r.Scan(&l.ID, &l.Resource, &l.User, &l.Session, &l.HostKey, &l.Mode, &l.Purpose, &dur, &l.Group, &l.State,
-		&tok, &ord, &req, &gr, &exp, &end, &ask, &l.AskedBy, &l.Answer, &eta, &esc); err != nil {
+		&tok, &ord, &req, &gr, &exp, &end, &ask, &l.AskedBy, &l.Answer, &eta, &esc, &l.Escalation); err != nil {
 		return l, err
 	}
 	l.Duration, l.Token, l.Ord = time.Duration(dur)*time.Millisecond, uint64(tok), uint64(ord)
@@ -134,14 +135,14 @@ func (s *Store) ApplyLeases(ctx context.Context, rows []Lease, tokens map[string
 			return fmt.Errorf("%w: lease id, resource, user and state are required", ErrInvalid)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO leases(`+leaseCols+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET state = excluded.state, token = excluded.token, granted_at = excluded.granted_at,
 				expires_at = excluded.expires_at, ended_at = excluded.ended_at, asked_at = excluded.asked_at,
 				asked_by = excluded.asked_by, answer = excluded.answer, eta_at = excluded.eta_at,
-				escalated_at = excluded.escalated_at, host_key = excluded.host_key`,
+				escalated_at = excluded.escalated_at, escalation = excluded.escalation, host_key = excluded.host_key`,
 			l.ID, l.Resource, l.User, l.Session, l.HostKey, l.Mode, l.Purpose, l.Duration.Milliseconds(), l.Group, l.State,
 			int64(l.Token), int64(l.Ord), ms(l.RequestedAt), msOrZero(l.GrantedAt), msOrZero(l.ExpiresAt), msOrZero(l.EndedAt),
-			msOrZero(l.AskedAt), l.AskedBy, l.Answer, msOrZero(l.ETA), msOrZero(l.EscalatedAt)); err != nil {
+			msOrZero(l.AskedAt), l.AskedBy, l.Answer, msOrZero(l.ETA), msOrZero(l.EscalatedAt), l.Escalation); err != nil {
 			return err
 		}
 	}

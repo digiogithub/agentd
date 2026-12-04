@@ -318,7 +318,7 @@ func (tx *leaseTx) grant(l *hubstore.Lease) {
 	tx.ls.tokens[l.Resource] = tok
 	tx.toks[l.Resource] = tok
 	l.State, l.Token, l.GrantedAt, l.ExpiresAt = team.LeaseHeldState, tok, tx.now, tx.now.Add(l.Duration)
-	l.AskedAt, l.AskedBy, l.Answer, l.ETA, l.EscalatedAt = time.Time{}, "", "", time.Time{}, time.Time{}
+	l.AskedAt, l.AskedBy, l.Answer, l.ETA, l.EscalatedAt, l.Escalation = time.Time{}, "", "", time.Time{}, time.Time{}, ""
 	tx.touch(l)
 	tx.board = true
 	tx.audit("lease_granted", map[string]any{"lease": l.ID, "resource": l.Resource, "user": l.User, "session": l.Session,
@@ -480,7 +480,7 @@ func (tx *leaseTx) detectDeadlock(w *hubstore.Lease) {
 // escalate tells the stewards and both owners that a holder did not make
 // room (reason refused, unanswered or eta_passed).
 func (tx *leaseTx) escalate(h *hubstore.Lease, reason string) {
-	h.EscalatedAt = tx.now
+	h.EscalatedAt, h.Escalation = tx.now, reason
 	tx.touch(h)
 	by := parseHolder(h.AskedBy)
 	var purpose string
@@ -842,7 +842,7 @@ func (s *Server) leaseRespond(ctx context.Context, c caller, a team.LeaseRespond
 			res.State = tx.release(l, "answer")
 			tx.regrant(nil)
 		case team.LeaseAnswerETA:
-			l.Answer, l.ETA, l.EscalatedAt = a.Answer, tx.now.Add(time.Duration(a.ETAMinutes)*time.Minute), time.Time{}
+			l.Answer, l.ETA, l.EscalatedAt, l.Escalation = a.Answer, tx.now.Add(time.Duration(a.ETAMinutes)*time.Minute), time.Time{}, ""
 			tx.touch(l)
 			for _, w := range tx.ls.waiting(l.Resource) {
 				q := tx.queuedResult(w)
@@ -871,7 +871,8 @@ func (s *Server) leasesList(ctx context.Context, c caller, a team.LeasesArgs) (t
 		if l.State == team.LeaseHeldState {
 			res.Leases = append(res.Leases, team.LeaseInfo{Lease: l.ID, Resource: l.Resource, Mode: l.Mode, Holder: *holderOf(l),
 				Token: l.Token, Purpose: l.Purpose, Expires: leaseISO(l.ExpiresAt), RequestedBy: parseHolder(l.AskedBy),
-				Answer: l.Answer, ETA: leaseISO(l.ETA)})
+				Answer: l.Answer, ETA: leaseISO(l.ETA), RequestedAt: leaseISO(l.AskedAt), Escalated: l.Escalation,
+				EscalatedAt: leaseISO(l.EscalatedAt)})
 			continue
 		}
 		res.Queues = append(res.Queues, team.LeaseQueue{Lease: l.ID, Resource: l.Resource, Position: s.ls.position(l), Mode: l.Mode,
@@ -1047,7 +1048,7 @@ func (s *Server) ExpireLeases(ctx context.Context) error {
 				}
 			}
 			if !waiting { // nobody waits any more: the request is moot
-				h.AskedAt, h.AskedBy, h.Answer, h.ETA, h.EscalatedAt = time.Time{}, "", "", time.Time{}, time.Time{}
+				h.AskedAt, h.AskedBy, h.Answer, h.ETA, h.EscalatedAt, h.Escalation = time.Time{}, "", "", time.Time{}, time.Time{}, ""
 				tx.touch(h)
 				continue
 			}

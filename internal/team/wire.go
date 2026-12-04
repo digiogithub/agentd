@@ -583,6 +583,12 @@ type LeaseInfo struct {
 	RequestedBy *LeaseHolder `json:"requested_by,omitempty"`
 	Answer      string       `json:"answer,omitempty"`
 	ETA         string       `json:"eta,omitempty"`
+	// RequestedAt is when the current request against this lease was made
+	// (RFC3339); Escalated is the cause of the last escalation (refused,
+	// unanswered, eta_passed) and EscalatedAt its time. All empty when none.
+	RequestedAt string `json:"requested_at,omitempty"`
+	Escalated   string `json:"escalated,omitempty"`
+	EscalatedAt string `json:"escalated_at,omitempty"`
 }
 
 // LeasesResult answers leases.

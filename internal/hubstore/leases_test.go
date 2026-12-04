@@ -15,7 +15,7 @@ func TestLeasesStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if v, _ := s.SchemaVersion(ctx); v < 5 {
+	if v, _ := s.SchemaVersion(ctx); v < 7 {
 		t.Fatalf("schema %d: leases are v5", v)
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -38,6 +38,13 @@ func TestLeasesStore(t *testing.T) {
 	if err != nil || len(act) != 2 || act[0].ID != held.ID || act[0].Duration != time.Hour || !act[0].ExpiresAt.Equal(held.ExpiresAt) ||
 		act[1].Group != "g1" || !act[1].GrantedAt.IsZero() {
 		t.Fatalf("active %+v %v", act, err)
+	}
+	held.AskedAt, held.AskedBy, held.EscalatedAt, held.Escalation = now, "beto/w", now, "refused"
+	if err := s.ApplyLeases(ctx, []Lease{held}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetLease(ctx, held.ID); err != nil || got.Escalation != "refused" || !got.AskedAt.Equal(now) {
+		t.Fatalf("escalation roundtrip %+v %v", got, err)
 	}
 	held.State, held.EndedAt, held.Answer = "released", now, "release"
 	if err := s.ApplyLeases(ctx, []Lease{held}, nil); err != nil {

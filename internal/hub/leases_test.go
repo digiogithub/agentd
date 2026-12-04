@@ -375,6 +375,8 @@ func TestLeaseNegotiation(t *testing.T) {
 	}
 	if ls := leasesOf(t, f.ana, "db"); ls.Leases[0].RequestedBy == nil || ls.Leases[0].RequestedBy.Session != "a1" {
 		t.Fatalf("requested_by %+v", ls.Leases[0])
+	} else if l := ls.Leases[0]; l.RequestedAt == "" || l.Escalated != team.LeaseReasonUnanswered || l.EscalatedAt == "" {
+		t.Fatalf("escalation fields %+v", l)
 	}
 	// eta: waiters learn it; once it passes, escalate again.
 	wantCode(t, call(f.dora, team.OpLeaseRespond, team.LeaseRespondArgs{Lease: a.Lease, Answer: "later"}, nil), proto.CodeInvalid)
@@ -388,11 +390,17 @@ func TestLeaseNegotiation(t *testing.T) {
 	if ev := wantLease(t, f.anaSub, team.EventLeaseQueued, "", ""); ev.ETA == "" {
 		t.Fatalf("waiter not told the eta: %+v", ev)
 	}
+	if l := leasesOf(t, f.ana, "db").Leases[0]; l.RequestedAt == "" || l.Escalated != "" || l.EscalatedAt != "" {
+		t.Fatalf("eta answer must clear the escalation: %+v", l)
+	}
 	f.clock.add(6 * time.Minute)
 	if err := f.h.ExpireLeases(ctx); err != nil {
 		t.Fatal(err)
 	}
 	wantLease(t, f.betoSub, team.EventLeaseRequested, a.Lease, team.LeaseReasonETAPassed)
+	if l := leasesOf(t, f.ana, "db").Leases[0]; l.Escalated != team.LeaseReasonETAPassed {
+		t.Fatalf("eta_passed fields %+v", l)
+	}
 	if err := call(f.dora, team.OpLeaseRespond, team.LeaseRespondArgs{Lease: a.Lease, Answer: "refuse"}, &st); err != nil {
 		t.Fatal(err)
 	}
@@ -403,6 +411,9 @@ func TestLeaseNegotiation(t *testing.T) {
 	}
 	if gr := wantLease(t, f.anaSub, team.EventLeaseGranted, "", ""); gr.Session != "a1" || gr.Token != 2 {
 		t.Fatalf("granted %+v", gr)
+	}
+	if ls := leasesOf(t, f.ana, "db"); len(ls.Leases) != 1 || ls.Leases[0].RequestedAt != "" || ls.Leases[0].Escalated != "" {
+		t.Fatalf("new holder carries request fields: %+v", ls.Leases)
 	}
 }
 
