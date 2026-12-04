@@ -9,6 +9,7 @@ import (
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/settings"
 	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
+	"github.com/digiogithub/agentd/internal/version"
 )
 
 func TestTogglesAndThemePersist(t *testing.T) {
@@ -104,4 +105,10 @@ func TestColourSchemePersistsAndApplies(t *testing.T) {
 	if got := e.A.Prefs.Get().LightScheme; got != kit.SchemeCream {
 		t.Errorf("LightScheme %q", got)
 	}
+}
+
+func TestAboutShowsAppAndDaemonVersions(t *testing.T) {
+	e := apptest.New(t, "/settings", 1400, 4200)
+	e.Has("ACERCA DE", "agentd-desktop (esta app)", version.Version, "agentd 0.6.2", "agentd 0.6.1",
+		"agentd-desktop "+version.Version) // the last one is the sidebar footer
 }

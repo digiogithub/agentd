@@ -8,10 +8,12 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/desktopui/app"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
+	"github.com/digiogithub/agentd/internal/version"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -121,10 +123,37 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					v.save(func(s *app.Settings) { s.Theme = mode })
 				}
 				v.schemes(c, t, s)
+				v.about(c, t)
 			})
 		})
 	})
 	v.keyDialog(c, t)
+}
+
+// about is "Acerca de": this app's version and the agentd version of each
+// connected host (from its daemon's ping), so a mismatch is easy to spot.
+func (v *View) about(c *ui.Context, t *kit.Tokens) {
+	kit.SectionLabel(c, "Acerca de", t.Muted).Margin(12, 0, 0, 0)
+	group(c, t, func() {
+		row := func(key, title, detail string) {
+			cc := c.Key(key)
+			ui.Row(cc).MinHeight(48).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(cc, title).FontSize(14).Grow(1)
+				ui.Text(cc, detail).FontSize(13).Font(kit.MonoFamily()).TextColor(t.Secondary).Selectable()
+			})
+		}
+		row("about:app", "agentd-desktop (esta app)", version.Version)
+		for _, h := range v.a.Live.Hosts {
+			if h.AgentdVer == "" {
+				continue
+			}
+			detail := "agentd " + h.AgentdVer
+			if h.AgentdVer != version.Version && !strings.HasSuffix(version.Version, "-dev") {
+				detail += " · distinta de la app"
+			}
+			row("about:"+h.Host.ID, h.Host.Name, detail)
+		}
+	})
 }
 
 // schemes offers the colour schemes of the mobile app, one list per

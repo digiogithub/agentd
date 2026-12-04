@@ -28,6 +28,7 @@ import (
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
 	"github.com/digiogithub/agentd/internal/desktopui/natives"
 	"github.com/digiogithub/agentd/internal/desktopui/shell"
+	"github.com/digiogithub/agentd/internal/version"
 	"github.com/egoist/mygo"
 
 	// Areas register themselves; add each new area package here.
@@ -119,7 +120,7 @@ func Run(o Options) error {
 	w, h := devWindowSize()
 	err := shell.Run(shell.Options{
 		Name:   "agentd",
-		Title:  "agentd",
+		Title:  "agentd " + version.Version,
 		Width:  w,
 		Height: h,
 		Ctx:    ctx,

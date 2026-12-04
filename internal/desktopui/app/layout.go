@@ -6,6 +6,7 @@ import (
 
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
+	"github.com/digiogithub/agentd/internal/version"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -181,6 +182,7 @@ func (r *Root) sidebar(c *ui.Context, t *kit.Tokens, all []Area) {
 				r.navItem(c, t, ar, ar.ID == active, 0)
 			}
 		}
+		ui.Text(c, "agentd-desktop "+version.Version).FontSize(11).TextColor(t.Faint).Padding(6, 12, 0, 12).Selectable()
 	})
 }
 
