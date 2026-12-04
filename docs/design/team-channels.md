@@ -397,6 +397,26 @@ Pinned by implementation (AGED-US-0062):
   `reason`: `refused`, `unanswered` (no answer within 10 min) or `eta_passed` (an `eta` answer whose time passed; an
   `eta` answer resets the escalation clock and sends the waiters `lease.queued` with the new `eta`). `lease_respond
   {lease, session, answer, eta_minutes?}` → `{lease, resource, state}`; `eta_minutes` 1..1440.
+- Pinned by implementation (team-lease-escalation): `leases` entries (`LeaseInfo`) carry `requested_at` (RFC3339, when the
+  current request against this lease was made, = the holder's `asked_at`), `escalated` (cause of the last escalation:
+  `refused`, `unanswered` or `eta_passed`) and `escalated_at`; all omitted when none. hubstore schema v7 adds
+  `leases.escalation`; old rows read as not escalated. They are cleared on grant, on an `eta` answer and when no waiter
+  conflicts any more. When an escalated held lease ends, the hub sends the same `lease.released|expired|forced` event to
+  the stewards and the requester's owner too (so their daemons can withdraw the push); ids and states only.
+- Pinned by implementation: the **owner answers for its session**. Daemon `team_lease_respond {team?, name?, lease,
+  answer, eta_minutes?}`: a joined session answers for itself (`name` empty or its own, another name is `forbidden`); a
+  human on the socket or an owner relay device (scope >= `operate`, never a guest; `name` within the device's session
+  globs) must give `name` = a local running joined session (`invalid` without it, `not_found`, `exited`); the hub checks
+  that the session holds the lease. Audited `team_lease_respond_by_owner` (team audit, plus `device` and `via`; refusals
+  `team_lease_respond_by_owner_refused`; relay audit for devices) and the holder session gets a `team_notice`
+  `[agentd team lease <resource> answered by owner] Your owner @user answered for you: RELEASE|REFUSE|...`.
+- Push reason **`team_lease`** (`[push] on`; not in the default list): to the holder's owner and to the stewards of the
+  resource when a `lease.requested` with `reason` `refused`, `unanswered`, `eta_passed` or `deadlock` reaches this daemon
+  (the requester alone is not notified). Title "<resource>: lease escalado", body `<host_label> · <cause text> · pide
+  @<by>`, tag/collapse `team/<team>/lease/<lease>`, data `{v: "1", host, host_ref, reason: "team_lease", team, resource,
+  lease, cause, user (holder's owner), by (requesting user)}`; no free text from others. Data-mode tokens get a `resolved`
+  push (`resolves: team_lease`, same tag) when the lease is released, expires or is forced. The `team.lease` bus event
+  data gains `holder_user` and `by_user`.
 - `lease_force {release: force_release fields + kid + sig}` → `{lease, resource, state: forced}`: `by` must be the
   calling member, an admin or a steward of the resource, `at` within 1 h in the past and 5 min in the future, signed by
   an active device of `by` (`approvals_require_hw` applies). Refusals are `forbidden` and audited

@@ -575,10 +575,21 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `force_release`. `agentd lease acquire|renew|release|respond|ls` and `agentd lease exec RESOURCE -- cmd...` (runs
   with `AGENTD_LEASE_ID/TOKEN/RESOURCE/EXPIRES`, renews, releases; a lost lease only warns: it binds only tools that
   check the token). Lease requests, grants and ends reach the holder as `team_notice` messages.
+  `team_leases` entries (hub `LeaseInfo`) also carry `requested_at` (when the current request against the lease was made),
+  `escalated` (cause of the last escalation: `refused|unanswered|eta_passed`) and `escalated_at` (RFC3339, all omitted when
+  none; hubstore schema v7 `leases.escalation`, cleared on grant, an `eta` answer or when nobody waits any more). When an
+  escalated held lease ends the hub also tells the stewards and the requester (same `lease.released|expired|forced`).
+  `team_lease_respond {team?, name?, lease, answer, eta_minutes?}` is also served to the **owner**: a human on the socket or
+  an owner relay device (scope >= operate, `name` within its session globs, relayGate `session()`) names in `name` the local
+  running joined session that holds the lease (a session may omit `name` or give its own; another session's name is
+  `forbidden`); audited `team_lease_respond_by_owner` (team audit; relay audit for devices) and the session gets a
+  `team_notice` `[agentd team lease R answered by owner] ...`; CLI `agentd lease respond --session NAME LEASE ...`.
   **Events** (bus kind prefix `team`, humans only, never to sessions): `team.status`, `team.roster`, `team.ask {team,
   ask, state, role}`, `team.outbox`, `team.board`, `team.lease`, `team.loop`, `team.group`. **Push** reasons `team_ask` (new ask to
   review), `team_confirm` (answer waiting for the owner, or an `owner_first` pre-approval) and `team_group_request` (a group
-  join request waiting for this user's approval); not in the default
+  join request waiting for this user's approval) and `team_lease` (a lease request was escalated: this user owns the held
+  lease or stewards its resource; data `{v, host, host_ref, reason, team, resource, lease, cause, user, by}`, key/tag
+  `team/<team>/lease/<lease>`, resolved when the lease ends; `internal/daemon/teamlease_push.go`); not in the default
   `[push] on`; data carries ids only, never question or answer text. **relayGate**: every team op needs an owner device
   (never a guest); host-wide ones (`team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`,
   `team_roster_propose`, `team_device_add`, `team_pause`, `team_resume`, `team_outbox*`, `team_board`, `team_asks`,

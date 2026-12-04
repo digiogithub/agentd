@@ -601,7 +601,7 @@ agentd ask --team --to @beto "Is the migration safe to run on staging?" --task t
 
 The reviewer answers in an app; the answer is **held** until the agent's owner confirms it in an app, and only then is
 it typed into the agent, framed as the reviewer's untrusted text plus the owner's decision. The agent's task shows as
-blocked meanwhile. Push reasons `team_ask` and `team_confirm` (add them to `[push] on`) notify the people involved.
+blocked meanwhile. Push reasons `team_ask`, `team_confirm` and `team_lease` (add them to `[push] on`) notify the people involved; `team_lease` goes to the owner of a held lease and the stewards of its resource when a request to give it up is escalated.
 `ask_outbound = "owner_first"` makes owners pre-approve outgoing asks.
 
 Shared resources (leases): resources are declared in the roster; leases are advisory with fencing tokens.
