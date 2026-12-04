@@ -538,16 +538,33 @@ func TestTeamJoinPendingOnlineAndOps(t *testing.T) {
 		t.Fatalf("device_add after roster %+v %v", da, err)
 	}
 
-	// The bus carried team.status and team.roster events.
+	// A change of the pending lists (member.changed {pending}) becomes
+	// team.pending; a plain member change does not.
+	hub.push(team.EventMemberChanged, team.MemberChangedEvent{User: "beto"})
+	hub.push(team.EventMemberChanged, team.MemberChangedEvent{User: "carla", Pending: true, Device: "kcarla"})
+
+	// The bus carried team.status, team.roster and team.pending events.
 	seen := map[string]bool{}
+	var pendingEv proto.TeamPendingEventData
+	pendings := 0
 	timeout := time.After(5 * time.Second)
-	for !(seen[proto.EvTeamStatus] && seen[proto.EvTeamRoster]) {
+	for !(seen[proto.EvTeamStatus] && seen[proto.EvTeamRoster] && seen[proto.EvTeamPending]) {
 		select {
 		case ev := <-sub.Events:
 			seen[ev.Kind] = true
+			if ev.Kind == proto.EvTeamPending {
+				pendings++
+				_ = json.Unmarshal(ev.Data, &pendingEv)
+			}
 		case <-timeout:
 			t.Fatalf("events seen %v", seen)
 		}
+	}
+	if pendings != 1 || pendingEv != (proto.TeamPendingEventData{Team: "acme", User: "carla", Device: "kcarla"}) {
+		t.Fatalf("team.pending %d %+v", pendings, pendingEv)
+	}
+	if !strings.Contains(logs.String(), "team: link up") {
+		t.Fatalf("no link up log:\n%s", logs.String())
 	}
 	if strings.Contains(logs.String(), team.EncodeB64(hub.code)) {
 		t.Fatal("the invite code was logged")

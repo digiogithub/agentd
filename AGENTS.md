@@ -585,7 +585,9 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `forbidden`); audited `team_lease_respond_by_owner` (team audit; relay audit for devices) and the session gets a
   `team_notice` `[agentd team lease R answered by owner] ...`; CLI `agentd lease respond --session NAME LEASE ...`.
   **Events** (bus kind prefix `team`, humans only, never to sessions): `team.status`, `team.roster`, `team.ask {team,
-  ask, state, role}`, `team.outbox`, `team.board`, `team.lease`, `team.loop`, `team.group`. **Push** reasons `team_ask` (new ask to
+  ask, state, role}`, `team.outbox`, `team.board`, `team.lease`, `team.loop`, `team.group`, `team.pending {team, user, device?}` (the pending
+  member/device lists changed: published when the hub's `member.changed` carries `pending`, which it sends to admins only;
+  clients call `team_pending` again). The daemon logs `team: link up` (Info) after every successful hello. **Push** reasons `team_ask` (new ask to
   review), `team_confirm` (answer waiting for the owner, or an `owner_first` pre-approval) and `team_group_request` (a group
   join request waiting for this user's approval) and `team_lease` (a lease request was escalated: this user owns the held
   lease or stewards its resource; data `{v, host, host_ref, reason, team, resource, lease, cause, user, by}`, key/tag

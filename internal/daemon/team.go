@@ -411,6 +411,7 @@ func (s *Server) teamConnectOnce(ctx context.Context, l *teamLink) (connected bo
 		return false, err
 	}
 	s.teamSetState(l, s.teamLinkState(l), "")
+	s.Log.Info("team: link up", "team", l.name, "state", s.teamLinkState(l), "roster_version", l.version())
 	actx, acancel := context.WithCancel(ctx)
 	defer acancel()
 	// Joins, missed messages and the outbox start once per connection, as
@@ -473,6 +474,9 @@ func (s *Server) teamConnectOnce(ctx context.Context, l *teamLink) (connected bo
 		case team.EventMemberChanged, team.EventResync:
 			// A member was added or removed, or we missed events: fetch
 			// whatever roster is newer than ours.
+			if ev.Kind == team.EventMemberChanged {
+				s.teamPendingEvent(l, ev.Data)
+			}
 			wasStarted := started
 			if _, err := s.teamHello(ctx, l, tun); err != nil {
 				s.Log.Info("team: refresh failed", "team", l.name, "err", err)
@@ -510,6 +514,17 @@ func (s *Server) teamConnectOnce(ctx context.Context, l *teamLink) (connected bo
 			return true, errors.New("hub closed the stream")
 		}
 	}
+}
+
+// teamPendingEvent publishes team.pending when a member.changed event says
+// the pending lists changed (the hub sends those to admins only), so apps
+// refresh team_pending without polling.
+func (s *Server) teamPendingEvent(l *teamLink, data json.RawMessage) {
+	var mc team.MemberChangedEvent
+	if json.Unmarshal(data, &mc) != nil || !mc.Pending {
+		return
+	}
+	s.publish(proto.EvTeamPending, "", proto.TeamPendingEventData{Team: l.name, User: mc.User, Device: mc.Device})
 }
 
 // teamHello sends hello and accepts the returned rosters in order, asking

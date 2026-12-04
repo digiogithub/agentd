@@ -38,7 +38,21 @@ const (
 	EvTeamRoster = "team.roster" // TeamEventData {team, version}
 	EvTeamOutbox = "team.outbox" // TeamOutboxEventData {id, team, team_state, reason?}
 	EvTeamLoop   = "team.loop"   // TeamLoopEventData {team, a, b, until} (hub loop guard)
+	// EvTeamPending: the pending lists of a team changed (a daemon redeemed an
+	// invite, or a device was registered with team_device_add): data
+	// TeamPendingEventData. Only daemons whose user is a team admin get it
+	// (the hub sends member.changed {pending} to admins only). Clients call
+	// team_pending again.
+	EvTeamPending = "team.pending"
 )
+
+// TeamPendingEventData is the data of team.pending: the user the pending
+// entry belongs to and, for a device, its kid.
+type TeamPendingEventData struct {
+	Team   string `json:"team"`
+	User   string `json:"user,omitempty"`
+	Device string `json:"device,omitempty"`
+}
 
 // Team link states.
 const (
