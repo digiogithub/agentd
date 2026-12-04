@@ -40,6 +40,12 @@ type HostTeam struct {
 	// cannot be had (GroupsErr says why; a daemon without groups).
 	Groups    *proto.TeamGroupsResult
 	GroupsErr string
+	// Pending is the members and devices waiting for an admin-signed roster
+	// (op team_pending), kept for teams where this daemon's user is an
+	// admin and refreshed on team.pending / team.roster events; nil
+	// otherwise or until the first answer (PendingErr says why it failed).
+	Pending    *proto.TeamPendingResult
+	PendingErr string
 }
 
 // GroupRequestForMe is a join request waiting for this user's decision as

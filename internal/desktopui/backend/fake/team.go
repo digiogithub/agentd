@@ -362,6 +362,7 @@ func (f *Fake) TeamRosterPropose(ctx context.Context, hostID, name string, st pr
 		_, _, ok := head.Body.DeviceByKID(p.KID)
 		return ok
 	})
+	f.publishLocked()
 	return head.Statement.Version, nil
 }
 
@@ -393,8 +394,23 @@ func (f *Fake) TeamDeviceAdd(ctx context.Context, hostID, name, pub, devName str
 	if !slices.ContainsFunc(t.pendingD, func(p proto.TeamPendingDevice) bool { return p.KID == kid }) {
 		t.pendingD = append(t.pendingD, proto.TeamPendingDevice{User: t.st.User, KID: kid, Pub: pub, Name: devName, HW: hw,
 			Level: level, RequestedAt: time.Now().UTC().Format(time.RFC3339)})
+		f.publishLocked() // the daemon publishes team.pending
 	}
 	return &proto.TeamDeviceAddResult{KID: kid, State: "pending"}, nil
+}
+
+// AddPendingMember queues a pending member on a team, as a daemon redeeming
+// an invite does (the hub tells admins; the daemon publishes team.pending).
+func (f *Fake) AddPendingMember(hostID, name string, m proto.TeamPendingMember) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, err := f.teamLocked(hostID, name)
+	if err != nil {
+		return err
+	}
+	t.pendingM = append(t.pendingM, m)
+	f.publishLocked()
+	return nil
 }
 
 func (f *Fake) teamPause(hostID, name string, pause bool) (*proto.TeamStatus, error) {

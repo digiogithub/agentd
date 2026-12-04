@@ -542,3 +542,18 @@ func TestPromoteDeviceSignsNextRoster(t *testing.T) {
 		t.Fatalf("device not admin in v2: %+v", d)
 	}
 }
+
+// TestPendingRefreshesWithoutActualizar: a member that redeems an invite
+// while the page is open shows up by itself (team.pending → live teams →
+// reload).
+func TestPendingRefreshesWithoutActualizar(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") })
+	if err := e.F.AddPendingMember("estudio", "acme", proto.TeamPendingMember{User: "carla", Display: "Carla",
+		HostKey: fake.FakeHostKey(90), HostLabel: "carla-pc"}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: carla") }) {
+		t.Fatalf("new pending member not shown; texts %q", e.UI.Texts())
+	}
+}

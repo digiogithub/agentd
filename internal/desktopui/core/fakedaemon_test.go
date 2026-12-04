@@ -70,6 +70,8 @@ type fakeDaemon struct {
 	groupStmts []json.RawMessage
 	// whoami, when set, is what op whoami answers (else unknown op).
 	whoami *proto.WhoamiResult
+	// pending, when set, is what op team_pending answers.
+	pending *proto.TeamPendingResult
 }
 
 func newFakeDaemon(t *testing.T) *fakeDaemon {
@@ -363,7 +365,14 @@ func (f *fakeDaemon) serve(c net.Conn) {
 					resp, _ = proto.OKResponse(proto.TeamMembersResult{Team: "acme", Version: 3, Body: "Ym9keQ"})
 				}
 			case proto.OpTeamPending:
-				resp, _ = proto.OKResponse(proto.TeamPendingResult{Members: []proto.TeamPendingMember{{User: "beto", HostKey: "hk"}}})
+				f.mu.Lock()
+				p := f.pending
+				f.mu.Unlock()
+				if p != nil {
+					resp, _ = proto.OKResponse(*p)
+				} else {
+					resp, _ = proto.OKResponse(proto.TeamPendingResult{Members: []proto.TeamPendingMember{{User: "beto", HostKey: "hk"}}})
+				}
 			case proto.OpTeamInvite:
 				resp, _ = proto.OKResponse(proto.TeamInviteResult{Link: "agentd://team?x", Expires: "2026-12-02T10:00:00Z"})
 			case proto.OpTeamRosterPropose:

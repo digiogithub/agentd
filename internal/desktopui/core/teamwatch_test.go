@@ -146,3 +146,31 @@ func TestTeamSessionOps(t *testing.T) {
 		}
 	}
 }
+
+// TestWatchTeamsPendingFollowsEvents: the pending lists of an admin team are
+// in HostTeam.Pending and a team.pending event refreshes them.
+func TestWatchTeamsPendingFollowsEvents(t *testing.T) {
+	dir := isolate(t)
+	fd := newFakeDaemon(t)
+	opts := sshOpts(dir, fd.sock)
+	opts.BoardDebounce = 20 * time.Millisecond
+	b := newBackend(t, opts)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch := b.WatchTeams(ctx, false)
+	waitTeams(t, ch, "first pending", func(ts []backend.HostTeam) bool {
+		return len(ts) == 1 && ts[0].Pending != nil && len(ts[0].Pending.Members) == 1
+	})
+	waitFor(t, "subscription", func() bool {
+		fd.mu.Lock()
+		defer fd.mu.Unlock()
+		return len(fd.subs) == 1
+	})
+	fd.mu.Lock()
+	fd.pending = &proto.TeamPendingResult{Members: []proto.TeamPendingMember{{User: "beto", HostKey: "hk"}, {User: "carla", HostKey: "hk2"}}}
+	fd.mu.Unlock()
+	fd.emit(proto.Event{Seq: 11, Epoch: "E1", Kind: proto.EvTeamPending, Data: rawJSON(proto.TeamPendingEventData{Team: "acme", User: "carla"})})
+	waitTeams(t, ch, "pending after event", func(ts []backend.HostTeam) bool {
+		return len(ts) == 1 && ts[0].Pending != nil && len(ts[0].Pending.Members) == 2
+	})
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 )
 
 // Valid values of the join spec, as the daemon checks them.
@@ -297,6 +298,15 @@ func (f *Fake) hostTeamsLocked() []backend.HostTeam {
 		ht := backend.HostTeam{HostID: t.host, Status: backend.TeamStatus{TeamStatus: t.st, HostKey: t.hostKey, HostLabel: t.hostLabel}, Updated: now}
 		ht.Asks = f.waitingAsksLocked(t)
 		ht.Groups = f.groupsResultLocked(t)
+		if t.chain != nil && t.st.Role == team.RoleAdmin {
+			ht.Pending = &proto.TeamPendingResult{Members: slices.Clone(t.pendingM), Devices: slices.Clone(t.pendingD)}
+			if ht.Pending.Members == nil {
+				ht.Pending.Members = []proto.TeamPendingMember{}
+			}
+			if ht.Pending.Devices == nil {
+				ht.Pending.Devices = []proto.TeamPendingDevice{}
+			}
+		}
 		if t.chain != nil {
 			b := f.teamBoardLocked(t)
 			ht.Board = &b

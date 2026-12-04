@@ -56,8 +56,12 @@ type teamView struct {
 // hostTeams is the team list of one host.
 type hostTeams struct {
 	loading, loaded bool
-	err             string
-	teams           []*teamView
+	// at is when the last load finished; seen the fingerprint of the
+	// host's live teams (backend.WatchTeams) it answered.
+	at    time.Time
+	seen  string
+	err   string
+	teams []*teamView
 }
 
 // dialog kinds.
@@ -106,6 +110,8 @@ type View struct {
 	// groupBusy marks the group actions being signed (by team/group[/user]).
 	groupBusy map[string]bool
 	key       keyState
+	// pollArmed: a timer will wake the page for the next periodic reload.
+	pollArmed bool
 	// Now is the signing clock (tests).
 	Now func() time.Time
 }
@@ -178,6 +184,7 @@ func (v *View) load(hostID string) {
 		return
 	}
 	d.loading = true
+	d.seen = teamsFingerprint(v.a.Live.TeamsOf(hostID))
 	a := v.a
 	a.Go(func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -214,7 +221,7 @@ func (v *View) load(hostID string) {
 			list = append(list, tv)
 		}
 		a.Update(func() {
-			d.loading, d.loaded = false, true
+			d.loading, d.loaded, d.at = false, true, time.Now()
 			if err != nil {
 				d.err, d.teams = app.TeamErrorText(err), nil
 				return
@@ -238,11 +245,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		v.loadKey()
 	}
 	hosts := v.agentdHosts()
-	for _, h := range hosts {
-		if v.hosts[h.Host.ID] == nil {
-			v.load(h.Host.ID)
-		}
-	}
+	v.autoRefresh(hosts)
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		if kit.RouteHeader(c, "Equipos", "Canales y aprobaciones entre personas y agentes", func() {
 			if kit.Button(c.Key("refresh"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconRefresh, Label: "Actualizar", Height: 32}).Clicked() {
@@ -264,6 +267,63 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		})
 	})
 	v.dialogs(c, t)
+}
+
+// PollInterval is how often the page reloads while it is shown, besides
+// the reloads on team events (older daemons publish no team.pending).
+var PollInterval = 15 * time.Second
+
+// autoRefresh loads hosts never loaded, and reloads a host when its live
+// teams changed (a team.pending, team.roster or team.group event refreshed
+// them: new pending members or devices, group requests) or PollInterval
+// passed since its last load.
+func (v *View) autoRefresh(hosts []backend.HostStatus) {
+	now := time.Now()
+	for _, h := range hosts {
+		d := v.hosts[h.Host.ID]
+		switch {
+		case d == nil:
+			v.load(h.Host.ID)
+		case d.loading || !d.loaded:
+		case d.seen != teamsFingerprint(v.a.Live.TeamsOf(h.Host.ID)) || now.Sub(d.at) >= PollInterval:
+			v.load(h.Host.ID)
+		}
+	}
+	if !v.pollArmed && len(hosts) > 0 {
+		v.pollArmed = true
+		a := v.a
+		time.AfterFunc(PollInterval, func() {
+			a.Update(func() { v.pollArmed = false })
+		})
+	}
+}
+
+// teamsFingerprint sums up what the page shows of a host's live teams.
+func teamsFingerprint(ts []backend.HostTeam) string {
+	var b strings.Builder
+	for _, ht := range ts {
+		st := ht.Status
+		b.WriteString(st.Team + "|" + st.State + "|" + st.Role + "|" + strconv.FormatUint(st.RosterVersion, 10) + "|")
+		if p := ht.Pending; p != nil {
+			for _, m := range p.Members {
+				b.WriteString("m:" + m.User + ",")
+			}
+			for _, d := range p.Devices {
+				b.WriteString("d:" + d.KID + ",")
+			}
+		}
+		if g := ht.Groups; g != nil {
+			for _, gr := range g.Groups {
+				b.WriteString("g:" + gr.Name + "=" + strings.Join(gr.Members, ","))
+				for _, r := range gr.Pending {
+					b.WriteString("?" + r.User)
+				}
+				b.WriteString(";")
+			}
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 func group(c *ui.Context, t *kit.Tokens, fn func()) {
@@ -401,7 +461,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 			})
 		})
 		if tv.roster != nil {
-			v.membersTable(c, t, tv.roster)
+			v.membersTable(c, t, h, tv)
 			v.channelsSection(c, t, h, tv, isAdmin)
 			v.groupsSection(c, t, h, tv)
 		} else if tv.rosterErr != "" {
@@ -471,7 +531,8 @@ func keyStateText(state string) (string, bool) {
 	return "Este ordenador aún no está registrado en el equipo: pulsa «Registrar este equipo» y pide a un administrador que lo apruebe.", true
 }
 
-func (v *View) membersTable(c *ui.Context, t *kit.Tokens, r *team.Roster) {
+func (v *View) membersTable(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
+	r := tv.roster
 	canPromote := v.key.has && teamadmin.CheckAdmin(r, v.key.info.KID) == nil
 	for _, m := range r.Body.Members {
 		cc := c.Key("m:" + m.User)
@@ -504,23 +565,11 @@ func (v *View) membersTable(c *ui.Context, t *kit.Tokens, r *team.Roster) {
 				ui.Text(dc, "Dispositivo «"+name+"» sin permiso de administrador").FontSize(12).TextColor(t.Muted).Grow(1)
 				if kit.Button(dc.Key("promote"), kit.ButtonOpts{Variant: kit.Outline, Label: "Hacer administrador", Height: 30, FontSize: 12.5,
 					Aria: "Hacer administrador el dispositivo " + name}).Clicked() {
-					v.dlg = &dialogState{kind: dPromote, team: v.teamOfRoster(r), kid: d.KID, disp: name}
+					v.dlg = &dialogState{kind: dPromote, host: h, team: tv, kid: d.KID, disp: name}
 				}
 			})
 		}
 	}
-}
-
-// teamOfRoster finds the loaded team (and host) whose roster is r.
-func (v *View) teamOfRoster(r *team.Roster) *teamView {
-	for _, d := range v.hosts {
-		for _, tv := range d.teams {
-			if tv.roster == r {
-				return tv
-			}
-		}
-	}
-	return nil
 }
 
 func memberDetail(m team.Member) string {
@@ -1187,15 +1236,7 @@ func (v *View) promoteDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open 
 func (v *View) doPromote(d *dialogState) {
 	d.busy, d.err = true, ""
 	a := v.a
-	tv, kid := d.team, d.kid
-	var hostID string
-	for id, ht := range v.hosts {
-		for _, x := range ht.teams {
-			if x == tv {
-				hostID = id
-			}
-		}
-	}
+	tv, kid, hostID := d.team, d.kid, d.host.ID
 	now := v.Now()
 	a.Go(func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)

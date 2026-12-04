@@ -22,6 +22,8 @@ type teamState struct {
 	// missing = the default one.
 	views  map[string]boardView
 	groups map[string]*teamGroupsEntry // by team name
+	// pending is team_pending per team name (admin teams only).
+	pending map[string]*teamPendingEntry
 	// unsupported: the daemon has no team ops (or the device no CapTeam);
 	// asked again after the event stream reconnects.
 	unsupported bool
@@ -41,6 +43,12 @@ type teamAsksEntry struct {
 	err  string
 	// unsupported: this daemon has no op team_asks.
 	unsupported bool
+}
+
+// teamPendingEntry is the pending lists of one team (op team_pending).
+type teamPendingEntry struct {
+	res *proto.TeamPendingResult
+	err string
 }
 
 // boardView is the scope and group a team's board is fetched with.
@@ -160,6 +168,9 @@ func (m *hostMon) hostTeams() []backend.HostTeam {
 		if e := m.team.groups[st.Team]; e != nil {
 			ht.Groups, ht.GroupsErr = e.res, e.err
 		}
+		if e := m.team.pending[st.Team]; e != nil {
+			ht.Pending, ht.PendingErr = e.res, e.err
+		}
 		out = append(out, ht)
 	}
 	return out
@@ -250,6 +261,15 @@ func (m *hostMon) refreshTeams() {
 			delete(m.team.groups, name)
 		}
 	}
+	for name := range m.team.pending {
+		admin := false
+		for _, st := range sts {
+			admin = admin || (st.Team == name && st.Role == team.RoleAdmin)
+		}
+		if !admin {
+			delete(m.team.pending, name)
+		}
+	}
 	m.mu.Unlock()
 	m.b.publishTeams() // statuses first: the tab can show before the boards arrive
 	asked := false
@@ -257,6 +277,10 @@ func (m *hostMon) refreshTeams() {
 		if st.State == proto.TeamOnline {
 			m.refreshTeamAsks(ctx, st.Team)
 			m.refreshTeamGroups(ctx, st.Team)
+			asked = true
+		}
+		if st.Role == team.RoleAdmin {
+			m.refreshTeamPending(ctx, st.Team)
 			asked = true
 		}
 	}
@@ -398,4 +422,30 @@ func (m *hostMon) refreshTeamGroups(ctx context.Context, name string) {
 		return
 	}
 	e.res, e.err = res, ""
+}
+
+// refreshTeamPending reads team_pending for a team this daemon's user
+// administers (the lists the admin approves in Ajustes > Equipos).
+func (m *hostMon) refreshTeamPending(ctx context.Context, name string) {
+	res, err := m.b.TeamPending(ctx, m.id, name)
+	if m.ctx.Err() != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.team.pending == nil {
+		m.team.pending = map[string]*teamPendingEntry{}
+	}
+	if err != nil {
+		m.team.pending[name] = &teamPendingEntry{err: err.Error()}
+		m.b.log.Debug("team pending", "host", m.id, "team", name, "err", err)
+		return
+	}
+	if res.Members == nil {
+		res.Members = []proto.TeamPendingMember{}
+	}
+	if res.Devices == nil {
+		res.Devices = []proto.TeamPendingDevice{}
+	}
+	m.team.pending[name] = &teamPendingEntry{res: res}
 }
