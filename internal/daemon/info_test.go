@@ -222,3 +222,26 @@ func TestRunNumbersTakenDefaultNames(t *testing.T) {
 		t.Fatalf("explicit name collision: %v", err)
 	}
 }
+
+// config_get / config_set over the socket: a human gets and sets, and info
+// lists the feature.
+func TestConfigOpsOverSocket(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	e := startServer(t, nil, nil)
+	c := e.dial(t)
+	info, err := c.Info()
+	if err != nil || !slices.Contains(info.Features, proto.FeatureConfigEdit) {
+		t.Fatalf("features %v err %v", info.Features, err)
+	}
+	v, err := c.ConfigGet()
+	if err != nil || v.Path == "" || !v.CanApply {
+		t.Fatalf("get %+v err %v", v, err)
+	}
+	res, err := c.ConfigSet(proto.ConfigSetArgs{Teams: map[string]proto.ConfigTeam{"acme": {Enabled: false}}})
+	if err != nil || res.View.Teams["acme"].Enabled || !res.View.ApplyNeeded || res.Backup != "" {
+		t.Fatalf("set %+v err %v", res, err)
+	}
+	if _, err := os.Stat(v.Path); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -73,6 +73,7 @@ func Main(ctx context.Context, opts Options) error {
 	// in-place upgrade (upgrade.go) the socket and the lock are handed over.
 	srv := New(cfg, aliases, nil, log)
 	srv.AliasesLoader = config.LoadAliasesEnv
+	srv.ConfigFile = cfg.Path
 	if p, err := config.LastSessionsPath(); err == nil {
 		srv.LastSessionsFile = p
 	}

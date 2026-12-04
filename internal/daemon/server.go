@@ -79,7 +79,12 @@ type Server struct {
 	// restore ("" = feature off; the daemon binary sets config.LastSessionsPath()).
 	LastSessionsFile string
 	restoreMu        sync.Mutex
-	uploads          uploads
+	// ConfigFile is the config.toml ops config_get / config_set read and
+	// rewrite ("" = Cfg.Path, else config.ConfigPath()); tests point it at a
+	// temp file.
+	ConfigFile string
+	configMu   sync.Mutex
+	uploads    uploads
 
 	// Clock drives mailbox retention and purge's older_than (nil = real time).
 	Clock Clock

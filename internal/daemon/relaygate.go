@@ -21,7 +21,7 @@ var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, 
 	proto.OpTeamJoinLink, proto.OpTeamInvite, proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd,
 	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
 	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce,
-	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement}
+	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement, proto.OpConfigSet}
 
 // relayGate checks (and may rewrite) a request from device d. It returns the
 // session the request names ("" if none) for the audit log.
@@ -160,6 +160,26 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", forbid("team ops are for owner devices that are not limited to some sessions")
 		}
 		return "", need(config.RelayScopeOperate)
+	case proto.OpConfigGet, proto.OpConfigSet:
+		// The daemon's config.toml: owner devices with the admin scope that
+		// are not limited to sessions; [relay] and the join token stay with
+		// the host (a wrong relay setting would cut the device off).
+		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
+			return "", forbid("the host config is for owner devices that are not limited to some sessions")
+		}
+		if err := need(config.RelayScopeAdmin); err != nil {
+			return "", err
+		}
+		if req.Op == proto.OpConfigSet && len(req.Args) > 0 {
+			var a proto.ConfigSetArgs
+			if err := json.Unmarshal(req.Args, &a); err != nil {
+				return "", proto.Errorf(proto.CodeInvalid, "config_set: %v", err)
+			}
+			if a.Relay != nil || a.JoinToken != nil || a.ClearInlineJoinToken {
+				return "", forbid("[relay] and the join token can only be changed on the host")
+			}
+		}
+		return "", nil
 	case proto.OpDocGet, proto.OpDocSet:
 		if len(d.Sessions) > 0 {
 			return "", forbid("documents are host-wide; this device is limited to some sessions")

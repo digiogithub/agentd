@@ -533,6 +533,22 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.restoreOp(ctx, who, a)
+	case proto.OpConfigGet:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.configGetOp(who) // configedit.go
+	case proto.OpConfigSet:
+		var a proto.ConfigSetArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.configSetOp(who, a)
 	case proto.OpUpgrade:
 		var a proto.UpgradeArgs
 		if err := req.DecodeArgs(&a); err != nil {

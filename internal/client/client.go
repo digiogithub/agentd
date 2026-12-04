@@ -420,6 +420,20 @@ func (c *Client) Restore(a proto.RestoreArgs) (proto.RestoreResult, error) {
 	return r, err
 }
 
+// ConfigGet returns the editable tables of the daemon's config.toml.
+func (c *Client) ConfigGet() (proto.ConfigView, error) {
+	var r proto.ConfigView
+	err := c.Call(proto.OpConfigGet, proto.ConfigGetArgs{}, &r)
+	return r, err
+}
+
+// ConfigSet rewrites the given tables of the daemon's config.toml.
+func (c *Client) ConfigSet(a proto.ConfigSetArgs) (proto.ConfigSetResult, error) {
+	var r proto.ConfigSetResult
+	err := c.Call(proto.OpConfigSet, a, &r)
+	return r, err
+}
+
 // Attach attaches to a session and returns the connection, already switched
 // to binary frames (see proto.ReadFrame / proto.FrameWriter). The first frame
 // received is the full redraw. The Client must not be used afterwards; close
