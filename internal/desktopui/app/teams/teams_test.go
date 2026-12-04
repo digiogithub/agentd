@@ -352,7 +352,10 @@ func TestKeyLocationNote(t *testing.T) {
 func TestAddChannelSignsNextRoster(t *testing.T) {
 	e := open(t, adminSeed)
 	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("CANALES") })
-	e.Has("Sin canales")
+	// No roster channel yet, but each group brings its own channel.
+	if e.UI.HasText("#general") || !containsText(e, "canal del grupo Backend (creado con el grupo") {
+		t.Fatalf("channels; texts %q", e.UI.Texts())
+	}
 	e.Click("Añadir canal a acme")
 	e.Has("roster v2")
 	e.Fill("Nombre del canal", "general")
@@ -555,5 +558,19 @@ func TestPendingRefreshesWithoutActualizar(t *testing.T) {
 	}
 	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: carla") }) {
 		t.Fatalf("new pending member not shown; texts %q", e.UI.Texts())
+	}
+}
+
+// TestNoChannelsExplained: a team with no roster channel and no group says
+// how to get one.
+func TestNoChannelsExplained(t *testing.T) {
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		k, _, _ := e.A.DeviceKey.Load()
+		if err := e.F.SeedTeam(fake.TeamSeed{Host: "estudio", Team: "solo", User: "jose", HostKey: fake.FakeHostKey(1), HostLabel: "estudio", Admin: k}); err != nil {
+			e.T.Fatal(err)
+		}
+	})
+	if !e.Eventually(3*time.Second, func() bool { return containsText(e, "crea un grupo (cada grupo trae su canal)") }) {
+		t.Fatalf("texts %q", e.UI.Texts())
 	}
 }

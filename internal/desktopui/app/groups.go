@@ -45,7 +45,7 @@ func GroupJoinLabel(join string) string {
 func GroupResultText(state, label, user string) string {
 	switch state {
 	case proto.TeamGroupStateCreated:
-		return "Grupo «" + label + "» creado: eres su propietario"
+		return "Grupo «" + label + "» creado con su canal: eres su propietario"
 	case proto.TeamGroupStateMember:
 		return "Ya eres miembro de «" + label + "»"
 	case proto.TeamGroupStatePending:

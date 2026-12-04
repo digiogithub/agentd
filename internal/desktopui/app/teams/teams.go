@@ -1094,17 +1094,64 @@ func (v *View) channelsSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv 
 			v.dlg = &dialogState{kind: dChannel, host: h, team: tv}
 		}
 	})
-	if len(tv.roster.Body.Channels) == 0 {
-		ui.Text(c, "Sin canales: los agentes no pueden unirse a ninguno todavía.").FontSize(12).TextColor(t.Muted).Padding(0, 14, 8, 14)
+	gch := groupChannelRows(tv)
+	if len(tv.roster.Body.Channels) == 0 && len(gch) == 0 {
+		ui.Text(c, "Sin canales: los agentes no pueden unirse a ninguno todavía. Añade uno, o crea un grupo (cada grupo trae su canal).").
+			FontSize(12).TextColor(t.Muted).Padding(0, 14, 8, 14)
 		return
 	}
 	for _, ch := range tv.roster.Body.Channels {
+		if ch.Group != "" {
+			continue // listed with its group below
+		}
 		cc := c.Key("ch:" + ch.Name)
 		ui.Row(cc).MinHeight(40).Padding(6, 14).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(cc, "#"+ch.Name).FontSize(14).Font(kit.MonoFamily())
 			ui.Text(cc, channelDetail(ch)).FontSize(12).TextColor(t.Muted)
 		})
 	}
+	for _, r := range gch {
+		cc := c.Key("gch:" + r.name)
+		ui.Row(cc).MinHeight(40).Padding(6, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Text(cc, "#"+r.name).FontSize(14).Font(kit.MonoFamily())
+			ui.Text(cc, r.detail).FontSize(12).TextColor(t.Muted)
+		})
+	}
+}
+
+type groupChannelRow struct{ name, detail string }
+
+// groupChannelRows are the channels of the team's groups: each group's
+// implicit #<group> (created with the group, as in the mobile app: design
+// §18.6) and the roster channels placed in a group. Without groups (an
+// older daemon) the roster's group channels.
+func groupChannelRows(tv *teamView) []groupChannelRow {
+	var out []groupChannelRow
+	seen := map[string]bool{}
+	if tv.groups != nil {
+		for _, g := range tv.groups.Groups {
+			for _, ch := range g.Channels {
+				if seen[ch] {
+					continue
+				}
+				seen[ch] = true
+				d := "canal del grupo " + app.GroupLabel(g)
+				if ch == g.Name {
+					d += " (creado con el grupo; solo sus miembros)"
+				}
+				out = append(out, groupChannelRow{ch, d})
+			}
+		}
+	}
+	if tv.roster != nil {
+		for _, ch := range tv.roster.Body.Channels {
+			if ch.Group != "" && !seen[ch.Name] {
+				seen[ch.Name] = true
+				out = append(out, groupChannelRow{ch.Name, channelDetail(ch)})
+			}
+		}
+	}
+	return out
 }
 
 func (v *View) channelDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
