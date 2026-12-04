@@ -311,7 +311,7 @@ var knownKinds = []string{
 	proto.EvMailQueued, proto.EvMailDelivered, proto.EvMailRead, proto.EvMailClaimed,
 	proto.EvSessionLabels, proto.EvDocChanged, proto.EvStatusReported, proto.EvTurnCompleted,
 	proto.EvTaskChanged, proto.EvNoteChanged, proto.EvTeamStatus, proto.EvTeamRoster,
-	proto.EvTeamOutbox, proto.EvTeamLoop, proto.EvTeamBoard, proto.EvTeamAsk, proto.EvTeamLease,
+	proto.EvTeamOutbox, proto.EvTeamLoop, proto.EvTeamBoard, proto.EvTeamAsk, proto.EvTeamLease, proto.EvTeamGroup,
 }
 
 func validKind(k string) bool {

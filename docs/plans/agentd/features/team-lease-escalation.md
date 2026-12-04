@@ -1,20 +1,30 @@
-# Team lease escalation: push, hub fields, owner answers
-
-Three parts agreed with the mobile app agent. Design: `docs/design/team-channels.md` §12 ("Pinned by implementation").
+---
+created_at: 2026-12-04T08:37:04.297270754Z
+updated_at: 2026-12-04T08:42:30.589719977Z
+tags:
+    - feature
+    - agentd
+    - team
+    - leases
+importance: 0.5
+---
+# Team lease escalation: push, hub fields, owner answers (2026-12-04)
 
 ## What changed
-- **B1 push `team_lease`**: new `[push] on` reason (not default). Sent when a `lease.requested` escalation (cause refused | unanswered | eta_passed | deadlock) reaches a daemon whose user owns the held lease or stewards the resource. Data `{v, host, host_ref, reason, team, resource, lease, cause, user, by}`, tag/collapse `team/<team>/lease/<lease>`, title "<resource>: lease escalado". Data-mode tokens get `resolved` when the lease is released/expired/forced.
-- **B2 hub `LeaseInfo`**: `requested_at`, `escalated`, `escalated_at` (hubstore schema v7 column `leases.escalation`; cleared on grant, eta answer, moot request). Hub also sends the ended event of an escalated lease to stewards and the requester so their daemons can resolve pushes.
-- **B3 owner answers**: `team_lease_respond` accepts `name` and serves a human or an owner relay device (>= operate, globs) for a local running session; audit `team_lease_respond_by_owner`; the session gets a `team_notice`; relayGate case added; CLI `agentd lease respond --session`.
-
-## Files and symbols
-`internal/team/wire.go` (LeaseInfo), `internal/hubstore/{hubstore,leases}.go` (v7, Lease.Escalation), `internal/hub/leases.go` (escalate, end, leasesList), `internal/proto/teamlease.go` (PushTeamLease, TeamLeaseEventData.HolderUser/ByUser, TeamLeaseRespondArgs.Name), `internal/config/push.go`, `internal/daemon/{teamlease_push,teamlease,push,relaygate}.go`, `cmd/agentd/lease.go`.
+Commits 08c23c3, 8fce5bd, 2b1f8de, c490f7c and 7775751 (local, not pushed).
+- B1: push reason `team_lease`, opt-in (not in the default `[push] on`). Fired on lease.requested with reason refused, unanswered, eta_passed or deadlock, to the holder's owner and to the roster stewards.
+  - data: {v, host, host_ref, reason, team, resource, lease, cause, user, by}. Key: team/<team>/lease/<lease>.
+  - Data-mode tokens get `resolved` when the lease is released, expires or is forced.
+  - Code: internal/daemon/teamlease_push.go. The bus event team.lease gains holder_user and by_user.
+- B2 (hub): team.LeaseInfo gains requested_at, escalated and escalated_at (RFC3339, omitempty). hubstore schema v7 adds column leases.escalation. When an escalated lease ends, the hub also sends lease.released/expired/forced to the stewards and to the requester's owner.
+- B3: team_lease_respond takes `name`. A human on the socket or an owner relay device (scope operate or higher, within its session globs) answers for its own local holder session. Audited as team_lease_respond_by_owner. The holder session gets a team_notice. CLI: `agentd lease respond --session`.
 
 ## Why
-The app needs to show and notify lease escalations and let an owner answer for a session that is not answering.
+Lease escalation card in the mobile app, agreed with claude@agentd-app; José approved B1+B2+B3. Continues [[team-channels_plan]].
+
+## Known gap
+A requester who withdraws while the holder keeps the lease clears the escalation without an event, so an open team_lease push stays until the lease ends.
 
 ## Verified
-`go test -race` on team, hub, hubstore, daemon, config, proto; tests: hub escalation fields and end events, hubstore roundtrip, daemon `TestPushTeamLease`, `TestTeamLeaseRespondByOwner` (real hub), `TestTeamLeaseRespondRelayGate`, config reason test.
-
-## Limits
-A request withdrawn without the holder's lease ending (moot) clears the escalation at the hub without an event, so an open `team_lease` push for it is not resolved until the lease ends. Testdata vectors unaffected.
+go vet is clean. go test -race passes on hub, hubstore, team, config and cmd, and on the daemon's Lease/Push tests. Only the known TestChatFromClaudeTranscript fails.
+Deploying needs a new hub on dkh.
