@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
 	"github.com/digiogithub/agentd/internal/desktopui/kit"
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/internal/team"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -46,6 +48,10 @@ type teamSheet struct {
 	caps        map[string]bool
 	delivery    int
 	outbound    int
+	// teams are the host's linked teams a session that has not joined yet
+	// may pick from (more than one = a selector); team is the chosen one.
+	teams []string
+	team  string
 }
 
 // teamAvailable reports whether the Equipo button is offered for s: an agentd
@@ -70,16 +76,70 @@ func (v *View) teamButton(c *ui.Context, s backend.Session) {
 
 func (v *View) openTeam(s backend.Session) {
 	v.ts = &teamSheet{open: true, loading: true}
+	for _, ht := range v.a.Live.TeamsOf(s.HostID) {
+		v.ts.teams = append(v.ts.teams, ht.Status.Team)
+	}
+	if s.Info != nil && s.Info.Team != nil && slices.Contains(v.ts.teams, s.Info.Team.Team) {
+		v.ts.team = s.Info.Team.Team
+	} else if len(v.ts.teams) > 0 {
+		v.ts.team = v.ts.teams[0]
+	}
 	v.loadTeam(s)
+}
+
+// notJoined reports the daemon's answer to team_roster for a session that
+// is in no team yet (forbidden "not joined to a team").
+func notJoined(err error) bool {
+	return proto.CodeOf(err) == proto.CodeForbidden && strings.Contains(strings.ToLower(err.Error()), "not joined")
+}
+
+// rosterFromHead is the sheet's view of a session that has not joined team
+// st yet: the daemon's team_roster answers only joined sessions, so the
+// team's channels come from its roster head (team_members), with nothing
+// joined.
+func rosterFromHead(ctx context.Context, b backend.Backend, hostID, name string, st backend.TeamStatus) (*proto.TeamRosterResult, error) {
+	res, err := b.TeamMembers(ctx, hostID, st.Team)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := team.DecodeB64(res.Body)
+	if err != nil {
+		return nil, fmt.Errorf("el roster de %s no se pudo leer: %w", st.Team, err)
+	}
+	body, err := team.ParseRosterBody(raw)
+	if err != nil {
+		return nil, fmt.Errorf("el roster de %s no se pudo leer: %w", st.Team, err)
+	}
+	out := &proto.TeamRosterResult{Team: st.Team, User: st.User, Name: name, Channels: []string{}, Caps: []string{},
+		Members: []proto.TeamRosterMember{}, TeamChannels: []string{}}
+	for _, c := range body.Channels {
+		out.TeamChannels = append(out.TeamChannels, c.Name)
+		if c.Frozen {
+			out.FrozenChannels = append(out.FrozenChannels, c.Name)
+		}
+	}
+	for _, m := range body.Members {
+		out.Members = append(out.Members, proto.TeamRosterMember{User: m.User, Display: m.Display, Role: m.Role, Areas: m.Areas})
+	}
+	return out, nil
 }
 
 func (v *View) loadTeam(s backend.Session) {
 	a := v.a
 	sh := v.ts
+	var st backend.TeamStatus
+	for _, ht := range a.Live.TeamsOf(s.HostID) {
+		if ht.Status.Team == sh.team {
+			st = ht.Status
+		}
+	}
 	a.Go(func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		r, err := a.Backend.TeamRoster(ctx, s.HostID, s.Name)
+		if notJoined(err) && st.Team != "" {
+			r, err = rosterFromHead(ctx, a.Backend, s.HostID, s.Name, st)
+		}
 		var gs *proto.TeamGroupsResult
 		if err == nil {
 			// Best effort: a daemon without groups offers every channel.
@@ -98,6 +158,17 @@ func (v *View) loadTeam(s backend.Session) {
 			sh.setRoster(r)
 		})
 	})
+}
+
+// pickTeam switches the sheet of a session that has not joined yet to
+// another of the host's teams.
+func (v *View) pickTeam(s backend.Session, name string) {
+	sh := v.ts
+	if sh == nil || sh.team == name || len(sh.joined) > 0 {
+		return
+	}
+	sh.team, sh.loading, sh.roster, sh.groups, sh.err = name, true, nil, nil, ""
+	v.loadTeam(s)
 }
 
 func (sh *teamSheet) setRoster(r *proto.TeamRosterResult) {
@@ -142,7 +213,7 @@ func (v *View) teamDialog(c *ui.Context, t *kit.Tokens, s backend.Session) {
 			case sh.roster == nil:
 				// load failed: the error below says why
 			default:
-				v.teamBody(c, t, sh)
+				v.teamBody(c, t, sh, s)
 			}
 			if sh.err != "" {
 				ui.Text(c, sh.err).FontSize(12.5).TextColor(t.Danger)
@@ -179,7 +250,14 @@ func (v *View) teamDialog(c *ui.Context, t *kit.Tokens, s backend.Session) {
 	}
 }
 
-func (v *View) teamBody(c *ui.Context, t *kit.Tokens, sh *teamSheet) {
+func (v *View) teamBody(c *ui.Context, t *kit.Tokens, sh *teamSheet, s backend.Session) {
+	if len(sh.joined) == 0 && len(sh.teams) > 1 {
+		kit.SectionLabel(c, "Equipo", t.Muted)
+		sel := max(0, slices.Index(sh.teams, sh.team))
+		if kit.Segmented(c.Key("team-pick"), &sel, sh.teams, nil) {
+			v.pickTeam(s, sh.teams[sel])
+		}
+	}
 	if len(sh.joined) > 0 {
 		txt := "Unida a #" + strings.Join(sh.joined, " #")
 		if sh.joinedGroup != "" && sh.groups != nil {
@@ -193,7 +271,11 @@ func (v *View) teamBody(c *ui.Context, t *kit.Tokens, sh *teamSheet) {
 	kit.SectionLabel(c, "Canales", t.Muted)
 	offered := sh.offered()
 	if len(offered) == 0 {
-		ui.Text(c, "El roster no define canales.").FontSize(13).TextColor(t.Muted)
+		msg := "El roster del equipo no tiene canales todavía: un administrador puede añadir uno en Ajustes > Equipos."
+		if sh.groups != nil && len(sh.groups.Self.Groups) > 0 && sh.group == "" {
+			msg = "No hay canales de todo el equipo: elige uno de tus grupos para usar su canal."
+		}
+		ui.Text(c, msg).FontSize(13).TextColor(t.Muted).LineHeight(1.4)
 	}
 	for _, ch := range offered {
 		on := sh.selected[ch]

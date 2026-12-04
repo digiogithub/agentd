@@ -102,6 +102,7 @@ func New() *Fake {
 	f.seedTeams()
 	f.seedTeamBoards(now)
 	f.seedGroups()
+	f.syncAllRosterChannelsLocked()
 	return f
 }
 

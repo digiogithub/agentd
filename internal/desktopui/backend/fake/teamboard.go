@@ -89,6 +89,7 @@ func (f *Fake) SeedTeamBoard(hostID, name string, channels []string, others []pr
 	}
 	x := f.extrasLocked(t)
 	x.channels, x.others, x.asks, x.leases = slices.Clone(channels), slices.Clone(others), slices.Clone(asks), slices.Clone(leases)
+	f.syncRosterChannelsLocked(t)
 	f.publishLocked()
 	return nil
 }
@@ -494,6 +495,10 @@ func (f *Fake) TeamRoster(ctx context.Context, hostID, name string) (*proto.Team
 		return nil, proto.Errorf(proto.CodeNotReady, "team %s: no roster yet", t.st.Team)
 	}
 	x := f.extrasLocked(t)
+	if x.joined[name] == nil {
+		// As the daemon: team_roster answers only joined sessions.
+		return nil, proto.Errorf(proto.CodeForbidden, "not joined to a team")
+	}
 	res := &proto.TeamRosterResult{Team: t.st.Team, User: t.st.User, Name: name, Channels: []string{}, Caps: []string{},
 		Delivery: "mentions", Outbound: "auto", Members: []proto.TeamRosterMember{}, TeamChannels: slices.Clone(x.channels)}
 	if j := x.joined[name]; j != nil {

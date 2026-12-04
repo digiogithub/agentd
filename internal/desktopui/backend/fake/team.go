@@ -59,6 +59,10 @@ type fakeTeam struct {
 	genesis            string
 	pendingM           []proto.TeamPendingMember
 	pendingD           []proto.TeamPendingDevice
+	// admin is the seed's admin key: it re-signs the head when the fake's
+	// channels change (SeedTeamBoard), so team_members shows them as the
+	// daemon would.
+	admin *ecdsa.PrivateKey
 }
 
 type teamState struct {
@@ -105,7 +109,7 @@ func (f *Fake) SeedTeam(s TeamSeed) error {
 }
 
 func (f *Fake) seedTeamLocked(s TeamSeed) error {
-	t := &fakeTeam{host: s.Host, hostKey: s.HostKey, hostLabel: s.HostLabel, pendingM: s.PendingMembers, pendingD: s.PendingDevices}
+	t := &fakeTeam{host: s.Host, hostKey: s.HostKey, hostLabel: s.HostLabel, pendingM: s.PendingMembers, pendingD: s.PendingDevices, admin: s.Admin}
 	t.st = proto.TeamStatus{Team: s.Team, User: s.User, State: s.State, HubRoute: "hub" + s.Team}
 	if s.Admin != nil {
 		spki, err := team.MarshalPublicKey(&s.Admin.PublicKey)
@@ -336,6 +340,12 @@ func (f *Fake) TeamRosterPropose(ctx context.Context, hostID, name string, st pr
 	}
 	rec.Accepted = true
 	head := t.chain.Head()
+	x := f.extrasLocked(t)
+	for _, c := range head.Body.Channels {
+		if !slices.Contains(x.channels, c.Name) {
+			x.channels = append(x.channels, c.Name)
+		}
+	}
 	t.st.RosterVersion = head.Statement.Version
 	t.st.Members = len(head.Body.Members)
 	if m, ok := head.Body.MemberByUser(t.st.User); ok {
@@ -475,6 +485,58 @@ func (f *Fake) TeamChain(hostID, name string) *team.Chain {
 		return nil
 	}
 	return c
+}
+
+// syncAllRosterChannelsLocked puts every seeded team's team-wide channels
+// into its roster head.
+func (f *Fake) syncAllRosterChannelsLocked() {
+	for _, t := range f.teams.teams {
+		f.syncRosterChannelsLocked(t)
+	}
+}
+
+// syncRosterChannelsLocked makes the roster head list the fake's team-wide
+// channels (the board channels that are not a group's), re-signed in place
+// with the seed's admin key, as a real team_members would show them.
+func (f *Fake) syncRosterChannelsLocked(t *fakeTeam) {
+	if t.chain == nil || t.admin == nil {
+		return
+	}
+	x := f.extrasLocked(t)
+	var chans []team.Channel
+	for _, c := range x.channels {
+		grouped := false
+		for _, g := range x.groups {
+			grouped = grouped || g.Name == c || slices.Contains(g.Channels, c)
+		}
+		if !grouped {
+			chans = append(chans, team.Channel{Name: c, Members: []string{"*"}, Post: []string{"*"}})
+		}
+	}
+	head := t.chain.Head()
+	body := head.Body
+	body.Channels = chans
+	raw, err := jsonMarshal(body)
+	if err != nil {
+		return
+	}
+	st := head.Statement.RosterStatement
+	st.Body = team.HashHex(raw)
+	sig, err := team.SignStatement(t.admin, st)
+	if err != nil {
+		return
+	}
+	signed := team.SignedRoster{RosterStatement: st, Signature: sig}
+	if st.Version == 1 {
+		h, _ := team.StatementHash(st)
+		if c, err := team.VerifyGenesis(signed, raw, h); err == nil {
+			t.chain, t.genesis = c, h
+		}
+		return
+	}
+	if c, err := team.RestoreChain(t.genesis, signed, raw); err == nil {
+		t.chain = c
+	}
 }
 
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
