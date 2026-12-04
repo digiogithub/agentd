@@ -37,6 +37,12 @@ func groupTestDevice(t *testing.T, k *ecdsa.PrivateKey, admin bool) team.Device 
 // and web (approval, owner ana).
 func groupPushLink(t *testing.T, s *Server, keys map[string]*ecdsa.PrivateKey) *teamLink {
 	t.Helper()
+	return groupPushLinkWith(t, s, keys, nil)
+}
+
+// groupPushLinkWith is groupPushLink with a roster body tweak.
+func groupPushLinkWith(t *testing.T, s *Server, keys map[string]*ecdsa.PrivateKey, mod func(*team.RosterBody)) *teamLink {
+	t.Helper()
 	m := func(user, role string, admin bool) team.Member {
 		mm := team.Member{User: user, Role: role, Devices: []team.Device{groupTestDevice(t, keys[user], admin)},
 			Hosts: []team.Host{{Key: team.EncodeB64(bytes.Repeat([]byte{user[0]}, 32)), Label: user}}}
@@ -48,6 +54,9 @@ func groupPushLink(t *testing.T, s *Server, keys map[string]*ecdsa.PrivateKey) *
 		m("cris", team.RoleMember, false), m("dora", team.RoleMember, false)},
 		Groups: []team.Group{{Name: "ops", Owners: []string{"beto"}, Join: team.JoinApproval},
 			{Name: "web", Owners: []string{"ana"}, Join: team.JoinApproval}}}
+	if mod != nil {
+		mod(&body)
+	}
 	raw, _ := json.Marshal(body)
 	st := team.RosterStatement{Team: "acme", Version: 1, Prev: team.GenesisPrev, Body: team.HashHex(raw), IssuedAt: team.FormatTime(time.Now())}
 	sig, err := team.SignStatement(keys["ana"], st)

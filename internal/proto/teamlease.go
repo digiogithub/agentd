@@ -149,4 +149,14 @@ type TeamLeaseEventData struct {
 	Lease    string `json:"lease,omitempty"`
 	Session  string `json:"session,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// HolderUser and ByUser are the users of the lease's holder and of the
+	// waiter it was requested for (escalations; ids only, no texts).
+	HolderUser string `json:"holder_user,omitempty"`
+	ByUser     string `json:"by_user,omitempty"`
 }
+
+// PushTeamLease is the push reason sent to the owner of a held lease and to
+// the stewards of its resource when a request to give it up is escalated
+// (refused, unanswered, eta_passed or deadlock) ([push] on; not in the
+// default list).
+const PushTeamLease = "team_lease"

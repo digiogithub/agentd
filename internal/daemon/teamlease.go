@@ -113,6 +113,13 @@ func (s *Server) teamLeaseSession(who caller, op, teamName string) (*teamLink, *
 	return l, tun, nil
 }
 
+func userOf(h *team.LeaseHolder) string {
+	if h == nil {
+		return ""
+	}
+	return h.User
+}
+
 func holderStr(h *team.LeaseHolder) string {
 	if h == nil {
 		return ""
@@ -573,7 +580,11 @@ func (s *Server) teamLeaseEvent(ctx context.Context, l *teamLink, kind string, d
 	local := ""
 	switch {
 	case kind != team.EventLeaseRequested:
-		local = s.teamLeaseLocal(l, ev.Session)
+		// Ended events of an escalated lease also reach stewards and the
+		// requester: their Session is the holder's, on another host.
+		if ev.Holder == nil || ev.Holder.User == "" || ev.Holder.User == user {
+			local = s.teamLeaseLocal(l, ev.Session)
+		}
 	case ev.Holder != nil && ev.Holder.User == user:
 		local = s.teamLeaseLocal(l, ev.Holder.Session)
 	case ev.By != nil && ev.By.User == user:
@@ -586,7 +597,7 @@ func (s *Server) teamLeaseEvent(ctx context.Context, l *teamLink, kind string, d
 	}
 	state := leaseEventState(kind, ev)
 	s.publish(proto.EvTeamLease, "", proto.TeamLeaseEventData{Team: l.name, Resource: ev.Resource, State: state, Lease: ev.Lease,
-		Session: local, Reason: ev.Reason})
+		Session: local, Reason: ev.Reason, HolderUser: userOf(ev.Holder), ByUser: userOf(ev.By)})
 	holderLocal := local != "" && ev.Holder != nil && ev.Holder.User == user && ev.Holder.Session == local
 	switch kind {
 	case team.EventLeaseRequested:

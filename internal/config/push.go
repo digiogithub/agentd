@@ -17,7 +17,8 @@ type PushConfig struct {
 	// On lists the reasons that push: question, permission (default), waiting,
 	// blocked, exited, turn_done, team_ask (a team ask to review), team_confirm
 	// (a team ask answer to confirm), team_group_request (a group join request
-	// waiting for this user's approval).
+	// waiting for this user's approval), team_lease (a request to give up a
+	// lease was escalated and this user owns the lease or stewards its resource).
 	On []string `toml:"on"`
 	// IncludePreview adds the question / dialog text to the payload (it goes
 	// through Google; default false).
@@ -45,7 +46,7 @@ const DefaultPushCredentials = "~/.config/agentd/fcm-service-account.json"
 var DefaultPushOn = []string{"question", "permission"}
 
 var pushReasons = map[string]bool{"question": true, "permission": true, "waiting": true, "blocked": true, "exited": true, "turn_done": true,
-	"team_ask": true, "team_confirm": true, "team_group_request": true}
+	"team_ask": true, "team_confirm": true, "team_group_request": true, "team_lease": true}
 
 func (p *PushConfig) applyDefaults() {
 	if p.CredentialsFile == "" {
@@ -65,7 +66,7 @@ func (p *PushConfig) applyDefaults() {
 func (p PushConfig) validate() error {
 	for _, r := range p.On {
 		if !pushReasons[r] {
-			return fmt.Errorf("push.on: unknown reason %q (question, permission, waiting, blocked, exited, turn_done, team_ask, team_confirm, team_group_request)", r)
+			return fmt.Errorf("push.on: unknown reason %q (question, permission, waiting, blocked, exited, turn_done, team_ask, team_confirm, team_group_request, team_lease)", r)
 		}
 	}
 	if time.Duration(p.Debounce) < 0 {

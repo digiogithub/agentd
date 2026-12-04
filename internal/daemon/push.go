@@ -66,13 +66,16 @@ type pushJob struct {
 	// and guser (the requester) on team group jobs (teamgroup_push.go).
 	team, ask    string
 	group, guser string
+	// lease, resource, cause and luser (the holder's owner) are set on team
+	// lease jobs (teamlease_push.go); guser is then the requester.
+	lease, resource, cause, luser string
 }
 
 // pushMaxOpenQuestions bounds the open question ids kept per session.
 const pushMaxOpenQuestions = 64
 
 var pushKinds = []string{proto.EvAttentionChanged, proto.EvSessionExited, proto.EvMailQueued, "task.changed", proto.EvStatusChanged,
-	proto.EvTeamAsk, proto.EvTeamGroup, proto.EvTeamRoster}
+	proto.EvTeamAsk, proto.EvTeamGroup, proto.EvTeamRoster, proto.EvTeamLease}
 
 // startPush starts the tap when [push] is enabled and the credentials load.
 // Any problem leaves it off, logs the cause (never the key) and is reported by
@@ -275,6 +278,9 @@ func (s *Server) pushEventResolved(ev proto.Event) {
 	case proto.EvTeamGroup, proto.EvTeamRoster:
 		s.pushTeamGroupResolved(ev) // teamgroup_push.go
 		return
+	case proto.EvTeamLease:
+		s.pushTeamLeaseResolved(ev) // teamlease_push.go
+		return
 	}
 	if ev.Session == "" {
 		return
@@ -334,6 +340,8 @@ func (s *Server) pushEventJob(ev proto.Event) (pushJob, bool) {
 		return pushTeamAskJob(ev) // teamask_push.go
 	case proto.EvTeamGroup:
 		return s.pushTeamGroupJob(ev) // teamgroup_push.go
+	case proto.EvTeamLease:
+		return s.pushTeamLeaseJob(ev) // teamlease_push.go
 	case proto.EvAttentionChanged:
 		var a proto.AttentionChangedData
 		if ev.Session == "" || json.Unmarshal(ev.Data, &a) != nil || !a.Attention {
@@ -459,6 +467,9 @@ func (d *daemonPush) tag(session, reason string) string {
 // a "resolved" job is data only, normal priority, with "resolves" and the tag
 // of the push it withdraws.
 func (d *daemonPush) pushMessage(j pushJob, e push.Entry) push.Message {
+	if j.lease != "" {
+		return d.teamLeaseMessage(j, e) // teamlease_push.go
+	}
 	if j.group != "" {
 		return d.teamGroupMessage(j, e) // teamgroup_push.go
 	}
