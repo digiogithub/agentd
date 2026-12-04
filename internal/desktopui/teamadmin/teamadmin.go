@@ -65,16 +65,72 @@ func ParseHead(r *proto.TeamMembersResult) (*team.Roster, error) {
 // CheckAdmin reports why the device kid cannot sign the next version of head
 // (nil when it is an admin device of the current roster).
 func CheckAdmin(head *team.Roster, kid string) error {
-	m, d, ok := head.Body.DeviceByKID(kid)
-	switch {
-	case !ok:
-		return &NotAdminError{KID: kid, Reason: "Este equipo no está en el roster de " + head.Body.Team +
-			": un administrador tiene que añadir su clave (" + kid + ") antes de poder firmar cambios."}
-	case !d.Admin || m.Role != team.RoleAdmin:
-		return &NotAdminError{KID: kid, Reason: "La clave de este equipo (" + kid + ") está en el roster pero no es de administrador: " +
-			"solo los dispositivos de administrador pueden firmar cambios del equipo."}
+	return CheckAdminPending(head, kid, nil)
+}
+
+// Key states of this computer's device key in a team (KeyState).
+const (
+	KeyNone     = "none"     // no device key on this computer yet
+	KeyUnlisted = "unlisted" // a key, neither in the roster nor pending
+	KeyPending  = "pending"  // registered with team_device_add, waiting for an admin
+	KeyMember   = "member"   // in the roster, not an admin device
+	KeyAdmin    = "admin"    // an admin device: signs roster updates
+)
+
+// KeyState says where the device kid stands in head (nil = no roster yet)
+// and pending (nil = unknown). kid "" = no key on this computer.
+func KeyState(head *team.Roster, kid string, pending *proto.TeamPendingResult) string {
+	if kid == "" {
+		return KeyNone
 	}
-	return nil
+	if head != nil {
+		if m, d, ok := head.Body.DeviceByKID(kid); ok {
+			if d.Admin && m.Role == team.RoleAdmin {
+				return KeyAdmin
+			}
+			return KeyMember
+		}
+	}
+	if pending != nil {
+		for _, d := range pending.Devices {
+			if d.KID == kid {
+				return KeyPending
+			}
+		}
+	}
+	return KeyUnlisted
+}
+
+// CheckAdminPending is CheckAdmin with the pending lists, so a key that is
+// registered but not approved yet gets its own explanation. Every reason
+// says what to do.
+func CheckAdminPending(head *team.Roster, kid string, pending *proto.TeamPendingResult) error {
+	name := "el equipo"
+	if head != nil {
+		name = head.Body.Team
+	}
+	switch KeyState(head, kid, pending) {
+	case KeyAdmin:
+		return nil
+	case KeyNone:
+		return &NotAdminError{Reason: "Este ordenador aún no tiene clave de dispositivo: pulsa «Registrar este equipo» y pide a un administrador " +
+			"que apruebe el dispositivo como administrador antes de firmar cambios."}
+	case KeyPending:
+		return &NotAdminError{KID: kid, Reason: "La clave de este ordenador (" + kid + ") está registrada en " + name +
+			" pero pendiente: un administrador tiene que aprobar el dispositivo (por ejemplo desde la app móvil, en Equipo > Pendientes). " +
+			"Hasta entonces, aprueba desde ese otro dispositivo."}
+	case KeyMember:
+		m, _, _ := head.Body.DeviceByKID(kid)
+		if m.Role != team.RoleAdmin {
+			return &NotAdminError{KID: kid, Reason: "Tu usuario (" + m.User + ") no es administrador de " + name +
+				": solo los administradores firman cambios del equipo. Pídeselo a un administrador."}
+		}
+		return &NotAdminError{KID: kid, Reason: "La clave de este ordenador (" + kid + ") está en el roster de " + name +
+			" sin permiso de administrador (la app móvil aprueba los dispositivos así). Aprueba desde un dispositivo administrador " +
+			"(la app móvil), o que un dispositivo administrador de escritorio la marque con «Hacer administrador»."}
+	}
+	return &NotAdminError{KID: kid, Reason: "La clave de este ordenador (" + kid + ") no está en el roster de " + name +
+		": pulsa «Registrar este equipo» y pide a un administrador que apruebe el dispositivo antes de firmar cambios."}
 }
 
 // Next is a signed roster ready for team_roster_propose.
@@ -96,8 +152,13 @@ type Update struct {
 // FromBody wraps a body built from scratch (the genesis roster).
 func FromBody(b team.RosterBody) Update { return Update{Body: b} }
 
-func deviceFromPending(d proto.TeamPendingDevice, admin bool) team.Device {
-	return team.Device{KID: d.KID, Pub: d.Pub, Name: d.Name, HW: d.HW, Level: d.Level, Admin: admin}
+func deviceFromPending(d proto.TeamPendingDevice, admin bool) (team.Device, error) {
+	// The kid is derived from the key, never taken on trust (as the mobile app).
+	spki, err := team.DecodeB64(d.Pub)
+	if err != nil || team.KeyID(spki) != d.KID {
+		return team.Device{}, fmt.Errorf("el dispositivo pendiente %s no corresponde a su clave pública: no se firma", d.KID)
+	}
+	return team.Device{KID: d.KID, Pub: d.Pub, Name: d.Name, HW: d.HW, Level: d.Level, Admin: admin}, nil
 }
 
 type rawObj = map[string]json.RawMessage
@@ -139,9 +200,11 @@ func patch(head *team.Roster, fn func(o rawObj) error) (Update, error) {
 
 // AddMember returns head's body + the pending member as version+1: its host
 // (key and label from the pending request), its pending devices (admin
-// devices only for the admin role) and role. Display and areas stay as the
-// member asked. Unknown fields of the head body are kept.
-func AddMember(head *team.Roster, p proto.TeamPendingMember, devices []proto.TeamPendingDevice, role string) (Update, error) {
+// devices only for the admin role), role, areas and since = version+1 (as
+// the mobile app: group statements signed before an earlier removal cannot
+// be replayed, design §18.4). Display defaults to the user. Unknown fields
+// of the head body are kept.
+func AddMember(head *team.Roster, p proto.TeamPendingMember, devices []proto.TeamPendingDevice, role string, areas ...string) (Update, error) {
 	if !team.ValidUser(p.User) {
 		return Update{}, fmt.Errorf("usuario %q no válido", p.User)
 	}
@@ -153,11 +216,19 @@ func AddMember(head *team.Roster, p proto.TeamPendingMember, devices []proto.Tea
 	default:
 		return Update{}, fmt.Errorf("rol %q no válido", role)
 	}
-	m := team.Member{User: p.User, Display: p.Display, Role: role,
+	display := p.Display
+	if display == "" {
+		display = p.User
+	}
+	m := team.Member{User: p.User, Display: display, Role: role, Areas: areas, Since: head.Body.Version + 1,
 		Hosts: []team.Host{{Key: p.HostKey, Label: p.HostLabel}}}
 	for _, d := range devices {
 		if d.User == p.User {
-			m.Devices = append(m.Devices, deviceFromPending(d, role == team.RoleAdmin))
+			dev, err := deviceFromPending(d, role == team.RoleAdmin)
+			if err != nil {
+				return Update{}, err
+			}
+			m.Devices = append(m.Devices, dev)
 		}
 	}
 	return patch(head, func(o rawObj) error {
@@ -187,7 +258,11 @@ func AddDevice(head *team.Roster, d proto.TeamPendingDevice) (Update, error) {
 	if _, _, dup := head.Body.DeviceByKID(d.KID); dup {
 		return Update{}, fmt.Errorf("el dispositivo %s ya está en el roster", d.KID)
 	}
-	dr, err := json.Marshal(deviceFromPending(d, m.Role == team.RoleAdmin))
+	dev, err := deviceFromPending(d, m.Role == team.RoleAdmin)
+	if err != nil {
+		return Update{}, err
+	}
+	dr, err := json.Marshal(dev)
 	if err != nil {
 		return Update{}, err
 	}
@@ -222,6 +297,64 @@ func AddDevice(head *team.Roster, d proto.TeamPendingDevice) (Update, error) {
 			return err
 		}
 		return fmt.Errorf("%s no está en el roster", d.User)
+	})
+}
+
+// PromoteDevice returns head's body with device kid of an admin member
+// marked admin as version+1 (a device approved by the mobile app is never an
+// admin one). Unknown fields of the head body, the member and its devices
+// are kept.
+func PromoteDevice(head *team.Roster, kid string) (Update, error) {
+	m, d, ok := head.Body.DeviceByKID(kid)
+	switch {
+	case !ok:
+		return Update{}, fmt.Errorf("el dispositivo %s no está en el roster", kid)
+	case m.Role != team.RoleAdmin:
+		return Update{}, fmt.Errorf("%s no es administrador: sus dispositivos no pueden firmar cambios", m.User)
+	case d.Admin:
+		return Update{}, fmt.Errorf("el dispositivo %s ya es de administrador", kid)
+	}
+	return patch(head, func(o rawObj) error {
+		var members []json.RawMessage
+		if err := json.Unmarshal(o["members"], &members); err != nil {
+			return err
+		}
+		for i, mr := range members {
+			mo, err := decodeObj(mr)
+			if err != nil {
+				return err
+			}
+			var devs []json.RawMessage
+			if raw, ok := mo["devices"]; ok {
+				if err := json.Unmarshal(raw, &devs); err != nil {
+					return err
+				}
+			}
+			for j, dr := range devs {
+				do, err := decodeObj(dr)
+				if err != nil {
+					return err
+				}
+				var k string
+				_ = json.Unmarshal(do["kid"], &k)
+				if k != kid {
+					continue
+				}
+				do["admin"] = json.RawMessage("true")
+				if devs[j], err = json.Marshal(do); err != nil {
+					return err
+				}
+				if mo["devices"], err = json.Marshal(devs); err != nil {
+					return err
+				}
+				if members[i], err = json.Marshal(mo); err != nil {
+					return err
+				}
+				o["members"], err = json.Marshal(members)
+				return err
+			}
+		}
+		return fmt.Errorf("el dispositivo %s no está en el roster", kid)
 	})
 }
 

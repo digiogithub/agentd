@@ -1,6 +1,7 @@
 package teamadmin
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -225,3 +226,112 @@ func TestGenesisHasGeneralAndChannelsChain(t *testing.T) {
 		t.Error("removed a missing channel")
 	}
 }
+
+func accept(t *testing.T, c *team.Chain, k *devicekey.Memory, u Update) {
+	t.Helper()
+	priv, _, _ := k.Load()
+	n, err := Sign(priv, c.Head(), u, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := team.SignedRoster{
+		RosterStatement: team.RosterStatement{Team: n.Statement.Team, Version: n.Statement.Version, Prev: n.Statement.Prev, Body: n.Statement.Body, IssuedAt: n.Statement.IssuedAt},
+		Signature:       team.Signature{KID: n.Statement.KID, Sig: n.Statement.Sig}}
+	if err := c.Accept(next, n.Raw); err != nil {
+		t.Fatalf("Accept: %v", err)
+	}
+}
+
+// TestAddMemberLikeMobile: since = N+1, display defaults to the user, areas
+// kept, and a pending device whose kid is not its key is refused.
+func TestAddMemberLikeMobile(t *testing.T) {
+	c, _, store := genesis(t)
+	head := c.Head()
+	u, err := AddMember(head, proto.TeamPendingMember{User: "beto", HostKey: hostKey(9), HostLabel: "beto-pc"}, nil, team.RoleMember, "db", "infra/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := u.Body.MemberByUser("beto")
+	if m.Since != 2 || m.Display != "beto" || len(m.Areas) != 2 {
+		t.Fatalf("member %+v", m)
+	}
+	if !strings.Contains(string(u.Raw), `"since":2`) {
+		t.Fatalf("raw lacks since: %s", u.Raw)
+	}
+	accept(t, c, store, u)
+	d, _ := team.GenerateDeviceKey()
+	spki, _ := team.MarshalPublicKey(&d.PublicKey)
+	if _, err := AddMember(c.Head(), proto.TeamPendingMember{User: "carla", HostKey: hostKey(20)},
+		[]proto.TeamPendingDevice{{User: "carla", KID: "kwrongwrongwrong1", Pub: team.EncodeB64(spki)}}, team.RoleMember); err == nil {
+		t.Fatal("device with a kid that is not its key accepted")
+	}
+	if _, err := AddDevice(c.Head(), proto.TeamPendingDevice{User: "beto", KID: "kwrongwrongwrong1", Pub: team.EncodeB64(spki)}); err == nil {
+		t.Fatal("AddDevice: kid not checked")
+	}
+}
+
+// TestKeyStateAndPromote: the reasons of each key state, and an admin
+// device promoting a non-admin device of an admin member (what the mobile
+// app approves) so it can sign the next roster.
+func TestKeyStateAndPromote(t *testing.T) {
+	c, info, store := genesis(t)
+	// A second device of jose, approved without admin (as the mobile does).
+	d, _ := team.GenerateDeviceKey()
+	spki, _ := team.MarshalPublicKey(&d.PublicKey)
+	kid := team.KeyID(spki)
+	pend := &proto.TeamPendingResult{Devices: []proto.TeamPendingDevice{{User: "jose", KID: kid, Pub: team.EncodeB64(spki), Name: "desk"}}}
+	for _, tc := range []struct{ kid, want, text string }{
+		{"", KeyNone, "Registrar este equipo"},
+		{info.KID, KeyAdmin, ""},
+		{kid, KeyPending, "pendiente"},
+		{"kqqqqqqqqqqqqqqqq", KeyUnlisted, "Registrar este equipo"},
+	} {
+		if got := KeyState(c.Head(), tc.kid, pend); got != tc.want {
+			t.Errorf("%q: state %s, want %s", tc.kid, got, tc.want)
+		}
+		err := CheckAdminPending(c.Head(), tc.kid, pend)
+		if (tc.text == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.text)) {
+			t.Errorf("%q: %v", tc.kid, err)
+		}
+	}
+	u, err := AddDevice(c.Head(), pend.Devices[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range u.Body.Members[0].Devices {
+		if u.Body.Members[0].Devices[i].KID == kid && !u.Body.Members[0].Devices[i].Admin {
+			t.Fatal("AddDevice of an admin member should be admin on the desktop")
+		}
+	}
+	// Build the mobile's non-admin approval by hand and accept it.
+	mob, err := patch(c.Head(), func(ob rawObj) error {
+		b := c.Head().Body
+		b.Members[0].Devices = append(b.Members[0].Devices, team.Device{KID: kid, Pub: team.EncodeB64(spki), Name: "desk"})
+		mr, err := jsonMembers(b.Members)
+		ob["members"] = mr
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept(t, c, store, mob)
+	if got := KeyState(c.Head(), kid, nil); got != KeyMember {
+		t.Fatalf("state %s", got)
+	}
+	if err := CheckAdmin(c.Head(), kid); err == nil || !strings.Contains(err.Error(), "Hacer administrador") {
+		t.Fatalf("member reason %v", err)
+	}
+	p, err := PromoteDevice(c.Head(), kid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept(t, c, store, p)
+	if KeyState(c.Head(), kid, nil) != KeyAdmin {
+		t.Fatal("not promoted")
+	}
+	if _, err := PromoteDevice(c.Head(), kid); err == nil {
+		t.Fatal("promoting an admin device twice")
+	}
+}
+
+func jsonMembers(ms []team.Member) ([]byte, error) { return json.Marshal(ms) }

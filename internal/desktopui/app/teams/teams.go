@@ -69,6 +69,7 @@ const (
 	dGenesis
 	dChannel
 	dGroup
+	dPromote
 )
 
 // dialogState is the one open dialog.
@@ -85,6 +86,8 @@ type dialogState struct {
 	disp   string
 	expiry string
 	chName string // dChannel: the new channel's name
+	areas  string // dApproveMember: the member's areas (comma or space separated)
+	kid    string // dPromote: the device to make an admin device
 	busy   bool
 	err    string
 }
@@ -382,6 +385,14 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 				}
 			})
 			ui.Text(c, "Usuario "+st.User+" · hub "+st.HubRoute).FontSize(12).TextColor(t.Muted)
+			if tv.roster != nil {
+				txt, warn := keyStateText(v.keyState(tv))
+				col := t.Secondary
+				if warn {
+					col = t.Waiting
+				}
+				ui.Text(c, txt).FontSize(12).TextColor(col).LineHeight(1.4).Label("Clave de este ordenador: " + txt)
+			}
 			if st.LastError != "" {
 				ui.Text(c, st.LastError).FontSize(12).TextColor(t.Danger)
 			}
@@ -410,11 +421,8 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 func (v *View) teamButtons(c *ui.Context, h backend.Host, tv *teamView, isAdmin bool) {
 	st := tv.st
 	name := st.Team
-	inRoster := false
-	if tv.roster != nil && v.key.has {
-		_, _, inRoster = tv.roster.Body.DeviceByKID(v.key.info.KID)
-	}
-	if !inRoster && kit.Button(c.Key("reg"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconKey, Label: "Registrar este equipo", Height: 32,
+	state := v.keyState(tv)
+	if (state == teamadmin.KeyNone || state == teamadmin.KeyUnlisted) && kit.Button(c.Key("reg"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconKey, Label: "Registrar este equipo", Height: 32,
 		Aria: "Registrar este equipo en " + name}).Clicked() {
 		v.registerDevice(h, tv)
 	}
@@ -439,7 +447,32 @@ func (v *View) teamButtons(c *ui.Context, h backend.Host, tv *teamView, isAdmin 
 	}
 }
 
+// keyState is where this computer's device key stands in tv.
+func (v *View) keyState(tv *teamView) string {
+	kid := ""
+	if v.key.has {
+		kid = v.key.info.KID
+	}
+	return teamadmin.KeyState(tv.roster, kid, tv.pending)
+}
+
+// keyStateText explains a key state and says what to do (warn = this
+// computer cannot sign roster changes yet).
+func keyStateText(state string) (string, bool) {
+	switch state {
+	case teamadmin.KeyAdmin:
+		return "Este ordenador es un dispositivo administrador: puede firmar altas y cambios del equipo.", false
+	case teamadmin.KeyMember:
+		return "Este ordenador está en el roster sin permiso de administrador: firma grupos y consultas, pero no altas. " +
+			"Para aprobar miembros usa un dispositivo administrador (la app móvil) o que otro administrador de escritorio pulse «Hacer administrador».", true
+	case teamadmin.KeyPending:
+		return "Este ordenador está registrado y pendiente: un administrador tiene que aprobar el dispositivo (p. ej. desde la app móvil).", true
+	}
+	return "Este ordenador aún no está registrado en el equipo: pulsa «Registrar este equipo» y pide a un administrador que lo apruebe.", true
+}
+
 func (v *View) membersTable(c *ui.Context, t *kit.Tokens, r *team.Roster) {
+	canPromote := v.key.has && teamadmin.CheckAdmin(r, v.key.info.KID) == nil
 	for _, m := range r.Body.Members {
 		cc := c.Key("m:" + m.User)
 		ui.Row(cc).MinHeight(52).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -454,7 +487,40 @@ func (v *View) membersTable(c *ui.Context, t *kit.Tokens, r *team.Roster) {
 				ui.Text(cc, memberDetail(m)).FontSize(12).TextColor(t.Muted)
 			})
 		})
+		if !canPromote || m.Role != team.RoleAdmin {
+			continue
+		}
+		for _, d := range m.Devices {
+			if d.Admin {
+				continue
+			}
+			d := d
+			name := d.Name
+			if name == "" {
+				name = d.KID
+			}
+			dc := cc.Key("pr:" + d.KID)
+			ui.Row(dc).Padding(0, 14, 8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(dc, "Dispositivo «"+name+"» sin permiso de administrador").FontSize(12).TextColor(t.Muted).Grow(1)
+				if kit.Button(dc.Key("promote"), kit.ButtonOpts{Variant: kit.Outline, Label: "Hacer administrador", Height: 30, FontSize: 12.5,
+					Aria: "Hacer administrador el dispositivo " + name}).Clicked() {
+					v.dlg = &dialogState{kind: dPromote, team: v.teamOfRoster(r), kid: d.KID, disp: name}
+				}
+			})
+		}
 	}
+}
+
+// teamOfRoster finds the loaded team (and host) whose roster is r.
+func (v *View) teamOfRoster(r *team.Roster) *teamView {
+	for _, d := range v.hosts {
+		for _, tv := range d.teams {
+			if tv.roster == r {
+				return tv
+			}
+		}
+	}
+	return nil
 }
 
 func memberDetail(m team.Member) string {
@@ -495,9 +561,9 @@ func memberDetail(m team.Member) string {
 func (v *View) pendingSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
 	ui.Column(c).Padding(10, 14, 4, 14).Gap(2).Children(func() {
 		kit.SectionLabel(c, "Pendientes", t.Muted)
-		if tv.roster != nil && v.key.has {
-			if err := teamadmin.CheckAdmin(tv.roster, v.key.info.KID); err != nil {
-				ui.Text(c, err.Error()).FontSize(12).TextColor(t.Muted)
+		if tv.roster != nil {
+			if err := teamadmin.CheckAdminPending(tv.roster, v.keyKID(), tv.pending); err != nil {
+				ui.Text(c, err.Error()).FontSize(12).TextColor(t.Waiting).LineHeight(1.4)
 			}
 		}
 	})
@@ -664,6 +730,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.channelDialog(c, t, d, &open)
 	case dGroup:
 		v.groupDialog(c, t, d, &open)
+	case dPromote:
+		v.promoteDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil
@@ -789,12 +857,7 @@ func (v *View) approveDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open 
 	if member {
 		title = "Aprobar a " + d.member.User
 	}
-	var notAdmin error
-	if d.team.roster != nil && v.key.has {
-		notAdmin = teamadmin.CheckAdmin(d.team.roster, v.key.info.KID)
-	} else if !v.key.has {
-		notAdmin = &teamadmin.NotAdminError{Reason: "Este equipo aún no tiene clave de dispositivo: regístralo primero con «Registrar este equipo»."}
-	}
+	notAdmin := teamadmin.CheckAdminPending(d.team.roster, v.keyKID(), d.team.pending)
 	kit.Dialog(c.Key("approve-dialog"), open, kit.DialogOpts{Title: title, Width: 520,
 		Description: "Se firmará el roster v" + strconv.FormatUint(d.team.roster.Body.Version+1, 10) +
 			" con la clave de este equipo; los demás daemons lo verifican antes de aceptarlo.",
@@ -806,6 +869,9 @@ func (v *View) approveDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open 
 			if member {
 				ui.Text(c, strings.TrimSpace(d.member.User+" · "+d.member.Display)+" · host "+d.member.HostLabel).FontSize(13)
 				kit.Field(c, "Rol", func() { kit.Segmented(c.Key("approve-role"), &d.role, roleLabels, nil) })
+				kit.Field(c, "Áreas (opcional, p. ej. db, infra/*)", func() {
+					kit.Input(c.Key("approve-areas"), &d.areas, "db, infra/*", false).Label("Áreas")
+				})
 			} else {
 				ui.Text(c, "Dispositivo "+d.device.Name+" de "+d.device.User).FontSize(13)
 			}
@@ -829,6 +895,7 @@ func (v *View) doApprove(d *dialogState) {
 	a := v.a
 	host, tv := d.host, d.team
 	member, mem, dev, role := d.kind == dApproveMember, d.member, d.device, roles[d.role]
+	areas := splitAreas(d.areas)
 	now := v.Now()
 	a.Go(func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -847,16 +914,16 @@ func (v *View) doApprove(d *dialogState) {
 			if err != nil {
 				return err
 			}
-			if err := teamadmin.CheckAdmin(head, info.KID); err != nil {
+			pend, err := a.Backend.TeamPending(ctx, host.ID, tv.st.Team)
+			if err != nil {
+				return err
+			}
+			if err := teamadmin.CheckAdminPending(head, info.KID, pend); err != nil {
 				return err
 			}
 			var body teamadmin.Update
 			if member {
-				pend, err := a.Backend.TeamPending(ctx, host.ID, tv.st.Team)
-				if err != nil {
-					return err
-				}
-				body, err = teamadmin.AddMember(head, mem, pend.Devices, role)
+				body, err = teamadmin.AddMember(head, mem, pend.Devices, role, areas...)
 				if err != nil {
 					return err
 				}
@@ -992,12 +1059,7 @@ func (v *View) channelsSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv 
 }
 
 func (v *View) channelDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
-	var notAdmin error
-	if d.team.roster != nil && v.key.has {
-		notAdmin = teamadmin.CheckAdmin(d.team.roster, v.key.info.KID)
-	} else if !v.key.has {
-		notAdmin = &teamadmin.NotAdminError{Reason: "Este equipo aún no tiene clave de dispositivo: regístralo primero con «Registrar este equipo»."}
-	}
+	notAdmin := teamadmin.CheckAdminPending(d.team.roster, v.keyKID(), d.team.pending)
 	kit.Dialog(c.Key("channel-dialog"), open, kit.DialogOpts{Title: "Añadir canal a " + d.team.st.Team, Width: 520,
 		Description: "Se firmará el roster v" + strconv.FormatUint(d.team.roster.Body.Version+1, 10) +
 			" con la clave de este equipo. El canal es de todo el equipo.",
@@ -1075,6 +1137,107 @@ func (v *View) doChannel(d *dialogState) {
 			}
 			a.Toasts.Success("Canal #" + name + " añadido: roster firmado y enviado")
 			v.load(host.ID)
+		})
+	})
+}
+
+// keyKID is this computer's device key id ("" = none).
+func (v *View) keyKID() string {
+	if v.key.has {
+		return v.key.info.KID
+	}
+	return ""
+}
+
+// splitAreas parses the areas field (comma or space separated).
+func splitAreas(s string) []string {
+	var out []string
+	for _, a := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// promoteDialog is "Hacer administrador": roster N+1 marks a non-admin
+// device of an admin member as an admin device.
+func (v *View) promoteDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	if d.team == nil || d.team.roster == nil {
+		*open = false
+		return
+	}
+	kit.Dialog(c.Key("promote-dialog"), open, kit.DialogOpts{Title: "Hacer administrador «" + d.disp + "»", Width: 520,
+		Description: "Se firmará el roster v" + strconv.FormatUint(d.team.roster.Body.Version+1, 10) +
+			" con la clave de este ordenador: el dispositivo podrá firmar altas y cambios del equipo.",
+		Body: func() { errLine(c, t, d.err) },
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Firmar"
+			if d.busy {
+				label = "Firmando…"
+			}
+			if kit.Button(c.Key("promote-go"), kit.ButtonOpts{Variant: kit.Primary, Label: label, Aria: "Confirmar hacer administrador", Height: 36,
+				Disabled: d.busy}).Clicked() && !d.busy {
+				v.doPromote(d)
+			}
+		}})
+}
+
+func (v *View) doPromote(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	tv, kid := d.team, d.kid
+	var hostID string
+	for id, ht := range v.hosts {
+		for _, x := range ht.teams {
+			if x == tv {
+				hostID = id
+			}
+		}
+	}
+	now := v.Now()
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		err := func() error {
+			priv, info, err := v.ensureKey()
+			if err != nil {
+				return err
+			}
+			res, err := a.Backend.TeamMembers(ctx, hostID, tv.st.Team)
+			if err != nil {
+				return err
+			}
+			head, err := teamadmin.ParseHead(res)
+			if err != nil {
+				return err
+			}
+			if err := teamadmin.CheckAdmin(head, info.KID); err != nil {
+				return err
+			}
+			body, err := teamadmin.PromoteDevice(head, kid)
+			if err != nil {
+				return err
+			}
+			next, err := teamadmin.Sign(priv, head, body, now)
+			if err != nil {
+				return err
+			}
+			_, err = a.Backend.TeamRosterPropose(ctx, hostID, tv.st.Team, next.Statement, next.Body)
+			return err
+		}()
+		a.Update(func() {
+			d.busy = false
+			if err != nil {
+				d.err = app.TeamErrorText(err)
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			a.Toasts.Success("Dispositivo «" + d.disp + "» ahora es administrador: roster firmado y enviado")
+			v.load(hostID)
 		})
 	})
 }

@@ -66,9 +66,14 @@ func TestListsTeamsAndMembers(t *testing.T) {
 func TestNonAdminExplained(t *testing.T) {
 	e := open(t, nil)
 	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") })
-	e.Has("Este equipo no está en el roster de acme")
+	if !containsText(e, "no está en el roster de acme") || !containsText(e, "Este ordenador aún no está registrado en el equipo") {
+		t.Fatalf("no explanation; texts %q", e.UI.Texts())
+	}
 	e.Click("Aprobar a beto")
-	e.Has("Aprobar a beto", "un administrador tiene que añadir su clave")
+	e.Has("Aprobar a beto")
+	if !containsText(e, "pide a un administrador que apruebe el dispositivo") {
+		t.Fatalf("dialog without the way out; texts %q", e.UI.Texts())
+	}
 	e.Click("Confirmar firmar y aprobar")
 	if n := len(e.F.TeamProposals()); n != 0 {
 		t.Fatalf("a non-admin device proposed %d rosters", n)
@@ -502,4 +507,38 @@ func containsText(e *apptest.Env, sub string) bool {
 		}
 	}
 	return false
+}
+
+// TestPromoteDeviceSignsNextRoster: an admin device of the desktop marks a
+// non-admin device of an admin member (as the mobile app approves them) as
+// admin, signing roster v2.
+func TestPromoteDeviceSignsNextRoster(t *testing.T) {
+	luisDev, _ := team.GenerateDeviceKey()
+	spki, _ := team.MarshalPublicKey(&luisDev.PublicKey)
+	kid := team.KeyID(spki)
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		k, _, _ := e.A.DeviceKey.Load()
+		if err := e.F.SeedTeam(fake.TeamSeed{Host: "estudio", Team: "acme", User: "jose", HostKey: fake.FakeHostKey(1), HostLabel: "estudio",
+			Admin: k,
+			Members: []team.Member{{User: "luis", Role: team.RoleAdmin, Hosts: []team.Host{{Key: fake.FakeHostKey(60), Label: "luis-pc"}},
+				Devices: []team.Device{{KID: kid, Pub: team.EncodeB64(spki), Name: "Escritorio de Luis"}}}}}); err != nil {
+			e.T.Fatal(err)
+		}
+	})
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Hacer administrador") }) {
+		t.Fatalf("no promote button; texts %q", e.UI.Texts())
+	}
+	e.Click("Hacer administrador el dispositivo Escritorio de Luis")
+	e.Click("Confirmar hacer administrador")
+	if !e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 }) {
+		t.Fatal("no proposal")
+	}
+	p := e.F.TeamProposals()[0]
+	if !p.Accepted || p.Statement.Version != 2 {
+		t.Fatalf("proposal %+v", p)
+	}
+	head := e.F.TeamChain("estudio", "acme").Head()
+	if _, d, ok := head.Body.DeviceByKID(kid); !ok || !d.Admin {
+		t.Fatalf("device not admin in v2: %+v", d)
+	}
 }
