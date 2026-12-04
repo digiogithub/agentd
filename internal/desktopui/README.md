@@ -213,6 +213,17 @@ read-only. Known gap: the daemon does not expose its
 own host key (`team_pending` is admin-only and a team without roster has no admin), so `Crear equipo` reports that
 instead of guessing. Ask cards come with the cross-ask story.
 
+Fixes 0.17.3 (`docs/plans/agentd/fixes/desktop-team-ux-0.17.3.md`): each team card says the state of this computer's
+device key (`teamadmin.KeyState`: no key, not registered, pending approval, member device, admin device);
+`Registrar este equipo` shows only when it helps. `Aprobar` and `Añadir canal` run `teamadmin.CheckAdminPending` before
+signing and explain the fix (register, ask an admin device to approve, or `Hacer administrador`: an admin promotes a
+non-admin device of an admin member with `teamadmin.PromoteDevice`; the mobile app approves every device as non-admin).
+Approvals carry `since` = N+1 and optional areas. Pending members/devices come with `HostTeam.Pending` (daemon event
+`team.pending`), and the page reloads on a teams fingerprint change and every 15 s while open (`PollInterval`). The
+Canales section lists group channels (implicit `#<group>` and roster channels with `group`) under each group. Errors use
+`app.TeamErrorText`; when the daemon sees the app as a session (`HostStatus.AsSession`) a banner says to reopen it
+outside agentd. The session's Equipo sheet works for sessions not yet in a team (roster from `team_members`, team picker).
+
 ## Consultas de equipo (cross asks, Panel and Equipo view)
 
 `backend.Backend.TeamAsks / TeamAskAnswer / TeamAskConfirm / TeamAskForward` (design team-channels §10, §16.1).
