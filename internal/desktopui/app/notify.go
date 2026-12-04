@@ -17,7 +17,9 @@ const TurnDoneWindow = 30 * time.Second
 // Ajustes > Avisarme cuando says: an agent starts waiting, a turn ends
 // (at most one per session every 30 s), a session exits, and from the
 // boards an agent asks a question or marks a task blocked (a click opens
-// the Panel). Muted sessions and a focused window get none. A click opens the session; MyGo notifications
+// the Panel), and from the teams a person or device asks to join a team I
+// administer (a click opens the Equipo area on it). Muted sessions and a
+// focused window get none. A click opens the session; MyGo notifications
 // have no action buttons, so "responder desde el aviso" opens the session
 // on its question instead of answering inside the notification.
 type Notifier struct {
@@ -118,6 +120,13 @@ func (n *Notifier) onTeams(prev, next []backend.HostTeam) {
 		old[t.Key()] = t
 	}
 	set := n.a.Prefs.Get()
+	if set.NotifyTeamPending {
+		for _, ht := range next {
+			if p, ok := old[ht.Key()]; ok && p.Pending != nil && ht.Pending != nil {
+				n.onAccessRequests(p, ht)
+			}
+		}
+	}
 	if !set.NotifyQuestion {
 		return
 	}
@@ -177,6 +186,25 @@ func (n *Notifier) onGroupRequests(p, ht backend.HostTeam) {
 	}
 }
 
+// onAccessRequests notifies the pending members and devices of a team I
+// administer that were not pending before ("Solicitud de acceso"); a click
+// opens the Equipo area on that team. A team whose pending lists were not
+// loaded before only sets the baseline (the caller checks it).
+func (n *Notifier) onAccessRequests(p, ht backend.HostTeam) {
+	was := map[string]bool{}
+	for _, r := range accessRequestsOf(p) {
+		was[r.Key()] = true
+	}
+	host := n.a.Live.HostName(ht.HostID)
+	path := TeamPathFor(ht.HostID, ht.Status.Team)
+	for _, r := range accessRequestsOf(ht) {
+		if was[r.Key()] {
+			continue
+		}
+		n.sendTo("agentd-team:"+r.Key(), withHost("Solicitud de acceso", host), r.Text(), path)
+	}
+}
+
 func reviewWord(decision string) string {
 	switch decision {
 	case team.DecisionApprove:
@@ -206,6 +234,11 @@ func withHost(title, host string) string {
 
 // sendPanel sends a notification whose click opens the Panel.
 func (n *Notifier) sendPanel(key, title, body string) {
+	n.sendTo("agentd-panel:"+key, title, body, PanelPath)
+}
+
+// sendTo sends a notification whose click opens path.
+func (n *Notifier) sendTo(id, title, body, path string) {
 	sh := n.a.ShellHost()
 	if sh != nil && sh.Focused() {
 		return
@@ -214,8 +247,8 @@ func (n *Notifier) sendPanel(key, title, body string) {
 	if sh == nil {
 		return
 	}
-	sh.Notify("agentd-panel:"+key, title, body, func() {
-		n.a.Update(func() { n.a.Navigate(PanelPath) })
+	sh.Notify(id, title, body, func() {
+		n.a.Update(func() { n.a.Navigate(path) })
 	})
 }
 

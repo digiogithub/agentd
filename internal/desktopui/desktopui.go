@@ -34,6 +34,7 @@ import (
 	// Areas register themselves; add each new area package here.
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/addhost"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/agents"
+	_ "github.com/digiogithub/agentd/internal/desktopui/app/hostconfig"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/hosts"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/mailbox"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/newsession"
@@ -133,12 +134,18 @@ func Run(o Options) error {
 			a.SetAuxInvalidate(ctl.InvalidateQuestions)
 			a.PickFile = func(title string, exts []string) (string, bool) {
 				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title,
-					Filters: []mygo.FileFilter{{Name: "Imágenes", Extensions: exts}}})
+					Filters: []mygo.FileFilter{{Name: filterName(exts), Extensions: exts}}})
 				if err != nil || len(paths) == 0 {
 					return "", false
 				}
 				return paths[0], true
 			}
+			// Files dropped where no element takes them go to the page
+			// shown (Configuración del host takes the push credentials).
+			win.OnFileDrop(func(e *mygo.FileDropEvent) {
+				paths := e.Paths
+				a.Update(func() { a.DropFiles(paths) })
+			})
 			startCapture(win, func(p string) { a.Router.Push(p) })
 		},
 	})
@@ -146,6 +153,19 @@ func Run(o Options) error {
 		return nil
 	}
 	return err
+}
+
+// filterName names the file chooser's filter for exts.
+func filterName(exts []string) string {
+	for _, e := range exts {
+		switch e {
+		case "png", "jpg", "jpeg", "webp", "gif":
+			return "Imágenes"
+		case "json":
+			return "JSON"
+		}
+	}
+	return "Archivos"
 }
 
 // devWindowSize reads AGENTD_DESKTOP_SIZE=<w>x<h> (development aid).

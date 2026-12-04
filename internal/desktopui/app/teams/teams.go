@@ -1,4 +1,6 @@
-// Package teams is Ajustes > Equipos: the team channels of every host whose
+// Package teams is the Equipo area (sidebar entry above Ajustes while some
+// host has a linked team; Ajustes > Equipos before that, to create or join
+// one): the team channels of every host whose
 // daemon is up (design docs/design/team-channels.md): state, role and roster
 // of each team, joining with an invite link, registering this computer's
 // device key, inviting (admins), pausing, and the admin work of approving
@@ -11,6 +13,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,13 +28,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Path is the route of the page.
-const Path = "/settings/teams"
+// Path is the route of the Equipo area; SettingsPath the same page opened
+// from Ajustes (to create or join a first team), which keeps Ajustes
+// highlighted and a back button to it.
+const (
+	Path         = app.TeamPath
+	SettingsPath = "/settings/teams"
+)
 
 func init() {
 	app.Register(app.Area{
-		ID: "teams", Path: Path, Title: "Equipos", Icon: kit.IconShield, Section: app.SectionHidden, Parent: "settings",
-		New: func(a *app.Context) app.View { return New(a) },
+		ID: "teams", Path: Path, Patterns: []string{Path, SettingsPath}, Title: "Equipo", Icon: kit.IconTeam,
+		Section: app.SectionBottom, Order: -1,
+		Visible: func(a *app.Context) bool { return a.Live.HasTeams() },
+		Badge:   func(a *app.Context) int { return app.TeamAttention(a.Live) },
+		New:     func(a *app.Context) app.View { return New(a) },
 	})
 }
 
@@ -112,6 +123,9 @@ type View struct {
 	key       keyState
 	// pollArmed: a timer will wake the page for the next periodic reload.
 	pollArmed bool
+	// focus is the team the route asks for ("host/team", from a request
+	// card or a notification): listed first and outlined.
+	focus string
 	// Now is the signing clock (tests).
 	Now func() time.Time
 }
@@ -246,13 +260,19 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 	}
 	hosts := v.agentdHosts()
 	v.autoRefresh(hosts)
+	v.focus = r.Query("team")
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		if kit.RouteHeader(c, "Equipos", "Canales y aprobaciones entre personas y agentes", func() {
+		refresh := func() {
 			if kit.Button(c.Key("refresh"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconRefresh, Label: "Actualizar", Height: 32}).Clicked() {
 				v.refresh()
 			}
-		}) {
-			v.a.Navigate("/settings")
+		}
+		if r.Path() == SettingsPath {
+			if kit.RouteHeader(c, "Equipos", "Crea un equipo o únete con un enlace de invitación", refresh) {
+				v.a.Navigate("/settings")
+			}
+		} else {
+			kit.ScreenHeader(c, "Canales, grupos y aprobaciones entre personas y agentes", "Equipo", refresh, nil)
 		}
 		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(12, 24, 24, 24).Children(func() {
 			ui.Column(c).Gap(10).MaxWidth(820).FillWidth().Children(func() {
@@ -393,7 +413,11 @@ func (v *View) hostSection(c *ui.Context, t *kit.Tokens, h backend.Host) {
 	case len(d.teams) == 0:
 		group(c, t, func() { ui.Text(c, "Sin equipos enlazados").FontSize(12).TextColor(t.Muted).Padding(14) })
 	default:
-		for _, tv := range d.teams {
+		teams := d.teams
+		if i := slices.IndexFunc(teams, func(tv *teamView) bool { return h.ID+"/"+tv.st.Team == v.focus }); i > 0 {
+			teams = append([]*teamView{teams[i]}, append(slices.Clone(teams[:i]), teams[i+1:]...)...)
+		}
+		for _, tv := range teams {
 			v.teamCard(c.Key("t:"+tv.st.Team), t, h, tv)
 		}
 	}
@@ -429,10 +453,17 @@ func roleLabel(r string) string {
 	return r
 }
 
+// teamCard shows one team: its header, then what needs a decision
+// (Solicitudes pendientes, Salida pendiente), the people (Miembros), the
+// groups and channels, and last the device key and team settings.
 func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
 	st := tv.st
 	isAdmin := st.Role == team.RoleAdmin
-	group(c, t, func() {
+	border := t.Border
+	if h.ID+"/"+st.Team == v.focus {
+		border = t.Accent
+	}
+	ui.Column(c).Radius(14).Background(t.Surface).Border(1, border).Dividers(1, t.Divider).Children(func() {
 		ui.Column(c).Padding(12, 14).Gap(8).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, st.Team).FontSize(15).FontWeight(600)
@@ -445,6 +476,28 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 				}
 			})
 			ui.Text(c, "Usuario "+st.User+" · hub "+st.HubRoute).FontSize(12).TextColor(t.Muted)
+			if st.LastError != "" {
+				ui.Text(c, st.LastError).FontSize(12).TextColor(t.Danger)
+			}
+		})
+		if tv.pending != nil && (len(tv.pending.Members) > 0 || len(tv.pending.Devices) > 0) {
+			v.pendingSection(c, t, h, tv)
+		} else if tv.pendingErr != "" && isAdmin {
+			ui.Text(c, "No se pudo leer lo pendiente: "+tv.pendingErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
+		}
+		if len(tv.outbox) > 0 {
+			v.outboxSection(c, t, h, tv)
+		}
+		if tv.roster != nil {
+			ui.Text(c, "MIEMBROS").FontSize(11).FontWeight(600).TextColor(t.Muted).Padding(10, 14, 4, 14)
+			v.membersTable(c, t, h, tv)
+			v.groupsSection(c, t, h, tv)
+			v.channelsSection(c, t, h, tv, isAdmin)
+		} else if tv.rosterErr != "" {
+			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
+		}
+		ui.Column(c).Padding(10, 14, 12, 14).Gap(8).Children(func() {
+			ui.Text(c, "ESTE DISPOSITIVO Y AJUSTES").FontSize(11).FontWeight(600).TextColor(t.Muted)
 			if tv.roster != nil {
 				txt, warn := keyStateText(v.keyState(tv))
 				col := t.Secondary
@@ -453,28 +506,10 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 				}
 				ui.Text(c, txt).FontSize(12).TextColor(col).LineHeight(1.4).Label("Clave de este ordenador: " + txt)
 			}
-			if st.LastError != "" {
-				ui.Text(c, st.LastError).FontSize(12).TextColor(t.Danger)
-			}
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				v.teamButtons(c, h, tv, isAdmin)
 			})
 		})
-		if tv.roster != nil {
-			v.membersTable(c, t, h, tv)
-			v.channelsSection(c, t, h, tv, isAdmin)
-			v.groupsSection(c, t, h, tv)
-		} else if tv.rosterErr != "" {
-			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
-		}
-		if len(tv.outbox) > 0 {
-			v.outboxSection(c, t, h, tv)
-		}
-		if tv.pending != nil && (len(tv.pending.Members) > 0 || len(tv.pending.Devices) > 0) {
-			v.pendingSection(c, t, h, tv)
-		} else if tv.pendingErr != "" && isAdmin {
-			ui.Text(c, "No se pudo leer lo pendiente: "+tv.pendingErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
-		}
 	})
 }
 
@@ -609,7 +644,7 @@ func memberDetail(m team.Member) string {
 
 func (v *View) pendingSection(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamView) {
 	ui.Column(c).Padding(10, 14, 4, 14).Gap(2).Children(func() {
-		kit.SectionLabel(c, "Pendientes", t.Muted)
+		kit.SectionLabel(c, "Solicitudes pendientes", t.Waiting)
 		if tv.roster != nil {
 			if err := teamadmin.CheckAdminPending(tv.roster, v.keyKID(), tv.pending); err != nil {
 				ui.Text(c, err.Error()).FontSize(12).TextColor(t.Waiting).LineHeight(1.4)

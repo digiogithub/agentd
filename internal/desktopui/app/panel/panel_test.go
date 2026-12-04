@@ -33,9 +33,10 @@ func TestPanelByAgentAndBadge(t *testing.T) {
 	e := newPanel(t)
 	// Seed: the question of pando@agentd, the menus of claude@webapp and
 	// codex@api, the blocked task of codex@webapp and beto's join request
-	// for the group backend that jose owns.
-	if n := panel.AttentionCount(e.A); n != 5 {
-		t.Fatalf("attention %d, want 5", n)
+	// for the group backend that jose owns and beto's access request to acme
+	// (jose is an admin of it).
+	if n := panel.AttentionCount(e.A); n != 6 {
+		t.Fatalf("attention %d, want 6", n)
 	}
 	e.Has("Panel", "Por agente", "Tablero", "Todos los hosts", "NECESITA TU ATENCIÓN", "TRABAJO POR AGENTE",
 		"Esperan tu respuesta", "Tareas en curso", "Pendientes", "Hechas hoy",
@@ -45,7 +46,7 @@ func TestPanelByAgentAndBadge(t *testing.T) {
 		"Prueba de campo del relay en el VPS", "Falta el token de alta del VPS",
 		"Op board: resumen agregado por sesión", "3 / 7", "Después: Eventos task.changed en el bus · Herramientas MCP para informar tareas",
 		"1 pregunta abierta · hace 2 min", "Todo hecho")
-	if _, ok := e.UI.Find("Esperan tu respuesta: 5"); !ok {
+	if _, ok := e.UI.Find("Esperan tu respuesta: 6"); !ok {
 		t.Errorf("tile count; texts %q", e.UI.Texts())
 	}
 	if _, ok := e.UI.Find("Tareas en curso: 4"); !ok {
@@ -53,7 +54,7 @@ func TestPanelByAgentAndBadge(t *testing.T) {
 	}
 	// The sidebar badge: Panel first, with the attention count.
 	all := app.Areas()
-	if all[0].ID != "panel" || all[0].Badge == nil || all[0].Badge(e.A) != 5 {
+	if all[0].ID != "panel" || all[0].Badge == nil || all[0].Badge(e.A) != 6 {
 		t.Errorf("first area %+v", all[0])
 	}
 	e.Has("4")
@@ -100,8 +101,8 @@ func TestAnswerQuestionWithOption(t *testing.T) {
 	if !e.Eventually(time.Second, func() bool { return !e.UI.HasText("Cambio aparte") }) {
 		t.Errorf("question still shown")
 	}
-	if n := panel.AttentionCount(e.A); n != 4 {
-		t.Errorf("attention after the answer %d, want 4", n)
+	if n := panel.AttentionCount(e.A); n != 5 {
+		t.Errorf("attention after the answer %d, want 5", n)
 	}
 }
 
@@ -131,7 +132,7 @@ func TestFreeTextToPromptForcesWhileWorking(t *testing.T) {
 	if len(reps) != 1 || reps[0].ID != fake.QuestionID || reps[0].Body != "Sepáralo" || reps[0].Notify {
 		t.Errorf("replies after the prompt: %+v", reps)
 	}
-	if !e.Eventually(time.Second, func() bool { return panel.AttentionCount(e.A) == 4 }) {
+	if !e.Eventually(time.Second, func() bool { return panel.AttentionCount(e.A) == 5 }) {
 		t.Errorf("question still open after the prompt answer: %d", panel.AttentionCount(e.A))
 	}
 }
@@ -258,7 +259,7 @@ func TestHostFilter(t *testing.T) {
 	if e.UI.HasText("pando@agentd") {
 		t.Errorf("filter shows other hosts")
 	}
-	if n := panel.AttentionCount(e.A); n != 5 {
+	if n := panel.AttentionCount(e.A); n != 6 {
 		t.Errorf("the badge counts every host: %d", n)
 	}
 }
@@ -271,8 +272,8 @@ func TestNewTaskBlockedUpdatesPanel(t *testing.T) {
 	if !e.Eventually(time.Second, func() bool { return e.UI.HasText("Sin acceso a la base de datos") }) {
 		t.Fatalf("blocked task not shown")
 	}
-	if n := panel.AttentionCount(e.A); n != 6 {
-		t.Errorf("attention %d, want 6", n)
+	if n := panel.AttentionCount(e.A); n != 7 {
+		t.Errorf("attention %d, want 7", n)
 	}
 }
 
@@ -286,5 +287,27 @@ func TestViewOnlyDeviceIsReadOnly(t *testing.T) {
 	e.Has("Solo lectura en este dispositivo")
 	if _, ok := e.UI.Find("Responder «Sí» a claude@landing"); ok {
 		t.Errorf("a view-only device offers answers")
+	}
+}
+
+func TestAccessRequestCardOpensEquipo(t *testing.T) {
+	e := newPanelSize(t, 1500, 2400)
+	// beto asks to join acme, where jose is an admin.
+	if !e.Eventually(2*time.Second, func() bool { return e.UI.HasText("beto quiere entrar en acme") }) {
+		t.Fatalf("no access card; texts %q", e.UI.Texts())
+	}
+	e.Has("Solicitud de acceso · desde el host beto-pc.")
+	if err := e.F.AddPendingMember("estudio", "acme", proto.TeamPendingMember{User: "carla"}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Eventually(2*time.Second, func() bool { return e.UI.HasText("carla quiere entrar en acme") }) {
+		t.Fatalf("new request not shown; texts %q", e.UI.Texts())
+	}
+	if n := panel.AttentionCount(e.A); n != 7 {
+		t.Errorf("attention %d, want 7", n)
+	}
+	e.Click("Revisar la solicitud de beto en acme")
+	if got := e.A.Router.Location(); got != app.TeamPathFor("estudio", "acme") {
+		t.Errorf("Revisar opened %q", got)
 	}
 }

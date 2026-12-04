@@ -113,8 +113,8 @@ func TestEquipoBadgeCountsOnlyMyBlockedTasks(t *testing.T) {
 	e := openTeam(t)
 	before := panel.AttentionCount(e.A)
 	// Ana's blocked task (codex@infra) never counts; mine already counted by the host board.
-	if before != 5 { // 4 + beto's request for the group jose owns
-		t.Errorf("badge %d, want 5 (others' blocked tasks excluded)", before)
+	if before != 6 { // 4 + beto's request for the group jose owns + beto's access request to acme
+		t.Errorf("badge %d, want 6 (others' blocked tasks excluded)", before)
 	}
 	// A blocked task of mine that the host board does not list counts.
 	e.A.Live.Teams[0].Board.Members[0].Sessions[0].Tasks = append(e.A.Live.Teams[0].Board.Members[0].Sessions[0].Tasks,

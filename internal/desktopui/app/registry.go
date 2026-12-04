@@ -53,9 +53,16 @@ type Area struct {
 	// Badge is the count the sidebar entry shows (nil or 0 = none). It runs
 	// on the UI thread every frame.
 	Badge func(a *Context) int
+	// Visible says whether the sidebar entry (and its shortcut) shows; nil
+	// = always. It runs on the UI thread every frame. The area's routes stay
+	// valid while it is hidden.
+	Visible func(a *Context) bool
 	// New builds the area's view once, the first time it is shown.
 	New func(a *Context) View
 }
+
+// Shown reports whether the area's sidebar entry shows for a.
+func (ar Area) Shown(a *Context) bool { return ar.Visible == nil || ar.Visible(a) }
 
 var (
 	regMu sync.RWMutex

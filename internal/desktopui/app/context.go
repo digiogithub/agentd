@@ -106,6 +106,10 @@ type Context struct {
 
 	auxInval atomic.Pointer[func()]
 
+	// drops are the handlers of files dropped on the window (UI thread).
+	drops   []*dropHandler
+	dropSeq int
+
 	dispMu sync.RWMutex
 	disp   Dispatcher
 	shell  Shell
@@ -293,4 +297,43 @@ func (q *QueueDispatcher) Drain() int {
 			n++
 		}
 	}
+}
+
+// dropHandler is one registered DropHandler.
+type dropHandler struct {
+	id int
+	fn func(paths []string) bool
+}
+
+// OnFileDrop registers fn for files dropped on the main window that no
+// element took (mygo Window.OnFileDrop, wired by desktopui.Run). Handlers run
+// newest first on the UI thread until one returns true (it took the files);
+// a handler that is not interested (its page is not shown) returns false.
+// The returned function removes it. UI thread only.
+func (a *Context) OnFileDrop(fn func(paths []string) bool) (off func()) {
+	a.dropSeq++
+	h := &dropHandler{id: a.dropSeq, fn: fn}
+	a.drops = append(a.drops, h)
+	return func() {
+		for i, x := range a.drops {
+			if x.id == h.id {
+				a.drops = append(a.drops[:i], a.drops[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+// DropFiles hands dropped files to the handlers (newest first) and reports
+// whether one took them. UI thread only.
+func (a *Context) DropFiles(paths []string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	for i := len(a.drops) - 1; i >= 0; i-- {
+		if a.drops[i].fn(paths) {
+			return true
+		}
+	}
+	return false
 }

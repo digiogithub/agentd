@@ -162,10 +162,12 @@ func TestChatReadingPrefs(t *testing.T) {
 type fakeShell struct {
 	focused bool
 	sent    []string
+	clicks  []func()
 }
 
 func (f *fakeShell) Notify(id, title, body string, onClick func()) {
 	f.sent = append(f.sent, title+"|"+body)
+	f.clicks = append(f.clicks, onClick)
 }
 func (f *fakeShell) Focused() bool { return f.focused }
 

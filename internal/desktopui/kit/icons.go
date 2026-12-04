@@ -70,6 +70,8 @@ const (
 	IconWrapText    = "wrap-text"
 	IconPin         = "pin"
 	IconOrb         = "agentd-orb"
+	IconTeam        = "users"
+	IconConfig      = "sliders-horizontal"
 
 	// Custom window controls (minimise, maximise, restore).
 	IconMinus    = "minus"

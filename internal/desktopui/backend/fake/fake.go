@@ -67,6 +67,7 @@ type Fake struct {
 	teams         teamState
 	teamBoard     teamBoardState
 	teamAdmin     *ecdsa.PrivateKey
+	cfg           configState
 
 	hostSubs  []chan []backend.HostStatus
 	sessSubs  []chan []backend.Session

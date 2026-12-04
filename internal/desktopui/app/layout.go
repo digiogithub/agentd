@@ -121,7 +121,7 @@ func (r *Root) active(all []Area) string {
 func (r *Root) shortcuts(c *ui.Context, all []Area) {
 	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5}
 	for _, ar := range all {
-		if ar.Shortcut > 0 && ar.Shortcut <= len(keys) {
+		if ar.Shortcut > 0 && ar.Shortcut <= len(keys) && ar.Shown(r.App) {
 			path := ar.Path
 			c.OnShortcut(ui.Cmd, keys[ar.Shortcut-1], func() { r.App.Navigate(path) })
 		}
@@ -152,7 +152,7 @@ func (r *Root) sidebar(c *ui.Context, t *kit.Tokens, all []Area) {
 			ui.Text(c, "agentd").FontSize(17).FontWeight(700).LetterSpacing(-0.3)
 		})
 		for _, ar := range all {
-			if ar.Section != SectionMain {
+			if ar.Section != SectionMain || !ar.Shown(a) {
 				continue
 			}
 			badge := 0
@@ -178,8 +178,12 @@ func (r *Root) sidebar(c *ui.Context, t *kit.Tokens, all []Area) {
 			})
 		}
 		for _, ar := range all {
-			if ar.Section == SectionBottom {
-				r.navItem(c, t, ar, ar.ID == active, 0)
+			if ar.Section == SectionBottom && ar.Shown(a) {
+				badge := 0
+				if ar.Badge != nil {
+					badge = ar.Badge(a)
+				}
+				r.navItem(c, t, ar, ar.ID == active, badge)
 			}
 		}
 		ui.Text(c, "agentd-desktop "+version.Version).FontSize(11).TextColor(t.Faint).Padding(6, 12, 0, 12).Selectable()

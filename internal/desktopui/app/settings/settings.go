@@ -63,6 +63,8 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 						func(s *app.Settings, on bool) { s.NotifyQuestion = on })
 					v.toggle(c, t, "blocked", "Tareas bloqueadas", "Un agente marca una tarea como bloqueada", s.NotifyBlocked,
 						func(s *app.Settings, on bool) { s.NotifyBlocked = on })
+					v.toggle(c, t, "teampending", "Solicitudes de acceso", "Alguien o un dispositivo pide entrar en un equipo que administras", s.NotifyTeamPending,
+						func(s *app.Settings, on bool) { s.NotifyTeamPending = on })
 					v.toggle(c, t, "exit", "Una sesión se cierra", "Incluye el código de salida", s.NotifyExit,
 						func(s *app.Settings, on bool) { s.NotifyExit = on })
 					v.toggle(c, t, "reply", "Responder desde el aviso", "Al hacer clic en el aviso se abre la pregunta para permitir, denegar o escribir",
@@ -106,8 +108,20 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					}
 				})
 				group(c, t, func() {
-					if link(c.Key("teams"), t, "Equipos", "canales, miembros y aprobaciones") {
+					// With a team, its administration is the Equipo sidebar
+					// entry; before that, Ajustes is where one is created or
+					// joined.
+					if v.a.Live.HasTeams() {
+						if link(c.Key("teams"), t, "Equipo", "en la barra lateral: miembros, grupos y canales") {
+							v.a.Navigate(app.TeamPath)
+						}
+					} else if link(c.Key("teams"), t, "Equipos", "crear un equipo o unirse con un enlace") {
 						v.a.Navigate("/settings/teams")
+					}
+				})
+				group(c, t, func() {
+					if link(c.Key("config"), t, "Configuración del host", "relay, push y equipos (config.toml)") {
+						v.a.Navigate(app.ConfigPath)
 					}
 				})
 				v.devicesSection(c, t)

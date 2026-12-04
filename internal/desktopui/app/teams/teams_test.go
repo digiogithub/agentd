@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/digiogithub/agentd/internal/desktopui/app"
 	"github.com/digiogithub/agentd/internal/desktopui/app/apptest"
+	_ "github.com/digiogithub/agentd/internal/desktopui/app/settings"
 	"github.com/digiogithub/agentd/internal/desktopui/app/teams"
 	"github.com/digiogithub/agentd/internal/desktopui/backend/fake"
 	"github.com/digiogithub/agentd/internal/desktopui/devicekey"
@@ -57,7 +59,7 @@ func TestListsTeamsAndMembers(t *testing.T) {
 	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Ana") }) {
 		t.Fatalf("roster not shown; texts %q", e.UI.Texts())
 	}
-	e.Has("Equipos", "acme", "en línea", "administrador", "roster v1", "Usuario jose",
+	e.Has("Equipo", "acme", "en línea", "administrador", "roster v1", "Usuario jose",
 		"ana", "miembro", "Áreas: db, infra/*", "Hosts: ana-laptop", "Dispositivos: fake admin (admin)",
 		"Miembro pendiente: beto", "labs", "pendiente", "Sin roster",
 		"CLAVE DE ESTE EQUIPO", "Unirse con enlace", "Registrar este equipo")
@@ -572,5 +574,75 @@ func TestNoChannelsExplained(t *testing.T) {
 	})
 	if !e.Eventually(3*time.Second, func() bool { return containsText(e, "crea un grupo (cada grupo trae su canal)") }) {
 		t.Fatalf("texts %q", e.UI.Texts())
+	}
+}
+
+func TestEquipoSidebarEntry(t *testing.T) {
+	e := apptest.New(t, "/agents", 1400, 1600)
+	if !e.Eventually(3*time.Second, func() bool { return e.A.Live.TeamsLoaded }) {
+		t.Fatal("teams never loaded")
+	}
+	ar, ok := app.Lookup("teams")
+	if !ok || ar.Section != app.SectionBottom || ar.Title != "Equipo" || ar.Path != teams.Path {
+		t.Fatalf("area %+v", ar)
+	}
+	// Ordered right above Ajustes.
+	var bottom []string
+	for _, x := range app.Areas() {
+		if x.Section == app.SectionBottom {
+			bottom = append(bottom, x.ID)
+		}
+	}
+	if len(bottom) < 2 || bottom[0] != "teams" || bottom[1] != "settings" {
+		t.Errorf("bottom entries %v", bottom)
+	}
+	// The seed: beto's access request to acme (jose is an admin) and beto's
+	// request for the group backend that jose owns.
+	if !ar.Shown(e.A) || ar.Badge(e.A) != 2 {
+		t.Errorf("shown %v badge %d", ar.Shown(e.A), ar.Badge(e.A))
+	}
+	if _, ok := e.UI.Find("Equipo"); !ok {
+		t.Errorf("no sidebar entry; texts %q", e.UI.Texts())
+	}
+	e.Click("Equipo")
+	if p := e.A.Router.Path(); p != teams.Path {
+		t.Fatalf("path %q", p)
+	}
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") })
+	e.Has("SOLICITUDES PENDIENTES", "MIEMBROS", "GRUPOS", "CANALES", "ESTE DISPOSITIVO Y AJUSTES")
+
+	// Without teams the entry goes away; Ajustes leads to create or join one.
+	e.F.ClearTeams()
+	if !e.Eventually(3*time.Second, func() bool { return !ar.Shown(e.A) }) {
+		t.Fatal("entry still shown without teams")
+	}
+	e.A.Navigate("/settings")
+	e.Settle()
+	if _, ok := e.UI.Find("Equipo"); ok {
+		t.Errorf("sidebar entry without teams; texts %q", e.UI.Texts())
+	}
+	e.Click("Equipos, crear un equipo o unirse con un enlace")
+	if p := e.A.Router.Path(); p != teams.SettingsPath {
+		t.Fatalf("path %q", p)
+	}
+	e.Has("Equipos", "Crea un equipo o únete con un enlace de invitación", "Unirse con enlace")
+	e.Click("Volver")
+	if p := e.A.Router.Path(); p != "/settings" {
+		t.Errorf("back went to %q", p)
+	}
+}
+
+func TestEquipoOpensOnRequestedTeam(t *testing.T) {
+	e := apptest.New(t, "", 1400, 2800)
+	e.A.Navigate(app.TeamPathFor("estudio", "acme"))
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Miembro pendiente: beto") }) {
+		t.Fatalf("team not shown; texts %q", e.UI.Texts())
+	}
+	// Ajustes points to the Equipo area while a team exists.
+	e.A.Navigate("/settings")
+	e.Settle()
+	e.Click("Equipo, en la barra lateral: miembros, grupos y canales")
+	if p := e.A.Router.Path(); p != teams.Path {
+		t.Errorf("path %q", p)
 	}
 }

@@ -125,6 +125,10 @@ const (
 	// with operate or admin that are not limited to some sessions (the
 	// daemon also needs the team role admin for the admin-only ops).
 	CapTeam
+	// CapConfig: read and edit the daemon's config.toml (ops config_get /
+	// config_set): owner devices with admin that are not limited to some
+	// sessions (the daemon lets them change [push] and [team.*] only).
+	CapConfig
 )
 
 // Allows reports whether the app may offer c on h. SSH and local hosts
@@ -144,7 +148,7 @@ func (h Host) Allows(c Capability) bool {
 	case CapBacklog, CapTeam:
 		return h.Relay.Kind != "guest" && len(h.Relay.Sessions) == 0 &&
 			(h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
-	case CapDevices:
+	case CapDevices, CapConfig:
 		return h.Relay.Kind != "guest" && len(h.Relay.Sessions) == 0 && h.Relay.Scope == ScopeAdmin
 	}
 	return false
@@ -260,6 +264,9 @@ var (
 	// ErrNeedsSSH: the operation needs a shell on the host (relay hosts
 	// have none).
 	ErrNeedsSSH = errors.New("this needs SSH access to the host")
+	// ErrConfigUnsupported: the host's daemon has no config_get /
+	// config_set (agentd older than 0.18).
+	ErrConfigUnsupported = errors.New("the host's agentd cannot edit its configuration (needs 0.18 or later)")
 )
 
 // HostStatus is a host plus its live state.
@@ -561,6 +568,16 @@ type Backend interface {
 	// only statuses are kept fresh (a stream already carrying boards for
 	// another watcher delivers them to every consumer).
 	WatchTeams(ctx context.Context, boards bool) <-chan []HostTeam
+
+	// Host configuration (ops config_get / config_set; relay devices need
+	// CapConfig and may change [push] and [team.*] only). A daemon without
+	// the ops answers ErrConfigUnsupported. ConfigSet writes config.toml on
+	// the host; the running daemon applies it on ApplyConfig (op upgrade:
+	// in-place reload, sessions kept), which needs the socket (local and SSH
+	// hosts; relay hosts get ErrNeedsSSH).
+	ConfigGet(ctx context.Context, hostID string) (proto.ConfigView, error)
+	ConfigSet(ctx context.Context, hostID string, args proto.ConfigSetArgs) (proto.ConfigSetResult, error)
+	ApplyConfig(ctx context.Context, hostID string) error
 
 	// Provisioning
 	Detect(ctx context.Context, hostID string) (*Capabilities, error)

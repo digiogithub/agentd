@@ -137,6 +137,9 @@ func TestRelayHostPairListActAndRevoke(t *testing.T) {
 	if _, err := b.Detect(ctx, "box"); !errors.Is(err, backend.ErrNeedsSSH) {
 		t.Fatalf("detect: %v", err)
 	}
+	if err := b.ApplyConfig(ctx, "box"); !errors.Is(err, backend.ErrNeedsSSH) {
+		t.Fatalf("apply config over the relay: %v", err)
+	}
 	if _, err := b.Launch(ctx, backend.LaunchSpec{HostID: "box", Where: backend.SourceAgentd, Project: "/tmp", TerminalOnly: true}); !errors.Is(err, backend.ErrNeedsSSH) {
 		t.Fatalf("terminal-only launch: %v", err)
 	}

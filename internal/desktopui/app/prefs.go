@@ -21,10 +21,13 @@ type Settings struct {
 	NotifyExit     bool `json:"notify_exit"`
 	// NotifyQuestion: an agent asks the human (a mailbox question);
 	// NotifyBlocked: an agent marks a task blocked. Both default on.
-	NotifyQuestion bool     `json:"notify_question"`
-	NotifyBlocked  bool     `json:"notify_blocked"`
-	ReplyFromAlert bool     `json:"reply_from_notification"`
-	Theme          kit.Mode `json:"theme"`
+	NotifyQuestion bool `json:"notify_question"`
+	NotifyBlocked  bool `json:"notify_blocked"`
+	// NotifyTeamPending: a person or a device asks to join a team where
+	// this user is an admin (default on).
+	NotifyTeamPending bool     `json:"notify_team_pending"`
+	ReplyFromAlert    bool     `json:"reply_from_notification"`
+	Theme             kit.Mode `json:"theme"`
 	// DarkScheme / LightScheme are the colour schemes used when the
 	// appearance is dark or light (kit.DarkSchemes / kit.LightSchemes ids,
 	// "" = standard; same schemes as the mobile app).
@@ -185,7 +188,7 @@ type Mute struct {
 // DefaultSettings match the mockup: waiting, turn done, questions, blocked
 // tasks and reply on.
 var DefaultSettings = Settings{NotifyWaiting: true, NotifyTurnDone: true, NotifyExit: false, NotifyQuestion: true, NotifyBlocked: true,
-	ReplyFromAlert: true, QuestionsPinned: true, Theme: kit.ModeDark, AgentsGroup: GroupProject, PanelView: PanelByAgent}
+	NotifyTeamPending: true, ReplyFromAlert: true, QuestionsPinned: true, Theme: kit.ModeDark, AgentsGroup: GroupProject, PanelView: PanelByAgent}
 
 // Prefs stores Settings, in a file or in memory.
 type Prefs struct {

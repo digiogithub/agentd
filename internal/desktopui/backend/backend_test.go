@@ -56,3 +56,23 @@ func TestCapTeam(t *testing.T) {
 		}
 	}
 }
+
+func TestCapConfig(t *testing.T) {
+	relay := func(scope, kind string, sessions ...string) backend.Host {
+		return backend.Host{Relay: &backend.RelayTarget{Scope: scope, Kind: kind, Sessions: sessions}}
+	}
+	for _, c := range []struct {
+		h    backend.Host
+		want bool
+	}{
+		{backend.Host{}, true},
+		{relay(backend.ScopeOperate, "owner"), false},
+		{relay(backend.ScopeAdmin, "owner"), true},
+		{relay(backend.ScopeAdmin, "guest"), false},
+		{relay(backend.ScopeAdmin, "owner", "claude@*"), false},
+	} {
+		if got := c.h.Allows(backend.CapConfig); got != c.want {
+			t.Errorf("%+v: Allows(CapConfig) = %v, want %v", c.h.Relay, got, c.want)
+		}
+	}
+}

@@ -112,3 +112,19 @@ func TestAboutShowsAppAndDaemonVersions(t *testing.T) {
 	e.Has("ACERCA DE", "agentd-desktop (esta app)", version.Version, "agentd 0.6.2", "agentd 0.6.1",
 		"agentd-desktop "+version.Version) // the last one is the sidebar footer
 }
+
+func TestTeamPendingToggleAndConfigLink(t *testing.T) {
+	e := apptest.New(t, "/settings", 1400, 2600)
+	e.Has("Solicitudes de acceso", "Alguien o un dispositivo pide entrar en un equipo que administras")
+	if !e.A.Prefs.Get().NotifyTeamPending {
+		t.Fatal("NotifyTeamPending off by default")
+	}
+	e.Click("Solicitudes de acceso")
+	if e.A.Prefs.Get().NotifyTeamPending {
+		t.Error("NotifyTeamPending not saved")
+	}
+	e.Click("Configuración del host, relay, push y equipos (config.toml)")
+	if p := e.A.Router.Path(); p != app.ConfigPath {
+		t.Errorf("path %q", p)
+	}
+}

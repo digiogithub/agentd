@@ -72,6 +72,13 @@ type fakeDaemon struct {
 	whoami *proto.WhoamiResult
 	// pending, when set, is what op team_pending answers.
 	pending *proto.TeamPendingResult
+	// config is what op config_get answers (noConfig = a daemon without the
+	// ops); configSets records the config_set args, upgrades the op upgrade
+	// calls.
+	config     proto.ConfigView
+	noConfig   bool
+	configSets []proto.ConfigSetArgs
+	upgrades   int
 }
 
 func newFakeDaemon(t *testing.T) *fakeDaemon {
@@ -241,6 +248,34 @@ func (f *fakeDaemon) serve(c net.Conn) {
 			f.mu.Unlock()
 			id := a.ID
 			resp, _ = proto.OKResponse(proto.Message{ID: 900, Sender: "human:u", Recipient: "a@p", Body: a.Body, ReplyTo: &id, State: "queued"})
+		case proto.OpConfigGet, proto.OpConfigSet:
+			f.mu.Lock()
+			if f.noConfig {
+				f.mu.Unlock()
+				resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "unknown op %q", req.Op))
+				break
+			}
+			if req.Op == proto.OpConfigSet {
+				var a proto.ConfigSetArgs
+				_ = req.DecodeArgs(&a)
+				f.configSets = append(f.configSets, a)
+				if a.Push != nil {
+					f.config.Push = *a.Push
+				}
+				f.config.ApplyNeeded = true
+				v := f.config
+				f.mu.Unlock()
+				resp, _ = proto.OKResponse(proto.ConfigSetResult{View: v, Backup: "/c.toml.bak"})
+				break
+			}
+			v := f.config
+			f.mu.Unlock()
+			resp, _ = proto.OKResponse(v)
+		case proto.OpUpgrade:
+			f.mu.Lock()
+			f.upgrades++
+			f.mu.Unlock()
+			resp, _ = proto.OKResponse(proto.UpgradeResult{Pid: 1, Version: "fake-2"})
 		case proto.OpRelay:
 			var a proto.RelayArgs
 			_ = req.DecodeArgs(&a)

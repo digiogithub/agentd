@@ -279,13 +279,22 @@ func (v *View) bottlenecks(c *ui.Context, t *kit.Tokens, ht backend.HostTeam, no
 			reqs = append(reqs, it)
 		}
 	}
-	if len(mine) > 0 || len(reqs) > 0 {
+	var access []app.AccessRequest
+	for _, r := range app.AccessRequests(v.a.Live, ht.HostID) {
+		if r.Team == ht.Status.Team {
+			access = append(access, r)
+		}
+	}
+	if len(mine) > 0 || len(reqs) > 0 || len(access) > 0 {
 		kit.SectionLabel(c, "Esperan tu decisión", t.Muted)
 		for _, it := range mine {
 			v.askCard(c.Key(it.Key()), t, it, now)
 		}
 		for _, it := range reqs {
 			v.groupRequestCard(c.Key(it.Key()), t, it, now)
+		}
+		for _, r := range access {
+			v.accessRequestCard(c.Key(r.Key()), t, r, now)
 		}
 	}
 	if ht.AsksErr != "" && len(mine) == 0 {
