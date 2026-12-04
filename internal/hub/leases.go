@@ -283,8 +283,27 @@ func (tx *leaseTx) end(l *hubstore.Lease, state, reason string) {
 	case team.LeaseForcedState:
 		kind = team.EventLeaseForced
 	}
-	tx.event(kind, l.User, "", team.LeaseEvent{Resource: l.Resource, Lease: l.ID, Session: l.Session, Holder: holderOf(l),
-		Mode: l.Mode, State: state, Token: l.Token, Reason: reason})
+	ev := team.LeaseEvent{Resource: l.Resource, Lease: l.ID, Session: l.Session, Holder: holderOf(l),
+		Mode: l.Mode, State: state, Token: l.Token, Reason: reason}
+	tx.event(kind, l.User, "", ev)
+	if wasHeld && l.Escalation != "" {
+		// An escalated lease ended: the stewards and the requester, who were
+		// told of the escalation, hear that it moved on (push resolution).
+		seen := map[string]bool{l.User: true}
+		users := []string{}
+		if by := parseHolder(l.AskedBy); by != nil {
+			users = append(users, by.User)
+		}
+		if r, ok := tx.head.ResourceByID(l.Resource); ok {
+			users = append(users, r.Stewards...)
+		}
+		for _, u := range users {
+			if !seen[u] {
+				seen[u] = true
+				tx.event(kind, u, "", ev)
+			}
+		}
+	}
 	tx.audit("lease_"+state, map[string]any{"lease": l.ID, "resource": l.Resource, "user": l.User, "session": l.Session,
 		"token": l.Token, "held": wasHeld, "reason": reason})
 }

@@ -409,6 +409,9 @@ func TestLeaseNegotiation(t *testing.T) {
 		st.State != team.LeaseReleasedState {
 		t.Fatalf("release answer %+v %v", st, err)
 	}
+	// The escalated lease ended: the steward and the requester hear it too.
+	wantLease(t, f.betoSub, team.EventLeaseReleased, a.Lease, "answer")
+	wantLease(t, f.anaSub, team.EventLeaseReleased, a.Lease, "answer")
 	if gr := wantLease(t, f.anaSub, team.EventLeaseGranted, "", ""); gr.Session != "a1" || gr.Token != 2 {
 		t.Fatalf("granted %+v", gr)
 	}
