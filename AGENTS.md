@@ -635,9 +635,10 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   get `resolved` on approve/deny/withdraw or a roster change that drops the request.
 - **Uploads** (op `upload`, `internal/daemon/upload.go`, wire `internal/proto/upload.go`): a client (the mobile app over the
   relay, which has no shell to copy files with) stores an image for a session and puts the returned path in its act prompt;
-  the daemon types nothing. Args `{name, ext, data}`: `ext` one of `png jpg jpeg webp gif` (lowercase), `data` standard
-  base64, decoded 1..`proto.MaxUploadBytes` (6,000,000 bytes: its base64 must fit in one 8 MiB wire line) and starting with
-  the signature of `ext` (else `invalid`). The session must be registered (`not_found`/`starting`) and not exited (`exited`).
+  the daemon types nothing. Args `{name, ext, data}`: `data` standard base64, decoded 1..`proto.MaxUploadBytes` (6,000,000 bytes: its base64 must
+  fit in one 8 MiB wire line) and starting with the signature of a PNG, JPEG, GIF or WebP image (else `invalid`); `ext` is the
+  client's hint: kept when it is one of `png jpg jpeg webp gif` and matches the content, otherwise the file gets the extension of
+  its content (a phone picker re-encodes a `.png` screenshot as JPEG and keeps the name). The session must be registered (`not_found`/`starting`) and not exited (`exited`).
   Stored as `<state>/uploads/<session>/YYYYMMDD-HHMMSS-<n>.<ext>` (`config.UploadsDir`, `Server.UploadsDir` for tests;
   dirs 0700 and never a symlink, file 0600 created with `O_EXCL`, name chosen by the daemon) → `{path (absolute), size}`. A write
   failure is `internal` without the path. Permissions: humans any session, a session only itself unless `[security]

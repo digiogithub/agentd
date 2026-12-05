@@ -14,11 +14,14 @@ const FeatureUpload = "upload"
 // MaxLineSize (8 MiB) request line, which 6 MiB would not.
 const MaxUploadBytes = 6_000_000
 
-// UploadExts are the accepted file extensions (lowercase).
+// UploadExts are the image types accepted and the extensions a stored file
+// may get (lowercase).
 var UploadExts = []string{"png", "jpg", "jpeg", "webp", "gif"}
 
-// UploadArgs: Name is the target session, Ext one of UploadExts, Data the file
-// in standard base64 (padded).
+// UploadArgs: Name is the target session, Ext the client's guess of the type
+// (one of UploadExts; kept when the content matches it, otherwise the file is
+// stored with the extension of its actual content, and data that is none of
+// the accepted images is invalid), Data the file in standard base64 (padded).
 type UploadArgs struct {
 	Name string `json:"name"`
 	Ext  string `json:"ext"`

@@ -67,9 +67,8 @@ func TestUploadRejects(t *testing.T) {
 	cases := []struct {
 		name, ext, data, code string
 	}{
-		{"up", "bmp", b64(pngBytes), proto.CodeInvalid},
-		{"up", "PNG", b64(pngBytes), proto.CodeInvalid},
-		{"up", "jpg", b64(pngBytes), proto.CodeInvalid}, // content does not match
+		{"up", "png", b64([]byte("BM not an image")), proto.CodeInvalid},
+		{"up", "jpg", b64([]byte("<svg/>")), proto.CodeInvalid},
 		{"up", "png", "not base64!", proto.CodeInvalid},
 		{"up", "png", "", proto.CodeInvalid},
 		{"up", "jpg", b64(big), proto.CodeInvalid},
@@ -94,6 +93,32 @@ func TestUploadRejects(t *testing.T) {
 	} {
 		if _, err := c.Upload("up", sig.ext, b64(sig.data)); err != nil {
 			t.Errorf("%s: %v", sig.ext, err)
+		}
+	}
+}
+
+// A picker that re-encodes a PNG screenshot as JPEG keeps the .png name:
+// the content decides the stored extension.
+func TestUploadContentDecidesExt(t *testing.T) {
+	e := startDaemon(t)
+	c := e.dial(t)
+	mustRun(t, c, "up")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
+	for _, tc := range []struct {
+		ext  string
+		data []byte
+		want string
+	}{
+		{"png", jpeg, ".jpg"},
+		{"heic", jpeg, ".jpg"},
+		{"PNG", pngBytes, ".png"},
+		{"jpg", pngBytes, ".png"},
+		{"jpeg", jpeg, ".jpeg"},
+		{"gif", []byte("RIFF\x00\x00\x00\x00WEBPVP8 "), ".webp"},
+	} {
+		r, err := c.Upload("up", tc.ext, b64(tc.data))
+		if err != nil || !strings.HasSuffix(r.Path, tc.want) {
+			t.Errorf("upload(%q): %+v %v, want suffix %s", tc.ext, r, err, tc.want)
 		}
 	}
 }

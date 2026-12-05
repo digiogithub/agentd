@@ -53,9 +53,6 @@ func (s *Server) uploadOp(who caller, a proto.UploadArgs) (proto.UploadResult, e
 			"(set [security] agent_type = true to allow)", who.id, a.Name)
 	}
 	ext := a.Ext
-	if !slices.Contains(proto.UploadExts, ext) {
-		return proto.UploadResult{}, proto.Errorf(proto.CodeInvalid, "upload: ext must be one of %s", strings.Join(proto.UploadExts, ", "))
-	}
 	if base64.StdEncoding.DecodedLen(len(a.Data)) > proto.MaxUploadBytes+3 {
 		return proto.UploadResult{}, proto.Errorf(proto.CodeInvalid, "upload: file larger than %d bytes", proto.MaxUploadBytes)
 	}
@@ -66,8 +63,16 @@ func (s *Server) uploadOp(who caller, a proto.UploadArgs) (proto.UploadResult, e
 	if len(data) == 0 || len(data) > proto.MaxUploadBytes {
 		return proto.UploadResult{}, proto.Errorf(proto.CodeInvalid, "upload: file must be 1..%d bytes", proto.MaxUploadBytes)
 	}
-	if !imageMatches(ext, data) {
-		return proto.UploadResult{}, proto.Errorf(proto.CodeInvalid, "upload: content is not a %s image", ext)
+	// The content decides the stored extension; ext is only the client's
+	// hint (a phone's picker re-encodes a PNG screenshot as JPEG and keeps
+	// the .png name). A declared ext that matches is kept (jpeg stays jpeg).
+	if !slices.Contains(proto.UploadExts, ext) || !imageMatches(ext, data) {
+		kind := imageKind(data)
+		if kind == "" {
+			return proto.UploadResult{}, proto.Errorf(proto.CodeInvalid, "upload: content is not an image (%s)",
+				strings.Join(proto.UploadExts, ", "))
+		}
+		ext = kind
 	}
 	e, err := s.lookup(a.Name)
 	if err != nil {
@@ -97,6 +102,17 @@ func (s *Server) uploadOp(who caller, a proto.UploadArgs) (proto.UploadResult, e
 	}
 	s.Log.Info("upload stored", "session", a.Name, "ext", ext, "size", len(data), "caller", who.id)
 	return proto.UploadResult{Path: path, Size: len(data)}, nil
+}
+
+// imageKind is the extension of the image data holds (png, jpg, gif, webp),
+// "" when it is none of them.
+func imageKind(data []byte) string {
+	for _, ext := range []string{"png", "jpg", "gif", "webp"} {
+		if imageMatches(ext, data) {
+			return ext
+		}
+	}
+	return ""
 }
 
 // imageMatches reports whether data starts with the signature of ext.
