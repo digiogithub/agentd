@@ -83,7 +83,7 @@ func (n *Notifier) onBoards(prev, next []backend.HostBoard) {
 				}
 				for _, q := range s.Questions {
 					if !asked[q.ID] {
-						n.sendPanel(key, withHost(s.Name+" pregunta", host), q.Body)
+						n.sendAgent(key, withHost(s.Name+" pregunta", host), q.Body, b.HostID, s.Name)
 					}
 				}
 			}
@@ -163,7 +163,7 @@ func (n *Notifier) onTeams(prev, next []backend.HostTeam) {
 			} else if a.Review != nil {
 				body = a.Review.Reviewer + " " + reviewWord(a.Review.Decision) + " · " + body
 			}
-			n.sendPanel("team-ask:"+ht.Key()+"/"+a.Ask, withHost(title, host), body)
+			n.sendAgent("team-ask:"+ht.Key()+"/"+a.Ask, withHost(title, host), body, ht.HostID, sess)
 		}
 	}
 }
@@ -235,6 +235,14 @@ func withHost(title, host string) string {
 // sendPanel sends a notification whose click opens the Panel.
 func (n *Notifier) sendPanel(key, title, body string) {
 	n.sendTo("agentd-panel:"+key, title, body, PanelPath)
+}
+
+// sendAgent sends a notification about a question of agent name of hostID
+// (a mailbox question or a team ask waiting for my decision as its owner):
+// its click opens that agent's questions screen, where it can be answered
+// without the Panel.
+func (n *Notifier) sendAgent(key, title, body, hostID, name string) {
+	n.sendTo("agentd-panel:"+key, title, body, AgentQuestionsPath(hostID, name))
 }
 
 // sendTo sends a notification whose click opens path.

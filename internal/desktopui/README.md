@@ -96,7 +96,8 @@ provision `/hosts/provision/{host}`, newsession `/new` (+ `/new/{host}`), mailbo
 The session header shows a button with the number of decisions that agent waits for (`Live.AgentQuestionCount`: its open
 mailbox questions + team asks it raised waiting for my decision as owner; hidden at 0). It opens
 `/agents/preguntas/{host}/{session}` (hidden area `agentasks`, parent Agentes) with only those, as the Panel's own cards.
-The Panel is unchanged. Plan `docs/plans/agentd/plans/agent-asks-screen_plan.md`.
+A desktop notification of a new question of an agent (or its owner ask) opens this screen (`Notifier.sendAgent`);
+blocked tasks and reviews still open the Panel. The Panel is unchanged. Plan `docs/plans/agentd/plans/agent-asks-screen_plan.md`.
 
 ## Chat composer, images, colour schemes, Preguntas window
 

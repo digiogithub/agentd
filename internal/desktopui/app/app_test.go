@@ -246,6 +246,16 @@ func TestNotifierBoards(t *testing.T) {
 	if len(sh.sent) != 2 || sh.sent[0] != want[0] || sh.sent[1] != want[1] {
 		t.Errorf("sent %q, want %q", sh.sent, want)
 	}
+	// A question opens the agent's questions screen; a blocked task the Panel.
+	q2 := &QueueDispatcher{}
+	a.SetDispatcher(q2)
+	for i, want := range []string{AgentQuestionsPath("h", "codex@relay"), PanelPath} {
+		sh.clicks[i]()
+		q2.Drain()
+		if got := a.Router.Location(); got != want {
+			t.Errorf("click %d opened %q, want %q", i, got, want)
+		}
+	}
 	// Settings off and mutes silence them.
 	_ = a.Prefs.Update(func(st *Settings) { st.NotifyQuestion, st.NotifyBlocked = false, false })
 	emit(board([]proto.Task{task(proto.TaskInProgress)}))
@@ -340,6 +350,16 @@ func TestNotifierTeamAsks(t *testing.T) {
 		"pando@agentd · respuesta pendiente de confirmar|beto pidió cambios · ¿Puedo tocar el índice?"}
 	if len(sh.sent) != 2 || sh.sent[0] != want[0] || sh.sent[1] != want[1] {
 		t.Fatalf("sent %q, want %q", sh.sent, want)
+	}
+	// A review opens the Panel; my agent's ask opens its questions screen.
+	qd := &QueueDispatcher{}
+	a.SetDispatcher(qd)
+	for i, want := range []string{PanelPath, AgentQuestionsPath("h", "pando@agentd")} {
+		sh.clicks[i]()
+		qd.Drain()
+		if got := a.Router.Location(); got != want {
+			t.Errorf("click %d opened %q, want %q", i, got, want)
+		}
 	}
 	// owner_first: the question before review.
 	pre := mk("a4", backend.AskRoleOwner, "jose/claude@docs", team.AskPendingOwnerPre)
