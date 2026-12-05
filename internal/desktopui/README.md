@@ -91,6 +91,13 @@ Routes: panel `/panel`, agents `/agents` (+ `/agents/s/{host}/{source}/{name}`),
 provision `/hosts/provision/{host}`, newsession `/new` (+ `/new/{host}`), mailbox `/mailbox`
 (+ `/mailbox/{host}`), settings `/settings`. UI copy is Spanish, as in the mockups.
 
+## Preguntas del agente (chat header, `app/panel/agentasks.go`)
+
+The session header shows a button with the number of decisions that agent waits for (`Live.AgentQuestionCount`: its open
+mailbox questions + team asks it raised waiting for my decision as owner; hidden at 0). It opens
+`/agents/preguntas/{host}/{session}` (hidden area `agentasks`, parent Agentes) with only those, as the Panel's own cards.
+The Panel is unchanged. Plan `docs/plans/agentd/plans/agent-asks-screen_plan.md`.
+
 ## Chat composer, images, colour schemes, Preguntas window
 
 - Composer (`app/session/chat.go`): Enter sends, Ctrl/Cmd+Enter breaks the line; same in the broadcast composer. Drafts live in `app.Context.Drafts` per host+session (memory) and survive navigation.

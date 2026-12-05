@@ -72,6 +72,7 @@ const (
 	IconOrb         = "agentd-orb"
 	IconTeam        = "users"
 	IconConfig      = "sliders-horizontal"
+	IconQuestion    = "message-circle-question"
 
 	// Custom window controls (minimise, maximise, restore).
 	IconMinus    = "minus"

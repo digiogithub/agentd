@@ -12,6 +12,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -200,6 +201,9 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 				ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 			})
 			kit.StatusPill(c, status)
+			if s.Source == backend.SourceAgentd {
+				v.questionsButton(c, t, s)
+			}
 			if v.teamAvailable(s) {
 				v.teamButton(c, s)
 			}
@@ -297,4 +301,27 @@ func (v *View) interrupt(s backend.Session) {
 			a.Toasts.Error("No se pudo interrumpir", app.ErrorText(err))
 		}
 	})
+}
+
+// questionsButton shows how many decisions this agent waits for (its open
+// questions and its team asks waiting for me) and opens its questions screen
+// (plan docs/plans/agentd/plans/agent-asks-screen_plan.md). Hidden at zero.
+func (v *View) questionsButton(c *ui.Context, t *kit.Tokens, s backend.Session) {
+	n := v.a.Live.AgentQuestionCount(s.HostID, s.Name)
+	if n == 0 {
+		return
+	}
+	tip := app.Plural(n, "pregunta pendiente", "preguntas pendientes")
+	b := ui.ButtonBase(c.Key("questions")).Label(tip).Row().Gap(6).AlignItems(ui.Center).Height(34).Padding(0, 12).Radius(17).
+		Background(t.WaitingBg).Border(1, t.Waiting).Cursor(ui.CursorPointer).Tooltip(tip)
+	if b.Hovered() {
+		b.Background(t.Raised)
+	}
+	b.Children(func() {
+		kit.Icon(c, kit.IconQuestion).FontSize(16).TextColor(t.Waiting)
+		ui.Text(c, strconv.Itoa(n)).FontSize(13).FontWeight(600).TextColor(t.Waiting)
+	})
+	if b.Clicked() {
+		v.a.Navigate(app.AgentQuestionsPath(s.HostID, s.Name))
+	}
 }
