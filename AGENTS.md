@@ -502,9 +502,11 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   turns tasks dump attach` (view: attach forced `observe`; `tasks_set`/`task_update` are denied: session-only writes; a device
   never sends `kind: "question"`, it resolves as a human; `board` filters sessions by the device's globs and gives
   `questions`/`unread_human` only to owner devices); `operate` + `act view_ack upload`, and owners `send inbox read reply`;
-  owner devices not limited to sessions also `notes note_add note_update note_rm note_assign`;
-  `admin` + `run` (no `cmd`/`env`/`env_base`: a harness/target/profile only; a session-limited device must give a
-  matching `name`), `kill rm label`, `doc_get doc_set` (not for session-limited devices); never `type purge shutdown
+  owner devices not limited to sessions also `notes note_add note_update note_rm note_assign`; owner devices (never
+  guests) with `operate` also `run` (no `cmd`/`env`/`env_base`: a harness/target/profile only, or `harness: "shell"` =
+  the login shell; a session-limited device must give a matching `name`), `kill rm` (session globs; plan
+  `docs/plans/agentd/relay-launch_plan.md`: operate already types into agents, so starting/stopping them adds no power);
+  `admin` + `label`, `doc_get doc_set` (not for session-limited devices); never `type purge shutdown
   hc_listener claim queue peers`. Op `relay` over the relay is limited to two actions (`relayDeviceOp`): `devices` (an owner
   `admin` device that is not session-limited gets every device, without invites; any other device only its own
   entry) and `revoke` (any device may revoke itself, `device` empty or its own id: the answer is sent, its tunnels close
@@ -742,6 +744,10 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
     `target`, `harness` and its cwd; the daemon resolves them): cwd = resolved dir, default
     command = harness binary, default name `<harness>@<label>`, default profile = harness.
     `agentd aliases` lists them with their source (file/env).
+- **Shell sessions**: `run {harness: "shell"}` with no `cmd` (`proto.HarnessShell`, feature `run_shell`) starts the user's
+  login shell: `$SHELL` from `env_base`, else the daemon's, when it is an absolute executable, else `/bin/sh`, with `-l`
+  (`daemon.loginShell`); profile `shell` (= `default` unless the user defines one), default name `shell@<label>`. This
+  is how relay devices open a terminal (they may not send a cmd).
 - **Session names**: `[a-zA-Z0-9._@-]+`, unique; convention `<harness>@<project>` (e.g. `codex@webapp`). When `run` has no explicit name and the derived default is taken (running, exited or starting), the daemon numbers it: `codex@webapp`, `codex@webapp2`, `codex@webapp3` (first free; `daemon.freeName`; a number freed by `rm` is reused). An explicit `--name` that exists is still `exists`.
 - **Child env**: the daemon sets `AGENTD_ID=<session name>`, `AGENTD_SOCKET=<path>` and `TERM=xterm-256color`
   in each child, plus `AGENTD_TOKEN` (random per-session secret, see "Identity"). Who is speaking is
@@ -986,7 +992,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served, today `upload`, `upgrade` and `chat`; absent on older daemons): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`; absent on older daemons; `harness_bins[{name, available, path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME), `path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows}` (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -1249,8 +1255,11 @@ settings. It is a client only: it never changes daemon behaviour, and the daemon
   `agentd relay invite` link (Añadir host > Relay), through agentd-relay: one tunnel per host
   (`internal/relayclient`), a fresh stream per op wrapped with `client.NewConn(conn, nil)`; the daemon sees the
   device (`device:<id>`) and enforces its scope, and the UI hides what it would refuse (`Host.Allows`: view = read
-  only and the terminal observes, operate = no new session/Terminar/kill, admin = all). Relay hosts have no shell:
-  no zellij/tmux/plain shells, Solo terminal, folder browser or provisioning.
+  only and the terminal observes, owner operate = also new session (agents and, with daemon feature `run_shell`, Solo terminal = op run
+  `harness: "shell"` with no cmd), Terminar and kill; admin = all). Relay hosts have no shell: no zellij/tmux/plain
+  shells, folder browser or provisioning. Nueva sesión takes harness availability from the daemon (`Backend.LaunchInfo` =
+  op info `aliases`, `harness_bins`, `features`) on every host kind; the shell detection is the fallback (zellij/tmux/SSH,
+  older daemons).
   agentd ops over SSH = a `direct-streamlocal@openssh.com` channel to the remote daemon socket (found
   with a probe: `$AGENTD_SOCKET`, `$XDG_RUNTIME_DIR/agentd/agentd.sock`, `/run/user/<uid>/agentd/agentd.sock`,
   `/tmp/agentd-<uid>/agentd.sock`) wrapped with `client.NewConn(conn, nil)`: no `auth` is sent, the channel's
