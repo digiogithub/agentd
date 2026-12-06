@@ -9,18 +9,11 @@ import (
 
 const landing = "/agents/s/nube/agentd/claude@landing"
 
-// An operate relay device chats and answers but cannot terminate.
-func TestRelayOperateHidesTerminate(t *testing.T) {
+// An operate relay owner device chats, answers and may terminate.
+func TestRelayOperateTerminates(t *testing.T) {
 	e := apptest.New(t, landing, 1400, 900)
 	e.Has("claude@landing", "Ajusta los márgenes de la cabecera.", "Mensaje para el agente", "Más acciones")
-	if e.UI.HasText("Terminar sesión") {
-		t.Errorf("Terminar offered to an operate device")
-	}
-	// Other agents of SSH hosts keep their Terminar row action.
-	e.Has("Terminar codex@webapp")
-	if e.UI.HasText("Terminar claude@landing") {
-		t.Errorf("row Terminar offered to an operate device")
-	}
+	e.Has("Terminar codex@webapp", "Terminar claude@landing")
 }
 
 // A view relay device reads only: no composer, no menu answers, a terminal

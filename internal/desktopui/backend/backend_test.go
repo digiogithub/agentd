@@ -19,7 +19,7 @@ func TestHostAllows(t *testing.T) {
 		{"local", backend.Host{ID: backend.LocalHostID}, []bool{true, true, true, true}},
 		{"ssh", backend.Host{ID: "s", Addr: "x"}, []bool{true, true, true, true}},
 		{"view", relay(backend.ScopeView, "owner"), []bool{false, false, false, false}},
-		{"operate", relay(backend.ScopeOperate, "owner"), []bool{true, false, true, false}},
+		{"operate", relay(backend.ScopeOperate, "owner"), []bool{true, true, true, false}},
 		{"admin", relay(backend.ScopeAdmin, "owner"), []bool{true, true, true, false}},
 		{"guest", relay(backend.ScopeOperate, "guest"), []bool{true, false, false, false}},
 		{"unknown scope", relay("root", "owner"), []bool{false, false, false, false}},

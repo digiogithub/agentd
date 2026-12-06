@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/proto"
@@ -105,7 +106,10 @@ const (
 	// CapOperate: act (prompt, choose, keys, interrupt), view_ack and
 	// typing into the terminal.
 	CapOperate Capability = iota
-	// CapLaunch: start agentd sessions, kill and Terminar.
+	// CapLaunch: start agentd sessions (agents and, when the daemon has
+	// proto.FeatureRunShell, Solo terminal), kill and Terminar. Relay: owner
+	// devices with operate or admin (the daemon allows it since 0.19;
+	// older daemons refuse below admin).
 	CapLaunch
 	// CapMailbox: inbox and send as the host's human user.
 	CapMailbox
@@ -142,7 +146,7 @@ func (h Host) Allows(c Capability) bool {
 	case CapOperate:
 		return h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin
 	case CapLaunch:
-		return h.Relay.Scope == ScopeAdmin
+		return h.Relay.Kind != "guest" && (h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
 	case CapMailbox:
 		return h.Relay.Kind != "guest" && (h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
 	case CapBacklog, CapTeam:
@@ -152,6 +156,30 @@ func (h Host) Allows(c Capability) bool {
 		return h.Relay.Kind != "guest" && len(h.Relay.Sessions) == 0 && h.Relay.Scope == ScopeAdmin
 	}
 	return false
+}
+
+// LaunchInfo is what New session needs from a host's daemon (op info).
+type LaunchInfo struct {
+	Aliases []proto.AliasInfo
+	// Harnesses says which agent CLIs a run would find on the host (the
+	// daemon resolves them like run does). nil: the daemon does not report
+	// them (older than proto.FeatureHarnessBins, or no agentd).
+	Harnesses []proto.HarnessBin
+	Features  []string
+}
+
+// HasFeature reports whether the daemon serves feature f.
+func (l LaunchInfo) HasFeature(f string) bool { return slices.Contains(l.Features, f) }
+
+// Harness returns what the daemon reported for harness name; ok is false
+// when it reported nothing about it.
+func (l LaunchInfo) Harness(name string) (proto.HarnessBin, bool) {
+	for _, h := range l.Harnesses {
+		if h.Name == name {
+			return h, true
+		}
+	}
+	return proto.HarnessBin{}, false
 }
 
 // ExecResult is a finished non-interactive command.
@@ -422,6 +450,10 @@ type Backend interface {
 	ImportSSHConfig(ctx context.Context) ([]Host, error)
 	// Projects lists the agentd aliases of a host (op info), for New session.
 	Projects(ctx context.Context, hostID string) ([]proto.AliasInfo, error)
+	// LaunchInfo is the host daemon's op info as New session uses it:
+	// aliases, which harness binaries a run would find, features. A host
+	// without agentd gives the zero value and no error.
+	LaunchInfo(ctx context.Context, hostID string) (LaunchInfo, error)
 	// PairRelay redeems an agentd relay invite link (`agentd relay invite`)
 	// with this install's device key and saves the host. It blocks until
 	// the host owner approves (or denies: ErrPairDenied) or ctx ends. name

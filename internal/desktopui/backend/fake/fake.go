@@ -77,8 +77,10 @@ type Fake struct {
 type hostRec struct {
 	st       backend.HostStatus
 	projects []proto.AliasInfo
-	seen     string // "visto hace 2 días" for offline hosts
-	password bool   // ConnectWithPassword is connecting
+	// harnesses is what LaunchInfo reports (nil = not reported).
+	harnesses []proto.HarnessBin
+	seen      string // "visto hace 2 días" for offline hosts
+	password  bool   // ConnectWithPassword is connecting
 }
 
 type sessRec struct {
@@ -707,7 +709,7 @@ func (f *Fake) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.Ses
 		return backend.Session{}, errors.New("host offline")
 	}
 	if host := h.st.Host; host.IsRelay() {
-		if spec.Where != backend.SourceAgentd || spec.TerminalOnly {
+		if spec.Where != backend.SourceAgentd {
 			return backend.Session{}, backend.ErrNeedsSSH
 		}
 		if !host.Allows(backend.CapLaunch) {
@@ -1074,6 +1076,28 @@ func (f *Fake) Projects(ctx context.Context, hostID string) ([]proto.AliasInfo, 
 		return nil, proto.Errorf(proto.CodeNotFound, "no such host")
 	}
 	return slices.Clone(h.projects), nil
+}
+
+// LaunchInfo implements backend.Backend: the host's aliases, the harnesses
+// set with SetHarnesses (nil = not reported) and both launch features.
+func (f *Fake) LaunchInfo(ctx context.Context, hostID string) (backend.LaunchInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := f.hostLocked(hostID)
+	if h == nil {
+		return backend.LaunchInfo{}, proto.Errorf(proto.CodeNotFound, "no such host")
+	}
+	return backend.LaunchInfo{Aliases: slices.Clone(h.projects), Harnesses: slices.Clone(h.harnesses),
+		Features: []string{proto.FeatureHarnessBins, proto.FeatureRunShell}}, nil
+}
+
+// SetHarnesses sets the harness binaries LaunchInfo reports for a host (tests).
+func (f *Fake) SetHarnesses(hostID string, bins []proto.HarnessBin) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hostLocked(hostID); h != nil {
+		h.harnesses = slices.Clone(bins)
+	}
 }
 
 // ---- mailbox ----

@@ -52,11 +52,13 @@ scope (a downgrade on the host shows at once). Errors: `ErrRelayHostOffline` (ho
 relay) and `ErrDeviceRevoked` (revoked, unknown or expired device) are host errors
 (`relay_host_offline`, `device_revoked`).
 
-No shell over the relay: no zellij/tmux/plain shells, no Solo terminal, no folder browser, no Preparar
-host (`ErrNeedsSSH`). Areas hide what the device scope would make the daemon refuse
-(`Live.Allows(host, cap)`): `view` = read only (no composer, no answers, no Interrumpir, the terminal
-only observes, no mailbox), `operate` = no Nueva sesión, Terminar or kill, `admin` = everything a relay
-allows; guests have no mailbox. The link carries a one-time code: never log it (nor the key).
+No shell over the relay: no zellij/tmux/plain shells, no folder browser, no Preparar host (`ErrNeedsSSH`).
+Solo terminal works through the daemon (`run {harness: "shell"}`, feature `run_shell`). Areas hide what the
+device scope would make the daemon refuse (`Live.Allows(host, cap)`): `view` = read only (no composer, no
+answers, no Interrumpir, the terminal only observes, no mailbox), owner `operate` = also Nueva sesión,
+Terminar and kill, `admin` = everything a relay allows; guests have no mailbox and never launch or terminate.
+Nueva sesión marks agent CLIs from the daemon's `info.harness_bins` (`Backend.LaunchInfo`) when it reports
+them (relay: "no encontrado en el host" for a missing one, no install link), else from the shell detection. The link carries a one-time code: never log it (nor the key).
 
 Only `kit`, `shell`, `app`, `app/<area>` and the root import MyGo. Areas talk to hosts only through
 `backend.Backend` (never `remote`, `core` or `mux` directly); `cmd/agentd-desktop` picks the backend.

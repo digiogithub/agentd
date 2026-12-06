@@ -68,6 +68,7 @@ func invite(t *testing.T, sock string, args proto.RelayArgs, approve bool) strin
 }
 
 func TestRelayHostPairListActAndRevoke(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
 	dir := isolate(t)
 	sock := startRelayDaemon(t)
 	runCat(t, sock, "cat@proj", nil)
@@ -110,7 +111,7 @@ func TestRelayHostPairListActAndRevoke(t *testing.T) {
 	})
 	s, _ := find(ss, "box/agentd/cat@proj")
 
-	// View and act (operate) go through; kill (admin) is refused by the daemon.
+	// View and act (operate) go through.
 	views, err := b.WatchView(ctx, s)
 	if err != nil {
 		t.Fatal(err)
@@ -120,9 +121,6 @@ func TestRelayHostPairListActAndRevoke(t *testing.T) {
 	}
 	if res, err := b.Act(ctx, s, proto.ActArgs{Action: proto.ActKeys, Keys: []string{"h", "i", "enter"}}); err != nil || res.Result != "keys_sent" {
 		t.Fatalf("act over the relay: %+v %v", res, err)
-	}
-	if err := b.Kill(ctx, s); client.ErrorCode(err) != proto.CodeForbidden {
-		t.Fatalf("kill with operate: %v", err)
 	}
 	if _, err := b.Inbox(ctx, "box"); err != nil {
 		t.Fatalf("owner inbox: %v", err)
@@ -140,11 +138,27 @@ func TestRelayHostPairListActAndRevoke(t *testing.T) {
 	if err := b.ApplyConfig(ctx, "box"); !errors.Is(err, backend.ErrNeedsSSH) {
 		t.Fatalf("apply config over the relay: %v", err)
 	}
-	if _, err := b.Launch(ctx, backend.LaunchSpec{HostID: "box", Where: backend.SourceAgentd, Project: "/tmp", TerminalOnly: true}); !errors.Is(err, backend.ErrNeedsSSH) {
-		t.Fatalf("terminal-only launch: %v", err)
+	if _, err := b.Launch(ctx, backend.LaunchSpec{HostID: "box", Where: backend.SourceZellij, Project: "/tmp", Harness: "claude"}); !errors.Is(err, backend.ErrNeedsSSH) {
+		t.Fatalf("zellij launch over the relay: %v", err)
 	}
-	if _, err := b.Launch(ctx, backend.LaunchSpec{HostID: "box", Where: backend.SourceAgentd, Project: "/tmp", Harness: "claude"}); client.ErrorCode(err) != proto.CodeForbidden {
-		t.Fatalf("launch with operate: %v", err)
+	// An operate owner device starts and stops sessions: here the login
+	// shell (Solo terminal, no cmd sent), and kills the cat session.
+	li, err := b.LaunchInfo(ctx, "box")
+	if err != nil || !li.HasFeature(proto.FeatureRunShell) || li.Harnesses == nil {
+		t.Fatalf("launch info: %+v %v", li, err)
+	}
+	if hb, ok := li.Harness("claude"); !ok || hb.Path != "" {
+		t.Fatalf("harness claude over the relay: %+v %v", hb, ok)
+	}
+	sh, err := b.Launch(ctx, backend.LaunchSpec{HostID: "box", Where: backend.SourceAgentd, Project: t.TempDir(), TerminalOnly: true, FirstPrompt: "x"})
+	if err != nil || !strings.HasPrefix(sh.Name, "shell@") {
+		t.Fatalf("terminal-only launch with operate: %+v %v", sh, err)
+	}
+	if err := b.Terminate(ctx, sh); err != nil {
+		t.Fatalf("terminate with operate: %v", err)
+	}
+	if err := b.Kill(ctx, s); err != nil {
+		t.Fatalf("kill with operate: %v", err)
 	}
 
 	// Revoking the device closes the tunnel; the host shows it as revoked.

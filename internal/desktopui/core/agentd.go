@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -239,6 +240,26 @@ func (b *Backend) Projects(ctx context.Context, hostID string) ([]proto.AliasInf
 	return out, err
 }
 
+// LaunchInfo implements backend.Backend (op info of the host's daemon).
+func (b *Backend) LaunchInfo(ctx context.Context, hostID string) (backend.LaunchInfo, error) {
+	var out backend.LaunchInfo
+	err := b.withClient(ctx, hostID, func(c *client.Client) error {
+		info, err := c.Info()
+		if err != nil {
+			return err
+		}
+		out = backend.LaunchInfo{Aliases: info.Aliases, Harnesses: info.HarnessBins, Features: info.Features}
+		return nil
+	})
+	if errors.Is(err, ErrNoAgentd) {
+		return backend.LaunchInfo{}, nil
+	}
+	if out.Aliases == nil {
+		out.Aliases = []proto.AliasInfo{}
+	}
+	return out, err
+}
+
 // home is the working directory for launches: the host user's home.
 func (b *Backend) home(ctx context.Context, id string) (string, error) {
 	b.mu.Lock()
@@ -345,12 +366,14 @@ func (b *Backend) launched(spec backend.LaunchSpec, info proto.SessionInfo) back
 	return agentdSession(spec.HostID, info)
 }
 
-// launchRelay starts an agentd session on a relay host: only a harness from
-// a profile in an alias or absolute directory (the daemon refuses cmd, env
-// and env_base from devices, and there is no shell for anything else).
+// launchRelay starts an agentd session on a relay host: a harness from a
+// profile, or (TerminalOnly) the user's login shell via harness "shell"
+// (proto.FeatureRunShell), in an alias or absolute directory. The daemon
+// refuses cmd, env and env_base from devices, and there is no shell for
+// zellij, tmux or SSH.
 func (b *Backend) launchRelay(ctx context.Context, h backend.Host, spec backend.LaunchSpec) (backend.Session, error) {
-	if spec.Where != backend.SourceAgentd && spec.Where != "" || spec.TerminalOnly {
-		return backend.Session{}, fmt.Errorf("%w: relay hosts only start agentd agent sessions", backend.ErrNeedsSSH)
+	if spec.Where != backend.SourceAgentd && spec.Where != "" {
+		return backend.Session{}, fmt.Errorf("%w: relay hosts only start agentd sessions", backend.ErrNeedsSSH)
 	}
 	if !h.Allows(backend.CapLaunch) {
 		return backend.Session{}, proto.Errorf(proto.CodeForbidden, "this device may not start sessions on %s (scope %s)", h.Name, h.Relay.Scope)
@@ -359,8 +382,22 @@ func (b *Backend) launchRelay(ctx context.Context, h backend.Host, spec backend.
 		return backend.Session{}, errors.New("core: choose a project (alias or absolute directory)")
 	}
 	args := proto.RunArgs{Target: spec.Project, Harness: spec.Harness}
+	if spec.TerminalOnly {
+		// No cmd: the daemon starts the login shell itself.
+		args.Harness = proto.HarnessShell
+		spec.FirstPrompt = ""
+	}
 	var info proto.SessionInfo
 	err := b.withClient(ctx, spec.HostID, func(c *client.Client) error {
+		if spec.TerminalOnly {
+			in, err := c.Info()
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(in.Features, proto.FeatureRunShell) {
+				return proto.Errorf(proto.CodeInvalid, "the agentd on %s is too old to open a terminal over the relay (update it)", h.Name)
+			}
+		}
 		var err error
 		info, err = c.Run(args)
 		return err

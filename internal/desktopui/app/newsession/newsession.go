@@ -5,9 +5,12 @@
 // "Explorar…", or prefilled by ?project=), agent grid (missing CLIs offer
 // "Instalar…", which opens Preparar host; hidden for Solo terminal) and an
 // optional first message; Lanzar calls backend.Launch and opens the session.
-// A relay host only starts agentd agent sessions, and only with an admin
-// device: no zellij/tmux/SSH, no Solo terminal, no folder browser (they need
-// a shell on the host); its agents are not detected, the daemon checks them.
+// Which agent CLIs exist comes from the host's daemon when it reports them
+// (backend.LaunchInfo, op info harness_bins: resolved like run does), else
+// from the shell detection. A relay host only starts agentd sessions (agents,
+// and Solo terminal when its daemon has run_shell), with an owner device of
+// scope operate or admin: no zellij/tmux/SSH, no folder browser (they need a
+// shell on the host).
 package newsession
 
 import (
@@ -92,12 +95,13 @@ type View struct {
 	browse     *browser
 
 	projects map[string][]proto.AliasInfo
+	infos    map[string]backend.LaunchInfo
 	loading  map[string]bool
 }
 
 // New returns the page.
 func New(a *app.Context) *View {
-	v := &View{a: a, agent: "claude", projects: map[string][]proto.AliasInfo{}, loading: map[string]bool{}}
+	v := &View{a: a, agent: "claude", projects: map[string][]proto.AliasInfo{}, infos: map[string]backend.LaunchInfo{}, loading: map[string]bool{}}
 	v.browse = newBrowser(a, v.addPath)
 	return v
 }
@@ -189,13 +193,14 @@ func (v *View) loadProjects(hostID string) {
 	v.loading[hostID] = true
 	a := v.a
 	a.Go(func(ctx context.Context) {
-		ps, err := a.Backend.Projects(ctx, hostID)
+		li, err := a.Backend.LaunchInfo(ctx, hostID)
 		a.Update(func() {
 			delete(v.loading, hostID)
 			if err != nil {
-				ps = nil
+				li = backend.LaunchInfo{}
 			}
-			v.projects[hostID] = ps
+			v.projects[hostID] = li.Aliases
+			v.infos[hostID] = li
 		})
 	})
 }
@@ -275,10 +280,16 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 	}
 	relay := hasHost && h.Host.IsRelay()
 	canLaunch := hasHost && h.Host.Allows(backend.CapLaunch)
-	if relay && v.terminal() {
-		v.openKind = OpenAgent // the daemon refuses a shell command from a relay device
+	var info backend.LaunchInfo
+	if hasHost {
+		info = v.infos[h.Host.ID]
 	}
-	installed := v.terminal() || relay || caps != nil && caps.Has(v.agent)
+	// Over the relay a terminal is the daemon's own login shell (run_shell).
+	relayShell := relay && info.HasFeature(proto.FeatureRunShell)
+	if relay && v.terminal() && !relayShell {
+		v.openKind = OpenAgent
+	}
+	installed := v.terminal() || harnessState(v.agent, v.target, relay, caps, info) != stateMissing
 
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		if kit.RouteHeader(c, "Nueva sesión", "", nil) {
@@ -293,7 +304,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 				kit.SectionLabel(c, "Abrir", t.Muted)
 				open := v.openKind
 				if kit.Segmented(c.Key("open"), &open, []string{"Agente", "Solo terminal"}, func(i int) bool {
-					return i == OpenAgent || !relay
+					return i == OpenAgent || !relay || relayShell
 				}) {
 					v.openKind = open
 				}
@@ -310,8 +321,10 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 				switch {
 				case hasHost && !canLaunch:
 					hint = "Este dispositivo no puede lanzar sesiones en " + h.Host.Name + " (permiso " + app.ScopeLabel(h.Host.Relay.Scope) + ")."
+				case relay && v.terminal():
+					hint = "Por relay: shell de login en la carpeta del proyecto, gestionado por agentd."
 				case relay:
-					hint = "Por relay: solo sesiones agentd con un agente de los perfiles del host (sin terminal ni carpetas)."
+					hint = "Por relay: solo sesiones agentd (sin zellij, tmux ni explorar carpetas)."
 				case v.terminal():
 					hint = terminalHints[v.target]
 				}
@@ -349,7 +362,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					kit.SectionLabel(c, "Agente", t.Muted).Margin(8, 0, 0, 0)
 					ui.Grid(c).Columns(3).Gap(8).Children(func() {
 						for _, ag := range Agents {
-							v.agentTile(c.Key("ag:"+ag.ID), t, ag, caps, h, hasHost)
+							v.agentTile(c.Key("ag:"+ag.ID), t, ag, caps, info, h, hasHost)
 						}
 					})
 					kit.SectionLabel(c, "Primer mensaje (opcional)", t.Muted).Margin(8, 0, 0, 0)
@@ -442,17 +455,49 @@ func (v *View) hostPicker(c *ui.Context, t *kit.Tokens, h backend.HostStatus, ha
 	})
 }
 
-func (v *View) agentTile(c *ui.Context, t *kit.Tokens, ag Agent, caps *backend.Capabilities, h backend.HostStatus, has bool) {
-	missing := caps == nil || !caps.Has(ag.ID)
+// Harness states of an agent tile.
+const (
+	stateUnknown   = iota // relay daemon that does not report binaries
+	stateInstalled        // found (daemon or shell detection)
+	stateMissing          // not found
+)
+
+// harnessState says whether agent can be launched on the host: for agentd
+// sessions the daemon's own lookup (info harness_bins) wins when it reports
+// the agent, since it is what run will use; the shell detection (caps)
+// covers zellij/tmux/SSH and older daemons. A relay host has no shell
+// detection: an older daemon there leaves it unknown (the daemon checks).
+func harnessState(agent string, target int, relay bool, caps *backend.Capabilities, info backend.LaunchInfo) int {
+	if hb, ok := info.Harness(agent); ok && (target == TargetAgentd || relay) {
+		if hb.Available {
+			return stateInstalled
+		}
+		return stateMissing
+	}
+	if relay {
+		return stateUnknown
+	}
+	if caps != nil && caps.Has(agent) {
+		return stateInstalled
+	}
+	return stateMissing
+}
+
+func (v *View) agentTile(c *ui.Context, t *kit.Tokens, ag Agent, caps *backend.Capabilities, info backend.LaunchInfo, h backend.HostStatus, has bool) {
+	relay := h.Host.IsRelay()
+	state := harnessState(ag.ID, v.target, relay, caps, info)
+	missing := state == stateMissing
 	sub := "Instalar…"
 	switch {
-	case h.Host.IsRelay():
-		// No detection over the relay: the host's daemon checks the profile.
-		missing, sub = false, "en el host"
+	case state == stateUnknown:
+		sub = "en el host"
+	case missing && relay:
+		// Nothing to install from here: provisioning needs a shell.
+		sub = "no encontrado en el host"
 	case !missing:
 		sub = "instalado"
-		if ver := caps.Tools[ag.ID].Version; ver != "" {
-			sub += " · " + ver
+		if caps != nil && caps.Tools[ag.ID].Version != "" {
+			sub += " · " + caps.Tools[ag.ID].Version
 		}
 	}
 	tile := kit.SelectTile(c, ag.Label+", "+sub, v.agent == ag.ID, false, func() {
@@ -464,7 +509,7 @@ func (v *View) agentTile(c *ui.Context, t *kit.Tokens, ag Agent, caps *backend.C
 		ui.Text(c, sub).FontSize(12).TextColor(col).SingleLine().Ellipsis("…")
 	})
 	if tile.Clicked() {
-		if missing && has {
+		if missing && has && !relay {
 			v.a.Navigate("/hosts/provision/" + h.Host.ID + "?cli=" + ag.ID)
 			return
 		}
