@@ -82,7 +82,13 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 		}
 		return "", need(config.RelayScopeOperate)
 	case proto.OpRun:
-		if err := need(config.RelayScopeAdmin); err != nil {
+		// Owner devices that may operate (type into) agents may also start
+		// and stop them: a prompt can already make an agent do as much.
+		// Guests never start, kill or remove sessions.
+		if d.Kind != relayDeviceKindOwner {
+			return "", forbid("guests cannot start sessions")
+		}
+		if err := need(config.RelayScopeOperate); err != nil {
 			return "", err
 		}
 		var a proto.RunArgs
@@ -96,7 +102,15 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", proto.Errorf(proto.CodeForbidden, "run: this device may only start sessions matching %v (give --name)", d.Sessions)
 		}
 		return a.Name, nil
-	case proto.OpKill, proto.OpRm, proto.OpLabel:
+	case proto.OpKill, proto.OpRm:
+		if d.Kind != relayDeviceKindOwner {
+			return "", forbid("guests cannot stop or remove sessions")
+		}
+		if err := need(config.RelayScopeOperate); err != nil {
+			return "", err
+		}
+		return session()
+	case proto.OpLabel:
 		if err := need(config.RelayScopeAdmin); err != nil {
 			return "", err
 		}
@@ -201,10 +215,20 @@ func relayFilterResult(d *relayDevice, op string, data any) any {
 		return res
 	case proto.OpInfo:
 		res, ok := data.(proto.InfoResult)
-		if !ok || d.atLeast(config.RelayScopeAdmin) {
+		if !ok {
 			return data
 		}
-		res.Aliases = []proto.AliasInfo{} // directories of the host: admin only
+		// Binary paths stay on the host; whether a harness is there is enough.
+		bins := make([]proto.HarnessBin, len(res.HarnessBins))
+		for i, hb := range res.HarnessBins {
+			hb.Path = ""
+			bins[i] = hb
+		}
+		res.HarnessBins = bins
+		if d.Kind != relayDeviceKindOwner || !d.atLeast(config.RelayScopeOperate) {
+			// Directories of the host: for owner devices that may start sessions.
+			res.Aliases = []proto.AliasInfo{}
+		}
 		return res
 	case proto.OpWhoami:
 		res, ok := data.(proto.WhoamiResult)

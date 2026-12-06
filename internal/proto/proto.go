@@ -370,6 +370,28 @@ type InfoResult struct {
 	// Features lists optional ops this daemon serves (FeatureUpload...), so a
 	// client can tell before calling one; older daemons omit it.
 	Features []string `json:"features,omitempty"`
+	// HarnessBins says, for every harness and well-known agent CLI, whether
+	// `run` would find its binary on this host (FeatureHarnessBins; older
+	// daemons omit it). Apps use it instead of probing the host with a shell.
+	HarnessBins []HarnessBin `json:"harness_bins,omitempty"`
+}
+
+// FeatureHarnessBins: info carries HarnessBins.
+const FeatureHarnessBins = "harness_bins"
+
+// FeatureRunShell: run {harness: "shell"} with no cmd starts the user's login
+// shell (HarnessShell), also for relay devices, which may not send a cmd.
+const FeatureRunShell = "run_shell"
+
+// HarnessShell is the harness name of a plain login shell session.
+const HarnessShell = "shell"
+
+// HarnessBin is one element of InfoResult.HarnessBins. Path is the absolute
+// binary `run` would start (omitted for relay devices and when not found).
+type HarnessBin struct {
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Path      string `json:"path,omitempty"`
 }
 
 // ProfileInfo describes a harness profile (element of InfoResult.Profiles).

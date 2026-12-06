@@ -1,0 +1,126 @@
+package daemon
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/digiogithub/agentd/internal/config"
+	"github.com/digiogithub/agentd/internal/proto"
+)
+
+func TestRelayGateLaunchOps(t *testing.T) {
+	owner := func(scope string, sessions ...string) *relayDevice {
+		return &relayDevice{ID: "o", Kind: relayDeviceKindOwner, Scope: scope, Sessions: sessions}
+	}
+	guest := &relayDevice{ID: "g", Kind: relayDeviceKindGuest, Scope: config.RelayScopeOperate, Sessions: []string{"web*"}}
+	req := func(op, args string) *proto.Request { return &proto.Request{Op: op, Args: []byte(args)} }
+	cases := []struct {
+		name string
+		d    *relayDevice
+		req  *proto.Request
+		code string // "" = allowed
+	}{
+		{"run operate", owner(config.RelayScopeOperate), req(proto.OpRun, `{"target":"/tmp","harness":"claude"}`), ""},
+		{"run shell operate", owner(config.RelayScopeOperate), req(proto.OpRun, `{"target":"/tmp","harness":"shell"}`), ""},
+		{"run view", owner(config.RelayScopeView), req(proto.OpRun, `{"target":"/tmp","harness":"claude"}`), proto.CodeForbidden},
+		{"run guest", guest, req(proto.OpRun, `{"name":"web1","target":"/tmp","harness":"claude"}`), proto.CodeForbidden},
+		{"run cmd", owner(config.RelayScopeAdmin), req(proto.OpRun, `{"harness":"shell","cmd":["sh"]}`), proto.CodeForbidden},
+		{"run limited no name", owner(config.RelayScopeOperate, "web*"), req(proto.OpRun, `{"harness":"claude"}`), proto.CodeForbidden},
+		{"run limited name", owner(config.RelayScopeOperate, "web*"), req(proto.OpRun, `{"name":"web2","harness":"claude"}`), ""},
+		{"kill operate", owner(config.RelayScopeOperate), req(proto.OpKill, `{"name":"web"}`), ""},
+		{"rm operate", owner(config.RelayScopeOperate), req(proto.OpRm, `{"name":"web"}`), ""},
+		{"kill view", owner(config.RelayScopeView), req(proto.OpKill, `{"name":"web"}`), proto.CodeForbidden},
+		{"rm guest", guest, req(proto.OpRm, `{"name":"web"}`), proto.CodeForbidden},
+		{"kill outside globs", owner(config.RelayScopeOperate, "api*"), req(proto.OpKill, `{"name":"web"}`), proto.CodeNotFound},
+		{"label operate", owner(config.RelayScopeOperate), req(proto.OpLabel, `{"name":"web"}`), proto.CodeForbidden},
+	}
+	for _, tc := range cases {
+		_, err := relayGate(tc.d, tc.req)
+		if got := proto.CodeOf(err); got != tc.code {
+			t.Errorf("%s: code %q (%v), want %q", tc.name, got, err, tc.code)
+		}
+	}
+}
+
+func TestRelayFilterInfo(t *testing.T) {
+	info := proto.InfoResult{
+		Aliases:     []proto.AliasInfo{{Name: "web", Dir: "/srv/web"}},
+		HarnessBins: []proto.HarnessBin{{Name: "claude", Available: true, Path: "/usr/bin/claude"}},
+	}
+	op := &relayDevice{ID: "o", Kind: relayDeviceKindOwner, Scope: config.RelayScopeOperate}
+	got := relayFilterResult(op, proto.OpInfo, info).(proto.InfoResult)
+	if len(got.Aliases) != 1 || got.HarnessBins[0].Path != "" || !got.HarnessBins[0].Available {
+		t.Fatalf("operate owner: %+v", got)
+	}
+	if info.HarnessBins[0].Path == "" {
+		t.Fatal("filter changed the daemon's own slice")
+	}
+	for _, d := range []*relayDevice{
+		{ID: "v", Kind: relayDeviceKindOwner, Scope: config.RelayScopeView},
+		{ID: "g", Kind: relayDeviceKindGuest, Scope: config.RelayScopeOperate, Sessions: []string{"x"}},
+	} {
+		if got := relayFilterResult(d, proto.OpInfo, info).(proto.InfoResult); len(got.Aliases) != 0 {
+			t.Errorf("%s sees aliases", d.ID)
+		}
+	}
+}
+
+func TestHarnessBinsAndLoginShell(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "agentd-test-harness-xyz"
+	if err := os.WriteFile(filepath.Join(bin, fake), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=/nonexistent", "SHELL=/bin/sh"}
+	bins := harnessBins([]string{fake, "shell", fake}, env)
+	var found *proto.HarnessBin
+	for i := range bins {
+		if bins[i].Name == fake {
+			if found != nil {
+				t.Fatal("duplicate entry")
+			}
+			found = &bins[i]
+		}
+		if bins[i].Name == "shell" {
+			t.Fatal("shell listed as a harness binary")
+		}
+	}
+	if found == nil || !found.Available || found.Path != filepath.Join(bin, fake) {
+		t.Fatalf("user bin harness: %+v", found)
+	}
+	for _, n := range KnownAgentCLIs {
+		if !slices.ContainsFunc(bins, func(b proto.HarnessBin) bool { return b.Name == n }) {
+			t.Errorf("known CLI %s missing", n)
+		}
+	}
+
+	if got := loginShell(env); !slices.Equal(got, []string{"/bin/sh", "-l"}) {
+		t.Fatalf("login shell: %v", got)
+	}
+	t.Setenv("SHELL", "relative")
+	if got := loginShell([]string{"SHELL=/does/not/exist"}); got[0] != "/bin/sh" {
+		t.Fatalf("fallback: %v", got)
+	}
+}
+
+func TestResolveRunShell(t *testing.T) {
+	s := &Server{Cfg: config.Default()}
+	a, err := s.resolveRun(proto.RunArgs{Harness: proto.HarnessShell, EnvBase: []string{"SHELL=/bin/sh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(a.Cmd, []string{"/bin/sh", "-l"}) || a.Profile != "shell" {
+		t.Fatalf("resolved %+v", a)
+	}
+	// An explicit command is kept (local callers).
+	a, _ = s.resolveRun(proto.RunArgs{Harness: proto.HarnessShell, Cmd: []string{"bash"}})
+	if !slices.Equal(a.Cmd, []string{"bash"}) {
+		t.Fatalf("explicit cmd: %v", a.Cmd)
+	}
+}

@@ -113,14 +113,15 @@ an explicit allow-list per scope, plus a session filter.
 
 | Op | `view` | `operate` | `admin` | notes |
 |---|---|---|---|---|
-| `ping`, `whoami`, `info` (no `env_base`, no alias dirs below `admin`) | ✓ | ✓ | ✓ | |
+| `ping`, `whoami`, `info` (no `env_base`, alias dirs only for owner devices >= `operate`, no binary paths) | ✓ | ✓ | ✓ | |
 | `ls`, `view`, `turns`, `subscribe` | ✓ | ✓ | ✓ | filtered to allowed sessions; events of other sessions and `doc.changed` dropped |
 | `attach observe` | ✓ | ✓ | ✓ | |
 | `dump` | ✓ | ✓ | ✓ | allowed sessions only |
 | `attach` (interactive), `act`, `view_ack` | | ✓ | ✓ | `act` keeps all its guards |
 | mailbox `send`/`inbox`/`read`/`reply` as `human:<user>` | | ✓ owner | ✓ | guests: none |
-| `run` (alias/target + harness from a profile) | | | ✓ | `cmd`/`env`/`env_base` from the device: never (decision 5) |
-| `kill`, `rm`, `label`, `doc_get`/`doc_set` | | | ✓ | |
+| `run` (alias/target + harness from a profile, or `harness: "shell"`) | | ✓ owner | ✓ | `cmd`/`env`/`env_base` from the device: never (decision 5); guests never (2026-12-06, plan relay-launch) |
+| `kill`, `rm` | | ✓ owner | ✓ | guests never |
+| `label`, `doc_get`/`doc_set` | | | ✓ | |
 | `type` (raw), `purge`, `shutdown`, `hc_listener`, `claim`, `queue` | ✗ | ✗ | ✗ | never over the relay |
 
 - **Session filter**: `sessions[]` globs on names (and optionally `project:<alias>`), checked on every op

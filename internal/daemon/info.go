@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/config"
@@ -53,7 +55,8 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 		Host: host, Version: Version, Pid: os.Getpid(), Epoch: s.epoch,
 		Harnesses: []string{}, Profiles: []proto.ProfileInfo{}, Aliases: []proto.AliasInfo{},
 		AgentView: s.Cfg.Security.AgentView,
-		Features:  []string{proto.FeatureUpload, proto.FeatureUpgrade, proto.FeatureChat, proto.FeatureRestore, proto.FeatureConfigEdit},
+		Features: []string{proto.FeatureUpload, proto.FeatureUpgrade, proto.FeatureChat, proto.FeatureRestore, proto.FeatureConfigEdit,
+			proto.FeatureHarnessBins, proto.FeatureRunShell},
 	}
 	builtin := map[string]bool{}
 	for _, n := range config.BuiltinProfileNames() {
@@ -66,6 +69,7 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 			res.Harnesses = append(res.Harnesses, n)
 		}
 	}
+	res.HarnessBins = harnessBins(res.Harnesses, a.EnvBase)
 	aliases, err := s.currentAliases(a.EnvBase)
 	if err != nil {
 		s.Log.Warn("load aliases", "err", err)
@@ -77,11 +81,81 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 	return res
 }
 
+// KnownAgentCLIs are agent CLIs info always reports in HarnessBins, profile
+// or not, so the apps can tell which ones a launch would find.
+var KnownAgentCLIs = []string{"claude", "codex", "pando", "opencode", "gemini", "grok"}
+
+// harnessBins resolves every profile harness and known agent CLI the way run
+// does (resolveCmd: the daemon's PATH, then envBase's PATH and the user bin
+// directories), so "available" means a launch would find the binary.
+func harnessBins(profiles, envBase []string) []proto.HarnessBin {
+	names := append(slices.Clone(KnownAgentCLIs), profiles...)
+	out := []proto.HarnessBin{}
+	seen := map[string]bool{}
+	for _, n := range names {
+		if n == "" || seen[n] || n == proto.HarnessShell {
+			continue
+		}
+		seen[n] = true
+		hb := proto.HarnessBin{Name: n}
+		if p, ok := findHarness(n, envBase); ok {
+			hb.Available, hb.Path = true, p
+		}
+		out = append(out, hb)
+	}
+	return out
+}
+
+// findHarness is resolveCmd's lookup for one bare name.
+func findHarness(name string, envBase []string) (string, bool) {
+	if p, err := exec.LookPath(name); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		return p, true
+	}
+	pathEnv := envLookup(envBase, "PATH")
+	if pathEnv == "" {
+		pathEnv = os.Getenv("PATH")
+	} else {
+		pathEnv += string(os.PathListSeparator) + os.Getenv("PATH")
+	}
+	home := envLookup(envBase, "HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	return config.FindBinary(name, pathEnv, home)
+}
+
+// loginShell is the command of a HarnessShell session: the user's $SHELL
+// (from envBase, else the daemon's environment) as a login shell, /bin/sh
+// when it is unset or not an absolute executable.
+func loginShell(envBase []string) []string {
+	sh := envLookup(envBase, "SHELL")
+	if sh == "" {
+		sh = os.Getenv("SHELL")
+	}
+	if !filepath.IsAbs(sh) {
+		sh = ""
+	} else if st, err := os.Stat(sh); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+		sh = ""
+	}
+	if sh == "" {
+		sh = "/bin/sh"
+	}
+	return []string{sh, "-l"}
+}
+
 // resolveRun fills a RunArgs from Target/Harness with the CLI's rules
 // (config.Aliases.ResolveRun). Without Target, only the harness defaults
 // (command and profile) apply. Cwd keeps its meaning (absolute working
 // directory) except that, with a Target, it is the base for a relative path.
 func (s *Server) resolveRun(a proto.RunArgs) (proto.RunArgs, error) {
+	if a.Harness == proto.HarnessShell && len(a.Cmd) == 0 {
+		// A plain login shell (Solo terminal); "shell" is not a profile
+		// unless the user made one, so the default profile applies.
+		a.Cmd = loginShell(a.EnvBase)
+	}
 	if a.Target == "" {
 		if a.Harness != "" {
 			if len(a.Cmd) == 0 {

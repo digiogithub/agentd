@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,5 +197,58 @@ func TestRelayAdminRunAndAudit(t *testing.T) {
 	devs, err := c.Relay(proto.RelayArgs{Action: proto.RelayDevices})
 	if err != nil || len(devs.Devices) != 1 || !devs.Devices[0].Online {
 		t.Fatalf("devices: %+v %v", devs, err)
+	}
+}
+
+func TestRelayOperateLaunchShellKillRm(t *testing.T) {
+	e, _ := relayEnv(t)
+	c := e.dial(t)
+	t.Setenv("SHELL", "/bin/sh")
+	tg, _ := pairDevice(t, c, proto.RelayArgs{Scope: "operate", NoApprove: true}, true)
+	d := &relayclient.Dialer{Target: tg}
+	defer func() { _ = d.Close() }()
+	rc := remoteClient(t, d)
+
+	info, err := rc.Info()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(info.Features, proto.FeatureRunShell) || len(info.HarnessBins) == 0 {
+		t.Fatalf("info over the relay: %+v", info)
+	}
+	for _, hb := range info.HarnessBins {
+		if hb.Path != "" {
+			t.Fatalf("binary path leaked over the relay: %+v", hb)
+		}
+	}
+
+	dir := t.TempDir()
+	si, err := rc.Run(proto.RunArgs{Target: dir, Harness: proto.HarnessShell})
+	if err != nil {
+		t.Fatalf("run shell with operate: %v", err)
+	}
+	if !strings.HasPrefix(si.Name, "shell@") {
+		t.Fatalf("name %q", si.Name)
+	}
+	if err := rc.Kill(si.Name, "KILL"); err != nil {
+		t.Fatalf("kill with operate: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		ls, err := rc.Ls()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(ls, func(s proto.SessionInfo) bool { return s.Name == si.Name })
+		if i >= 0 && ls[i].State == "exited" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session did not exit: %+v", ls)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := rc.Rm(si.Name); err != nil {
+		t.Fatalf("rm with operate: %v", err)
 	}
 }
