@@ -26,6 +26,11 @@ func encodeClaudeDir(cwd string) string {
 // its chat from a synthetic transcript file once agentd finds it; what the
 // screen shows beyond the transcript is appended as live entries.
 func TestChatFromClaudeTranscript(t *testing.T) {
+	// The session inherits the daemon's environment: a CLAUDE_CONFIG_DIR of
+	// the developer's (cma profiles) would move the transcript lookup out of
+	// the temporary HOME.
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	_ = os.Unsetenv("CLAUDE_CONFIG_DIR")
 	e := startViewServer(t, "")
 	c := e.dial(t)
 	home, cwd := t.TempDir(), t.TempDir()
