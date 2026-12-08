@@ -280,14 +280,56 @@ func TestBuiltinDefaults(t *testing.T) {
 				p.SubmitDelayMS != 150 || p.InlineMax != 400 || !p.GhostFaint || len(p.GhostColors) != 0 {
 				t.Errorf("built-in %q = %+v", name, p)
 			}
-			hasPrompt := name == "claude" || name == "codex"
-			if (p.Prompt != nil) != hasPrompt || p.GhostRightOfCursor != hasPrompt || (p.PromptMarker != "") != hasPrompt {
+			hasPrompt := name == "claude" || name == "codex" || name == "grok"
+			rightOfCursor := name == "claude" || name == "codex"
+			if (p.Prompt != nil) != hasPrompt || p.GhostRightOfCursor != rightOfCursor || (p.PromptMarker != "") != hasPrompt {
 				t.Errorf("built-in %q prompt/ghost settings = %+v", name, p)
 			}
 		}
 	}
-	if got := strings.Join(BuiltinProfileNames(), ","); got != "claude,codex,default,pando" {
+	if got := strings.Join(BuiltinProfileNames(), ","); got != "claude,codex,default,grok,pando" {
 		t.Errorf("BuiltinProfileNames = %s", got)
+	}
+}
+
+// TestBuiltinGrok pins the Grok Build rules against rows seen in its session
+// logs (full screen and --minimal).
+func TestBuiltinGrok(t *testing.T) {
+	p := Default().Profile("grok")
+	if p.PromptMarker != "❯" {
+		t.Fatalf("marker = %q", p.PromptMarker)
+	}
+	for _, scr := range []string{"out\n  │ ❯                │", "out\n❯", "out\n❯ draft"} {
+		if !p.PromptMatches(scr) {
+			t.Errorf("prompt should match %q", scr)
+		}
+	}
+	if p.PromptMatches("     ❯ quiero que analices") {
+		t.Error("an indented transcript prompt is not the input row")
+	}
+	r := p.Regions
+	for _, s := range []string{"⠦ Thinking… 23s                    2m9s ⇣133k [stop]", "⠸ Waiting for response… 2.9s",
+		"◆ Thinking…", "⠼ Responding… 7.0s", "⠋ Writing edit (2)… 1s", "⠙ Compacting… 3s"} {
+		if !r.Busy.MatchString(s) {
+			t.Errorf("busy should match %q", s)
+		}
+	}
+	for _, s := range []string{"◆ Thought for 9.0s", "Worked for 2m55s", "Thinking about it… later"} {
+		if r.Busy.MatchString(s) {
+			t.Errorf("busy should not match %q", s)
+		}
+	}
+	for _, s := range []string{"minimal · /help", "▸ Watchers 1", "Help improve Grok                [Opt out] [Opt in]",
+		"Off by default. Opt-in to allow SpaceXSI to retain coding data", "Change anytime via settings.", "Read Terms and Privacy Policy."} {
+		if !r.Info.MatchString(s) {
+			t.Errorf("info should match %q", s)
+		}
+	}
+	if !r.Header.MatchString("dev /www/rsphp                     142k / 256k │ [Dashboard]") {
+		t.Error("header should match the full-screen top row")
+	}
+	if r.SpinnerChars == "" {
+		t.Error("no spinner chars")
 	}
 }
 

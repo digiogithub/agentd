@@ -406,7 +406,39 @@ var builtinProfiles = map[string]ProfileConfig{
 		// ("press enter to send the message...") are status, not transcript.
 		BusyRegex: strp(`Thinking\.\.\.|press enter to`),
 	}},
+	// Grok Build (grok 1.0.x, seen in session logs, full-screen and
+	// --minimal): input row "│ ❯ │" (full screen) or "❯" (minimal); a braille
+	// spinner row "⠦ Thinking… 23s … 2m9s ⇣133k [stop]" above it; chrome rows
+	// "minimal · /help", "▸ Watchers 1" and the consent banner ("Help improve
+	// Grok … [Opt out] [Opt in]"); the full-screen header row "dev <cwd> …
+	// 142k / 256k │ [Dashboard]". Status words also start the thinking
+	// header "◆ Thinking…", which the final "◆ Thought for 9.0s" replaces.
+	"grok": {
+		PromptRegex:  strp(GrokPromptRegex),
+		PromptMarker: strp("❯"),
+		RegionConfig: RegionConfig{
+			HeaderRegex:  strp(GrokHeaderRegex),
+			BusyRegex:    strp(GrokBusyRegex),
+			InfoRegex:    strp(GrokInfoRegex),
+			SpinnerChars: strp(GrokSpinnerChars),
+		},
+	},
 }
+
+// Grok Build screen rules (built-in profile "grok").
+const (
+	// GrokPromptRegex: the input row, inside the full-screen box or bare.
+	GrokPromptRegex = `(?m)^( *│ *)?❯( |$)`
+	// GrokHeaderRegex: the full-screen top row with the context counter.
+	GrokHeaderRegex = `\b\d+(\.\d+)?k / \d+(\.\d+)?k\b`
+	// GrokBusyRegex: spinner / progress rows ("⠦ Thinking… 23s",
+	// "Waiting for response…", "Writing edit (2)…", "◆ Thinking…").
+	GrokBusyRegex = `^\S?\s*(Thinking|Responding|Compacting|Waiting for response|Writing [^…]{1,40}|Starting your session)…`
+	// GrokInfoRegex: chrome rows above the input.
+	GrokInfoRegex = `^(minimal · /help|▸ Watchers \d+|Help improve Grok\b|Off by default\. Opt-in to allow|Change anytime via settings\.|Read Terms and Privacy Policy\.)`
+	// GrokSpinnerChars: braille spinner frames.
+	GrokSpinnerChars = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+)
 
 // BuiltinProfileNames returns the names of the built-in profiles, sorted.
 func BuiltinProfileNames() []string {

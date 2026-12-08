@@ -36,10 +36,10 @@ func TestPingEpochAndInfo(t *testing.T) {
 	if info.Host != host || info.Epoch != p.Epoch || info.Pid != p.Pid || info.Version != p.Version {
 		t.Fatalf("info = %+v", info)
 	}
-	if !slices.Equal(info.Harnesses, []string{"claude", "codex", "pando"}) {
+	if !slices.Equal(info.Harnesses, []string{"claude", "codex", "grok", "pando"}) {
 		t.Fatalf("harnesses = %v", info.Harnesses)
 	}
-	if len(info.Profiles) != 4 || info.Profiles[2].Name != "default" || !info.Profiles[2].Builtin {
+	if len(info.Profiles) != 5 || info.Profiles[2].Name != "default" || !info.Profiles[2].Builtin {
 		t.Fatalf("profiles = %+v", info.Profiles)
 	}
 	if len(info.Aliases) != 1 || info.Aliases[0] != (proto.AliasInfo{Name: "webapp", Dir: proj, Source: "env"}) {

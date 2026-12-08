@@ -129,7 +129,7 @@ agentd daemon upgrade           # replace the daemon with the installed binary, 
 agentd shutdown                 # stop the daemon (terminates all sessions)
 ```
 
-`agentd run [alias|path] [--harness claude|codex|pando|<bin>] [--name NAME] [--profile P] [-e KEY=VALUE]... [-- cmd...]`:
+`agentd run [alias|path] [--harness claude|codex|pando|grok|<bin>] [--name NAME] [--profile P] [-e KEY=VALUE]... [-- cmd...]`:
 the target defaults to `.`; the command defaults to the harness binary (harness defaults to `claude`,
 or to the command after `--`); the name defaults to `<harness>@<label>` and the profile to the
 harness name. `-e/--env` (repeatable) adds environment variables to the child.
