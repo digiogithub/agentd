@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -330,6 +331,9 @@ func TestBuiltinGrok(t *testing.T) {
 	}
 	if r.SpinnerChars == "" {
 		t.Error("no spinner chars")
+	}
+	if !slices.Equal(p.HarnessArgs, []string{"--minimal"}) || len(Default().Profile("claude").HarnessArgs) != 0 {
+		t.Errorf("harness args: grok %v", p.HarnessArgs)
 	}
 }
 

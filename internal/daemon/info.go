@@ -151,6 +151,17 @@ func loginShell(envBase []string) []string {
 // (command and profile) apply. Cwd keeps its meaning (absolute working
 // directory) except that, with a Target, it is the base for a relative path.
 func (s *Server) resolveRun(a proto.RunArgs) (proto.RunArgs, error) {
+	defaulted := len(a.Cmd) == 0 && a.Harness != proto.HarnessShell
+	a, err := s.resolveRunArgs(a)
+	if err == nil && defaulted && len(a.Cmd) > 0 {
+		// The harness binary alone: add the profile's harness_args (grok
+		// --minimal). An explicit command is never changed.
+		a.Cmd = append(a.Cmd, s.Cfg.Profile(a.Profile).HarnessArgs...)
+	}
+	return a, err
+}
+
+func (s *Server) resolveRunArgs(a proto.RunArgs) (proto.RunArgs, error) {
 	if a.Harness == proto.HarnessShell && len(a.Cmd) == 0 {
 		// A plain login shell (Solo terminal); "shell" is not a profile
 		// unless the user made one, so the default profile applies.

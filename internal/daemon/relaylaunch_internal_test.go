@@ -124,3 +124,26 @@ func TestResolveRunShell(t *testing.T) {
 		t.Fatalf("explicit cmd: %v", a.Cmd)
 	}
 }
+
+// TestResolveRunHarnessArgs: a run with no command gets the profile's
+// harness_args (grok --minimal); an explicit command is never changed.
+func TestResolveRunHarnessArgs(t *testing.T) {
+	s := &Server{Cfg: config.Default()}
+	a, err := s.resolveRun(proto.RunArgs{Harness: "grok"})
+	if err != nil || !slices.Equal(a.Cmd, []string{"grok", "--minimal"}) || a.Profile != "grok" {
+		t.Fatalf("grok: %+v %v", a, err)
+	}
+	dir := t.TempDir()
+	a, err = s.resolveRun(proto.RunArgs{Target: dir, Harness: "grok"})
+	if err != nil || !slices.Equal(a.Cmd, []string{"grok", "--minimal"}) {
+		t.Fatalf("grok with target: %+v %v", a, err)
+	}
+	a, _ = s.resolveRun(proto.RunArgs{Harness: "grok", Cmd: []string{"grok", "--resume"}})
+	if !slices.Equal(a.Cmd, []string{"grok", "--resume"}) {
+		t.Fatalf("explicit cmd: %v", a.Cmd)
+	}
+	a, _ = s.resolveRun(proto.RunArgs{Harness: "claude"})
+	if !slices.Equal(a.Cmd, []string{"claude"}) {
+		t.Fatalf("claude: %v", a.Cmd)
+	}
+}

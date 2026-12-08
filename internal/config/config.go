@@ -57,6 +57,9 @@ type ProfileConfig struct {
 	GhostColors        *[]string `toml:"ghost_colors"`
 	GhostRightOfCursor *bool     `toml:"ghost_right_of_cursor"`
 	PromptMarker       *string   `toml:"prompt_marker"`
+	// HarnessArgs are appended to the harness binary when run gives no
+	// command (e.g. grok's "--minimal").
+	HarnessArgs *[]string `toml:"harness_args"`
 
 	// Menu / option detection keys (menu_*), see menu.go.
 	MenuConfig
@@ -299,6 +302,9 @@ type Profile struct {
 	GhostRightOfCursor bool
 	// PromptMarker is the harness's input prompt glyph ("❯", "›"); "" = none.
 	PromptMarker string
+	// HarnessArgs are appended to the harness binary when run gives no
+	// command; an explicit command is never changed.
+	HarnessArgs []string
 
 	// Menu holds the resolved menu_* keys (option detection).
 	Menu MenuProfile
@@ -360,6 +366,7 @@ var builtinProfiles = map[string]ProfileConfig{
 		GhostColors:           strsp(nil),
 		GhostRightOfCursor:    boolp(false),
 		PromptMarker:          strp(""),
+		HarnessArgs:           strsp(nil),
 		MenuConfig:            defaultMenuConfig(),
 		RegionConfig:          defaultRegionConfig(),
 		StatusConfig:          defaultStatusConfig(),
@@ -413,9 +420,13 @@ var builtinProfiles = map[string]ProfileConfig{
 	// Grok … [Opt out] [Opt in]"); the full-screen header row "dev <cwd> …
 	// 142k / 256k │ [Dashboard]". Status words also start the thinking
 	// header "◆ Thinking…", which the final "◆ Thought for 9.0s" replaces.
+	// Its --minimal mode (scrollback-native rendering) reads far better than
+	// the full-screen TUI (sticky turn prompt, viewport repaints), so a run
+	// with no command starts "grok --minimal".
 	"grok": {
 		PromptRegex:  strp(GrokPromptRegex),
 		PromptMarker: strp("❯"),
+		HarnessArgs:  strsp([]string{"--minimal"}),
 		RegionConfig: RegionConfig{
 			HeaderRegex:  strp(GrokHeaderRegex),
 			BusyRegex:    strp(GrokBusyRegex),
@@ -636,6 +647,7 @@ func (c *Config) resolve(name string) error {
 		GhostColors:        append([]string(nil), *pc.GhostColors...),
 		GhostRightOfCursor: *pc.GhostRightOfCursor,
 		PromptMarker:       *pc.PromptMarker,
+		HarnessArgs:        append([]string(nil), *pc.HarnessArgs...),
 	}
 	specs, err := termcolor.ParseAll(p.GhostColors)
 	if err != nil {
@@ -719,6 +731,9 @@ func (pc *ProfileConfig) merge(o ProfileConfig) {
 	if o.PromptMarker != nil {
 		pc.PromptMarker = o.PromptMarker
 	}
+	if o.HarnessArgs != nil {
+		pc.HarnessArgs = o.HarnessArgs
+	}
 	pc.MenuConfig.merge(o.MenuConfig)
 	pc.RegionConfig.merge(o.RegionConfig)
 	pc.StatusConfig.merge(o.StatusConfig)
@@ -740,6 +755,7 @@ func (c *Config) Profile(name string) Profile {
 	cp := *p
 	cp.GhostColors = append([]string(nil), p.GhostColors...)
 	cp.GhostColorSpecs = append([]termcolor.Spec(nil), p.GhostColorSpecs...)
+	cp.HarnessArgs = append([]string(nil), p.HarnessArgs...)
 	cp.Menu = p.Menu.clone()
 	cp.Regions = p.Regions.clone()
 	cp.Act = p.Act.clone()
