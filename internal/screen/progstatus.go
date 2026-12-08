@@ -27,6 +27,14 @@ const MaxStatusRecords = 256
 var statusStates = map[string]bool{"idle": true, "working": true, "done": true, "blocked": true, "error": true, "clear": true}
 var statusKinds = map[string]bool{"permission": true, "question": true, "auth": true}
 
+// IsOSC7501Query reports whether an OSC 7501 payload (command number
+// included or not) is the protocol's support probe "?". Fields after the "?"
+// (a terminal's reply form) are tolerated.
+func IsOSC7501Query(data string) bool {
+	data = strings.TrimSpace(strings.TrimPrefix(data, "7501;"))
+	return data == "?" || strings.HasPrefix(data, "?:")
+}
+
 // ParseOSC7501 parses the payload of an OSC 7501 sequence (with or without
 // the leading "7501;"). It reports false for anything without a known state.
 // Unknown keys are ignored; a bad optional field is dropped, never fatal.

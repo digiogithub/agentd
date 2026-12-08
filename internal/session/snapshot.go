@@ -80,13 +80,42 @@ var conEmuSub = regexp.MustCompile(`^\d+(;|$)`)
 // and run under outMu.
 func (s *Session) registerNotifyHandlers() {
 	registerNotify(s.emu.Emulator, s.recordNotify)
-	// OSC 7501 (Program Status Protocol): the program's own status reports.
+	// OSC 7501 (Program Status Protocol): the program's own status reports,
+	// and its support probe "OSC 7501 ; ? ST", which a supporting terminal
+	// answers with "OSC 7501 ; ? ST" (programs such as Grok Build report only
+	// after that answer). The answer carries nothing from any report.
 	s.emu.Emulator.RegisterOscHandler(7501, func(data []byte) bool {
+		if screen.IsOSC7501Query(string(data)) {
+			s.queueReply([]byte(osc7501Reply))
+			return true
+		}
 		if st, ok := screen.ParseOSC7501(string(data)); ok {
 			s.prog.Apply(st)
 		}
 		return true
 	})
+}
+
+// osc7501Reply is the Program Status Protocol support answer.
+const osc7501Reply = "\x1b]7501;?\x1b\\"
+
+// queueReply queues a terminal answer produced by agentd itself (not by the
+// emulator) for the child's input, with the same rules as emulator replies:
+// dropped while forwarding is off (an attached client's terminal answers),
+// bounded by maxPendingReplies. Called under outMu (emulator handlers).
+func (s *Session) queueReply(b []byte) {
+	if s.replyOff.Load() {
+		return
+	}
+	s.replyMu.Lock()
+	if len(s.replyBuf)+len(b) <= maxPendingReplies {
+		s.replyBuf = append(s.replyBuf, b...)
+	}
+	s.replyMu.Unlock()
+	select {
+	case s.replySig <- struct{}{}:
+	default:
+	}
 }
 
 // ProgramStatus returns the program's OSC 7501 reports (a copy).

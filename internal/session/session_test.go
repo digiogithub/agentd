@@ -434,3 +434,20 @@ func TestSetReplyForwarding(t *testing.T) {
 	waitScreen(t, off, "CPR: timeout")
 
 }
+
+// TestOSC7501SupportProbe: a program's Program Status Protocol probe
+// "OSC 7501 ; ? ST" is answered with "OSC 7501 ; ? ST" (Grok Build reports its
+// status only after that answer); with forwarding off nothing is answered.
+func TestOSC7501SupportProbe(t *testing.T) {
+	script := `stty raw -echo; sleep 0.3; printf '\033]7501;?\033\\'; ` +
+		`printf '\033[c'; r=$(dd bs=1 count=10 2>/dev/null); printf 'GOT[%s]\r\n' "$(printf %s "$r" | cat -v)"; sleep 5`
+	on := start(t, session.Spec{Name: "on", Cmd: []string{"sh", "-c", script}, Cols: 80, Rows: 24})
+	off := start(t, session.Spec{Name: "off", Cmd: []string{"sh", "-c", script}, Cols: 80, Rows: 24})
+	off.SetReplyForwarding(false)
+	waitScreen(t, on, `GOT[^[]7501;?^[\]`)
+	// Without forwarding not even the DA reply arrives: dd waits.
+	time.Sleep(time.Second)
+	if strings.Contains(off.Screen(), "7501") {
+		t.Fatalf("probe answered with forwarding off:\n%s", off.Screen())
+	}
+}

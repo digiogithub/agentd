@@ -44,3 +44,14 @@ func TestProgramStatusesApply(t *testing.T) {
 		t.Fatalf("clear all / copy: %+v %+v", p, c)
 	}
 }
+
+func TestIsOSC7501Query(t *testing.T) {
+	for in, want := range map[string]bool{
+		"7501;?": true, "?": true, "7501;?:states=idle,working": true, " ? ": true,
+		"7501;state=working": false, "7501;": false, "7501;??": false,
+	} {
+		if got := IsOSC7501Query(in); got != want {
+			t.Errorf("IsOSC7501Query(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
