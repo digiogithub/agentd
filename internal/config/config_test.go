@@ -278,17 +278,17 @@ func TestBuiltinDefaults(t *testing.T) {
 		for _, name := range BuiltinProfileNames() {
 			p := c.Profile(name)
 			if p.IdleMS != 1500 || p.HumanGraceMS != 5000 || p.Submit != "\r" ||
-				p.SubmitDelayMS != 150 || p.InlineMax != 400 || !p.GhostFaint || len(p.GhostColors) != 0 {
+				p.SubmitDelayMS != 150 || p.InlineMax != 400 || !p.GhostFaint || (len(p.GhostColors) != 0) != (name == "agy") {
 				t.Errorf("built-in %q = %+v", name, p)
 			}
-			hasPrompt := name == "claude" || name == "codex" || name == "grok"
-			rightOfCursor := name == "claude" || name == "codex"
+			hasPrompt := name == "claude" || name == "codex" || name == "grok" || name == "agy"
+			rightOfCursor := name == "claude" || name == "codex" || name == "agy"
 			if (p.Prompt != nil) != hasPrompt || p.GhostRightOfCursor != rightOfCursor || (p.PromptMarker != "") != hasPrompt {
 				t.Errorf("built-in %q prompt/ghost settings = %+v", name, p)
 			}
 		}
 	}
-	if got := strings.Join(BuiltinProfileNames(), ","); got != "claude,codex,default,grok,pando" {
+	if got := strings.Join(BuiltinProfileNames(), ","); got != "agy,claude,codex,default,grok,pando" {
 		t.Errorf("BuiltinProfileNames = %s", got)
 	}
 }
@@ -334,6 +334,25 @@ func TestBuiltinGrok(t *testing.T) {
 	}
 	if !slices.Equal(p.HarnessArgs, []string{"--minimal"}) || len(Default().Profile("claude").HarnessArgs) != 0 {
 		t.Errorf("harness args: grok %v", p.HarnessArgs)
+	}
+}
+
+// TestBuiltinAgy pins the Antigravity CLI rules against rows seen in its
+// session log.
+func TestBuiltinAgy(t *testing.T) {
+	p := Default().Profile("agy")
+	if !slices.Equal(p.HarnessArgs, []string{"--dangerously-skip-permissions"}) || p.PromptMarker != ">" {
+		t.Fatalf("agy = %+v", p)
+	}
+	if !p.PromptMatches("out\n> ") || p.PromptMatches("  > quoted") {
+		t.Error("prompt regex")
+	}
+	r := p.Regions
+	if !r.Busy.MatchString("⣾  Target file inspection confirms… 3s") || r.Busy.MatchString("● Ran (wc -l x)") {
+		t.Error("busy regex")
+	}
+	if !r.Info.MatchString("┃ Auto is now the default agent mode") || !r.Info.MatchString("┃ esc to dismiss") {
+		t.Error("info regex")
 	}
 }
 

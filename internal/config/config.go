@@ -434,7 +434,31 @@ var builtinProfiles = map[string]ProfileConfig{
 			SpinnerChars: strp(GrokSpinnerChars),
 		},
 	},
+	// Antigravity CLI (agy 1.5.x, seen in session logs): alt screen, input
+	// row "> " between two rules with a placeholder in palette colour 8
+	// ("Auto mode: edits & safe commands auto-approved"), a braille spinner
+	// row with a one-line thought summary ("⣾  Target file inspection …
+	// 3s"), a first-run tip block ("┃ Auto is now the default agent mode").
+	// Without --dangerously-skip-permissions it asks before every terminal
+	// command, which makes it unusable when driven through agentd; an
+	// explicit run command is never changed.
+	"agy": {
+		PromptRegex:        strp(`(?m)^>( |$)`),
+		PromptMarker:       strp(">"),
+		GhostColors:        strsp([]string{"8"}),
+		GhostRightOfCursor: boolp(true),
+		HarnessArgs:        strsp([]string{"--dangerously-skip-permissions"}),
+		MenuConfig:         MenuConfig{MenuPointers: strsp([]string{"❯", "›", "▶", "▸", "➜", "→", ">"})}, // its trust dialog: "> Yes, I trust this folder"
+		RegionConfig: RegionConfig{
+			BusyRegex:    strp(`^[` + AgySpinnerChars + `]\s`),
+			InfoRegex:    strp(`^┃ (Auto is now the default agent mode|Press Shift\+Tab to switch agent modes|esc to dismiss)`),
+			SpinnerChars: strp(AgySpinnerChars),
+		},
+	},
 }
+
+// AgySpinnerChars are Antigravity CLI's braille spinner frames.
+const AgySpinnerChars = "⣾⣽⣻⢿⡿⣟⣯⣷"
 
 // Grok Build screen rules (built-in profile "grok").
 const (

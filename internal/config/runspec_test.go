@@ -66,7 +66,7 @@ func TestProfileNames(t *testing.T) {
 	c := Default()
 	c.Profiles = map[string]ProfileConfig{"mine": {}, "claude": {}}
 	got := c.ProfileNames()
-	want := []string{"claude", "codex", "default", "grok", "mine", "pando"}
+	want := []string{"agy", "claude", "codex", "default", "grok", "mine", "pando"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ProfileNames = %v, want %v", got, want)
 	}

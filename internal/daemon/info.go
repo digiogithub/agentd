@@ -83,7 +83,7 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 
 // KnownAgentCLIs are agent CLIs info always reports in HarnessBins, profile
 // or not, so the apps can tell which ones a launch would find.
-var KnownAgentCLIs = []string{"claude", "codex", "pando", "opencode", "gemini", "grok"}
+var KnownAgentCLIs = []string{"claude", "codex", "pando", "opencode", "gemini", "grok", "agy"}
 
 // harnessBins resolves every profile harness and known agent CLI the way run
 // does (resolveCmd: the daemon's PATH, then envBase's PATH and the user bin
