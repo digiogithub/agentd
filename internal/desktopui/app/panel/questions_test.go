@@ -26,12 +26,13 @@ func (h *fakeHost) ShowQuestions(corner, onTop bool) {
 	h.visible = true
 	h.shown = append(h.shown, map[bool]string{true: "corner", false: "centre"}[corner])
 }
-func (h *fakeHost) HideQuestions()         { h.visible = false; h.hidden++ }
-func (h *fakeHost) SetQuestionsOnTop(bool) {}
-func (h *fakeHost) SetQuestionCount(n int) { h.count = n }
-func (h *fakeHost) ShowOrb()               { h.orb = true; h.orbs++ }
-func (h *fakeHost) HideOrb()               { h.orb = false }
-func (h *fakeHost) OrbVisible() bool       { return h.orb }
+func (h *fakeHost) HideQuestions()                      { h.visible = false; h.hidden++ }
+func (h *fakeHost) SetQuestionsOnTop(bool)              {}
+func (h *fakeHost) SetQuestionCount(n int)              { h.count = n }
+func (h *fakeHost) ShowOrb()                            { h.orb = true; h.orbs++ }
+func (h *fakeHost) HideOrb()                            { h.orb = false }
+func (h *fakeHost) OrbVisible() bool                    { return h.orb }
+func (h *fakeHost) OrbInput(ui.InputEvent) (bool, bool) { return false, false }
 func (h *fakeHost) ShowQuestionsAtOrb(bool) {
 	h.visible = true
 	h.shown = append(h.shown, "orb")

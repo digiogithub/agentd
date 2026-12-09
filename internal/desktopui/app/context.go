@@ -48,14 +48,18 @@ type QuestionsHost interface {
 	HideQuestions()
 	// SetQuestionsOnTop pins or unpins the open window.
 	SetQuestionsOnTop(on bool)
-	// ShowOrb shows the orb (a small always-on-top, non-activating window in
-	// the screen corner that counts the pending questions) without taking
-	// the focus; HideOrb removes it; OrbVisible reports it.
+	// ShowOrb shows the orb (a small always-on-top, non-activating window
+	// that counts the pending questions; centred on the primary display until
+	// the user drags it) without taking the focus; HideOrb removes it;
+	// OrbVisible reports it.
 	ShowOrb()
 	HideOrb()
 	OrbVisible() bool
 	// ShowQuestionsAtOrb opens the window next to the orb, kept on screen.
 	ShowQuestionsAtOrb(onTop bool)
+	// OrbInput takes the orb's pointer input (ui HandleInput): a primary
+	// press that moves drags the orb, one released in place is a click.
+	OrbInput(ev ui.InputEvent) (took, click bool)
 	// SetQuestionCount tells how many questions wait (tray menu label).
 	SetQuestionCount(n int)
 }

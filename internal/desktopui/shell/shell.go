@@ -56,7 +56,10 @@ type Controller struct {
 	oview   func(c *ui.Context)
 	opos    func() (int, int, bool)
 	omoved  func(x, y int)
-	tray    *mygo.Tray
+	// Orb drag (orb.go); main thread only.
+	odrag    orbDrag
+	onoPlace bool // logged that the orb cannot be placed
+	tray     *mygo.Tray
 }
 
 // CustomFrame reports whether the window has no native title bar and the UI

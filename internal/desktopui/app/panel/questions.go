@@ -121,6 +121,9 @@ type QuestionsWindow struct {
 	last  int
 	// dismissed hides the orb until the next new question.
 	dismissed bool
+	// orbClicked is a click on the orb seen by its input handler, acted on
+	// in the next frame (main thread only).
+	orbClicked bool
 }
 
 // StartQuestionsWindow connects the policy to the live boards and teams.
@@ -163,7 +166,7 @@ func (w *QuestionsWindow) BuildOrb(c *ui.Context) {
 		orb := ui.ButtonBase(c.Key("orb")).Label(app.Plural(n, "pregunta pendiente", "preguntas pendientes")).
 			Tooltip("Preguntas pendientes").Size(48, 48).Radius(24).AlignItems(ui.Center).Justify(ui.Center).
 			Cursor(ui.CursorPointer).Gradient(t.AccentLight, t.Accent, 135).Border(1, t.AccentLight).
-			Shadow(0, 0, 14, 2, t.Accent.Alpha(0.55)).TextColor(t.OnAccent).DragWindow().
+			Shadow(0, 0, 14, 2, t.Accent.Alpha(0.55)).TextColor(t.OnAccent).
 			ContextMenu(func(m *ui.Menu) {
 				if m.Item("Ocultar").Chosen() {
 					w.Dismiss()
@@ -178,7 +181,19 @@ func (w *QuestionsWindow) BuildOrb(c *ui.Context) {
 				})
 			}
 		})
-		if orb.Clicked() && host != nil {
+		if host != nil {
+			// A press that moves drags the orb (the shell moves the window
+			// and saves the place); one released in place opens the window.
+			orb.HandleInput(func(ev ui.InputEvent) bool {
+				took, click := host.OrbInput(ev)
+				if click {
+					w.orbClicked = true
+				}
+				return took
+			})
+		}
+		if (orb.Clicked() || w.orbClicked) && host != nil {
+			w.orbClicked = false
 			host.ShowQuestionsAtOrb(set.QuestionsPinned)
 		}
 	})
