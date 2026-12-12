@@ -759,6 +759,7 @@ func (s *Server) relayRevoke(device, by string, self bool) (proto.RelayResult, e
 		return proto.RelayResult{}, proto.Errorf(proto.CodeNotFound, "relay: no device %q", device)
 	}
 	delete(r.devices, d.ID)
+	info := d.info(false) // before unlocking: a closing tunnel writes LastSeen
 	err := r.saveDevicesLocked()
 	var muxes []*relaywire.Mux
 	for m := range r.tunnels[d.ID] {
@@ -782,7 +783,6 @@ func (s *Server) relayRevoke(device, by string, self bool) (proto.RelayResult, e
 		f["by"] = by
 	}
 	s.relayAudit("revoke", f)
-	info := d.info(false)
 	if err != nil {
 		return proto.RelayResult{Device: &info}, proto.Errorf(proto.CodeInternal, "relay: revoked, but saving devices.json failed: %v", err)
 	}
