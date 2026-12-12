@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,6 +86,7 @@ const (
 	dChannel
 	dGroup
 	dPromote
+	dUnlink
 )
 
 // dialogState is the one open dialog.
@@ -103,6 +105,7 @@ type dialogState struct {
 	chName string // dChannel: the new channel's name
 	areas  string // dApproveMember: the member's areas (comma or space separated)
 	kid    string // dPromote: the device to make an admin device
+	force  bool   // dUnlink: the daemon refused once, the next click forces it
 	busy   bool
 	err    string
 }
@@ -475,7 +478,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 					kit.Pill(c, "roster v"+strconv.FormatUint(st.RosterVersion, 10), t.Secondary, t.Raised)
 				}
 			})
-			ui.Text(c, "Usuario "+st.User+" · hub "+st.HubRoute).FontSize(12).TextColor(t.Muted)
+			ui.Text(c, "Usuario "+st.User+" · hub "+hubLabel(st)).FontSize(12).TextColor(t.Muted)
 			if st.LastError != "" {
 				ui.Text(c, st.LastError).FontSize(12).TextColor(t.Danger)
 			}
@@ -540,6 +543,25 @@ func (v *View) teamButtons(c *ui.Context, h backend.Host, tv *teamView, isAdmin 
 		Aria: "Pausar " + name}).Clicked() {
 		v.pause(h, tv, true)
 	}
+	// relay_url came with team_unlink: a daemon without it has no such op.
+	if st.RelayURL != "" && kit.Button(c.Key("unlink"), kit.ButtonOpts{Variant: kit.Danger, Label: "Desvincular", Height: 32,
+		Aria: "Desvincular " + name}).Clicked() {
+		v.dlg = &dialogState{kind: dUnlink, host: h, team: tv}
+	}
+}
+
+// hubLabel names the hub of a team: the relay it is reached through and the
+// start of its route, so that teams on different hubs can be told apart.
+func hubLabel(st proto.TeamStatus) string {
+	u, err := url.Parse(st.RelayURL)
+	if err != nil || u.Host == "" {
+		return st.HubRoute
+	}
+	route := st.HubRoute
+	if len(route) > 8 {
+		route = route[:8] + "…"
+	}
+	return route + " en " + u.Host
 }
 
 // keyState is where this computer's device key stands in tv.
@@ -816,6 +838,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.groupDialog(c, t, d, &open)
 	case dPromote:
 		v.promoteDialog(c, t, d, &open)
+	case dUnlink:
+		v.unlinkDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil
@@ -1289,6 +1313,66 @@ func splitAreas(s string) []string {
 		}
 	}
 	return out
+}
+
+// unlinkDialog confirms "Desvincular": this host leaves the team.
+func (v *View) unlinkDialog(c *ui.Context, t *kit.Tokens, d *dialogState, open *bool) {
+	name := d.team.st.Team
+	kit.Dialog(c.Key("unlink-dialog"), open, kit.DialogOpts{Title: "Desvincular «" + name + "»", Width: 520,
+		Description: "Este host sale del equipo: sus sesiones dejan los canales, los mensajes sin enviar se descartan y las consultas " +
+			"abiertas se cancelan. Los mensajes recibidos se conservan. Para volver hará falta otra invitación.",
+		Body: func() {
+			if d.force {
+				ui.Text(c, "Este es el único host administrador del equipo. Si lo desvinculas, nadie podrá invitar ni aprobar miembros.").
+					FontSize(12.5).TextColor(t.Danger).LineHeight(1.4)
+			}
+			errLine(c, t, d.err)
+		},
+		Footer: func() {
+			cancelBtn(c, open, "Cancelar")
+			label := "Desvincular"
+			switch {
+			case d.busy:
+				label = "Desvinculando…"
+			case d.force:
+				label = "Desvincular de todos modos"
+			}
+			if kit.Button(c.Key("unlink-go"), kit.ButtonOpts{Variant: kit.Danger, Label: label, Aria: "Confirmar desvincular", Height: 36,
+				Disabled: d.busy}).Clicked() && !d.busy {
+				v.doUnlink(d)
+			}
+		}})
+}
+
+func (v *View) doUnlink(d *dialogState) {
+	d.busy, d.err = true, ""
+	a := v.a
+	hostID, name, force := d.host.ID, d.team.st.Team, d.force
+	a.Go(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		res, err := a.Backend.TeamUnlink(ctx, hostID, name, force)
+		a.Update(func() {
+			d.busy = false
+			if proto.CodeOf(err) == proto.CodeConflict && !force {
+				d.force = true
+				return
+			}
+			if err != nil {
+				d.err = app.TeamErrorText(err)
+				return
+			}
+			if v.dlg == d {
+				v.dlg = nil
+			}
+			msg := "Host desvinculado de " + name
+			if res.InRoster {
+				msg += ": pide a un administrador que lo quite del roster"
+			}
+			a.Toasts.Success(msg)
+			v.load(hostID)
+		})
+	})
 }
 
 // promoteDialog is "Hacer administrador": roster N+1 marks a non-admin

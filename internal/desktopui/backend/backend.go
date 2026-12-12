@@ -533,6 +533,9 @@ type Backend interface {
 	TeamDeviceAdd(ctx context.Context, hostID, team, pub, name string, hw bool, level string) (*proto.TeamDeviceAddResult, error)
 	TeamPause(ctx context.Context, hostID, team string) (*proto.TeamStatus, error)
 	TeamResume(ctx context.Context, hostID, team string) (*proto.TeamStatus, error)
+	// TeamUnlink removes the host's link to a team (op team_unlink). A
+	// conflict means it is the team's only admin host: force unlinks anyway.
+	TeamUnlink(ctx context.Context, hostID, team string, force bool) (*proto.TeamUnlinkResult, error)
 	TeamJoinLink(ctx context.Context, hostID, link, user, display string) (*proto.TeamJoinLinkResult, error)
 	// TeamBoard asks the hub board of a team (op team_board); a matching
 	// sinceDigest answers NotModified with empty lists. scope is

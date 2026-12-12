@@ -110,7 +110,8 @@ func (f *Fake) SeedTeam(s TeamSeed) error {
 
 func (f *Fake) seedTeamLocked(s TeamSeed) error {
 	t := &fakeTeam{host: s.Host, hostKey: s.HostKey, hostLabel: s.HostLabel, pendingM: s.PendingMembers, pendingD: s.PendingDevices, admin: s.Admin}
-	t.st = proto.TeamStatus{Team: s.Team, User: s.User, State: s.State, HubRoute: "hub" + s.Team}
+	t.st = proto.TeamStatus{Team: s.Team, User: s.User, State: s.State, HubRoute: "hub" + s.Team,
+		RelayURL: "https://relay.example.com"}
 	if s.Admin != nil {
 		spki, err := team.MarshalPublicKey(&s.Admin.PublicKey)
 		if err != nil {
@@ -448,6 +449,39 @@ func (f *Fake) TeamPause(ctx context.Context, hostID, name string) (*proto.TeamS
 // TeamResume implements backend.Backend.
 func (f *Fake) TeamResume(ctx context.Context, hostID, name string) (*proto.TeamStatus, error) {
 	return f.teamPause(hostID, name, false)
+}
+
+// TeamUnlink implements backend.Backend: like the daemon, the only admin of a
+// team needs force.
+func (f *Fake) TeamUnlink(ctx context.Context, hostID, name string, force bool) (*proto.TeamUnlinkResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.allowTeamLocked(hostID); err != nil {
+		return nil, err
+	}
+	t, err := f.teamLocked(hostID, name)
+	if err != nil {
+		return nil, err
+	}
+	if t.chain != nil && t.st.Role == team.RoleAdmin && !force {
+		admins := 0
+		for _, m := range t.chain.Head().Body.Members {
+			if m.IsAdmin() {
+				admins++
+			}
+		}
+		if admins == 1 {
+			return nil, proto.Errorf(proto.CodeConflict, "team_unlink: this host is the only admin host of team %s", name)
+		}
+	}
+	op := "unlink"
+	if force {
+		op = "unlink-force"
+	}
+	f.teams.calls = append(f.teams.calls, TeamCall{HostID: hostID, Team: name, Op: op})
+	f.teams.teams = slices.DeleteFunc(f.teams.teams, func(x *fakeTeam) bool { return x == t })
+	f.publishLocked()
+	return &proto.TeamUnlinkResult{Team: name, Sessions: []string{}, InRoster: t.chain != nil}, nil
 }
 
 // TeamJoinLink implements backend.Backend: any link naming a team (t=) links

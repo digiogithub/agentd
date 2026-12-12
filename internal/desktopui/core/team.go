@@ -120,6 +120,19 @@ func (b *Backend) TeamResume(ctx context.Context, hostID, team string) (*proto.T
 	return &out, nil
 }
 
+// TeamUnlink removes the host's link to a team.
+func (b *Backend) TeamUnlink(ctx context.Context, hostID, team string, force bool) (*proto.TeamUnlinkResult, error) {
+	var out proto.TeamUnlinkResult
+	err := b.withClient(ctx, hostID, func(c *client.Client) (err error) {
+		out, err = c.TeamUnlink(proto.TeamUnlinkArgs{Team: team, Force: force})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TeamJoinLink redeems a team invite link on the host's daemon. The link
 // carries a one-time code: it is passed through and never logged.
 func (b *Backend) TeamJoinLink(ctx context.Context, hostID, link, user, display string) (*proto.TeamJoinLinkResult, error) {

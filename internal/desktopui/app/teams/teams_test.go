@@ -646,3 +646,30 @@ func TestEquipoOpensOnRequestedTeam(t *testing.T) {
 		t.Errorf("path %q", p)
 	}
 }
+
+// TestUnlink: the only admin host needs a second, explicit confirmation.
+func TestUnlink(t *testing.T) {
+	e := open(t, adminSeed)
+	e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Desvincular acme") })
+	if !containsText(e, "en relay.example.com") {
+		t.Fatalf("hub not shown; texts %q", e.UI.Texts())
+	}
+	e.Click("Desvincular acme")
+	e.Has("Desvincular «acme»")
+	e.Click("Confirmar desvincular")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Desvincular de todos modos") }) {
+		t.Fatalf("no second confirmation; texts %q", e.UI.Texts())
+	}
+	for _, c := range e.F.TeamCalls() {
+		if strings.HasPrefix(c.Op, "unlink") {
+			t.Fatalf("unlinked without force: %+v", c)
+		}
+	}
+	e.Click("Confirmar desvincular")
+	if !e.Eventually(3*time.Second, func() bool {
+		calls := e.F.TeamCalls()
+		return len(calls) > 0 && calls[len(calls)-1].Op == "unlink-force" && !e.UI.HasText("Pausar acme")
+	}) {
+		t.Fatalf("not unlinked: %+v", e.F.TeamCalls())
+	}
+}
