@@ -14,7 +14,7 @@ RELAY ({{ include "agentd-servers.relay.fullname" . }})
 {{- end }}
 {{- if .Values.hub.enabled }}
 
-HUB ({{ include "agentd-servers.hub.fullname" . }}, team {{ .Values.hub.team }}, relay {{ include "agentd-servers.hub.relayURL" . }})
+HUB ({{ include "agentd-servers.hub.fullname" . }}, team {{ .Values.hub.team }}{{ with .Values.hub.extraTeams }} + {{ join ", " . }}{{ end }}, relay {{ include "agentd-servers.hub.relayURL" . }})
 {{- if .Values.hub.init.enabled }}
   On first start the hub-init container prints the one-use bootstrap invite:
     kubectl -n {{ .Release.Namespace }} logs {{ include "agentd-servers.hub.fullname" . }}-0 -c hub-init
@@ -23,5 +23,5 @@ HUB ({{ include "agentd-servers.hub.fullname" . }}, team {{ .Values.hub.team }},
     kubectl -n {{ .Release.Namespace }} exec {{ include "agentd-servers.hub.fullname" . }}-0 -c hub -- \
       agentd-hub init --state /data/hub --team {{ .Values.hub.team }} --relay {{ include "agentd-servers.hub.relayURL" . }} --join-token-env AGENTD_HUB_JOIN_TOKEN
 {{- end }}
-  Status: kubectl -n {{ .Release.Namespace }} exec {{ include "agentd-servers.hub.fullname" . }}-0 -c hub -- agentd-hub status --state /data/hub
+  Teams: kubectl -n {{ .Release.Namespace }} exec {{ include "agentd-servers.hub.fullname" . }}-0 -c hub -- agentd-hub ls --state /data/hub
 {{- end }}

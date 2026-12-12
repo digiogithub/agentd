@@ -13,6 +13,9 @@
 #     --team acme --relay https://relay.example.com --join-token-env AGENTD_HUB_JOIN_TOKEN
 #   sudo systemctl enable --now agentd-hub
 #
+# More private teams in the same hub: the same init line with another --team
+# (the running service picks it up; state in /var/lib/agentd-hub/teams/<name>).
+#
 # Manual install from the tar.gz (same layout as the .deb):
 #
 #   sudo install -m 0755 agentd-hub /usr/bin/agentd-hub

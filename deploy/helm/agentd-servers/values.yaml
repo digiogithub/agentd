@@ -120,6 +120,13 @@ hub:
   # Team name ([a-z0-9._-]{1,64}). REQUIRED when the hub is enabled.
   team: ""
 
+  # More private teams served by the same hub (names like hub.team). Each one
+  # gets its own key, relay route, database and audit log in
+  # /data/hub/teams/<name>, and its own bootstrap invite in the hub-init log.
+  # Adding a name initialises it on the next rollout; removing one from this
+  # list does NOT delete its state (the hub keeps serving it).
+  extraTeams: []
+
   # Relay URL recorded by `agentd-hub init` and put in every team invite, so it
   # must be the relay's PUBLIC URL (https:// or wss://): agentd refuses plain
   # http relay URLs except on loopback, so the in-cluster Service URL cannot

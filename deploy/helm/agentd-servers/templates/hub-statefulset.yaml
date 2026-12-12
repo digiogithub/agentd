@@ -2,6 +2,11 @@
 {{- if not .Values.hub.team }}
 {{- fail "hub.team is required when hub.enabled (team name, [a-z0-9._-]{1,64})" }}
 {{- end }}
+{{- range .Values.hub.extraTeams }}
+{{- if not (regexMatch "^[a-z0-9._-]{1,64}$" .) }}
+{{- fail (printf "hub.extraTeams: bad team name %q ([a-z0-9._-]{1,64})" .) }}
+{{- end }}
+{{- end }}
 {{- $fullname := include "agentd-servers.hub.fullname" . }}
 {{- $relayURL := include "agentd-servers.hub.relayURL" . }}
 {{- $tokenSecret := "" }}
@@ -20,8 +25,8 @@ metadata:
   labels:
     {{- include "agentd-servers.labels" (dict "ctx" $ "component" "hub") | nindent 4 }}
 spec:
-  # One hub per team: SQLite state on a ReadWriteOnce volume (the hub also
-  # holds an exclusive lock on its state dir). With one replica a rolling
+  # One hub process for all its teams: SQLite state on a ReadWriteOnce volume (the hub also
+  # holds an exclusive lock on each team's state dir). With one replica a rolling
   # update stops the old pod before the new one starts.
   replicas: 1
   serviceName: {{ $fullname }}
@@ -66,8 +71,8 @@ spec:
           volumeMounts:
             - name: tools
               mountPath: /tools
-        # `agentd-hub init` only when the state is empty. It prints the one-use
-        # bootstrap invite (link + QR) to this container's log:
+        # `agentd-hub init` for each team without state. It prints the one-use
+        # bootstrap invite of each (link + QR) to this container's log:
         #   kubectl logs <pod> -c hub-init
         - name: hub-init
           image: {{ include "agentd-servers.image" (dict "ctx" $ "image" .Values.hub.image) | quote }}
@@ -78,16 +83,28 @@ spec:
             - -c
             - |
               set -eu
-              if [ -e /data/hub/hub.db ] && [ -e /data/hub/host_key.json ]; then
-                echo "agentd-hub: state found in /data/hub, init skipped."
-                exit 0
-              fi
-              echo "agentd-hub: initialising team ${HUB_TEAM} on ${HUB_RELAY_URL}"
-              exec /usr/bin/agentd-hub init --state /data/hub --team "${HUB_TEAM}" \
-                --relay "${HUB_RELAY_URL}" --join-token-env AGENTD_HUB_JOIN_TOKEN --ttl "${HUB_INVITE_TTL}"
+              # init TEAM DIR: only when DIR holds no state yet. The hub puts the
+              # first team in /data/hub and the others in /data/hub/teams/TEAM.
+              init() {
+                if [ -e "$2/hub.db" ] && [ -e "$2/host_key.json" ]; then
+                  echo "agentd-hub: state found in $2, init skipped."
+                  return 0
+                fi
+                echo "agentd-hub: initialising team $1 on ${HUB_RELAY_URL}"
+                /usr/bin/agentd-hub init --state /data/hub --team "$1" \
+                  --relay "${HUB_RELAY_URL}" --join-token-env AGENTD_HUB_JOIN_TOKEN --ttl "${HUB_INVITE_TTL}"
+              }
+              init "${HUB_TEAM}" /data/hub
+              for team in ${HUB_EXTRA_TEAMS}; do
+                if [ "$team" != "${HUB_TEAM}" ]; then
+                  init "$team" "/data/hub/teams/$team"
+                fi
+              done
           env:
             - name: HUB_TEAM
               value: {{ .Values.hub.team | quote }}
+            - name: HUB_EXTRA_TEAMS
+              value: {{ join " " .Values.hub.extraTeams | quote }}
             - name: HUB_RELAY_URL
               value: {{ $relayURL | quote }}
             - name: HUB_INVITE_TTL

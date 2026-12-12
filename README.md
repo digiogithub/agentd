@@ -565,6 +565,16 @@ agentd-hub serve --state /var/lib/agentd-hub
 agentd-hub status --state /var/lib/agentd-hub
 ```
 
+One hub serves several private teams. Run `init` again with the same `--state` and another `--team`: the running hub
+picks it up within seconds and nothing else changes. Each team has its own key, relay route, database and audit log
+(the first in the state dir, the others in `teams/<name>/`), so members of one see nothing of another.
+
+```sh
+agentd-hub init --state /var/lib/agentd-hub --team team-b --relay https://relay.example.com \
+  --join-token-env AGENTD_HUB_JOIN_TOKEN     # team-b's own bootstrap invite
+agentd-hub ls --state /var/lib/agentd-hub    # every team; status and audit verify take --team NAME
+```
+
 Create the team and add people:
 
 ```sh
@@ -574,7 +584,13 @@ agentd team invite --role member        # admins: one-time link + QR (10 min); r
 agentd team join 'agentd://team?...'    # the new member's host; it stays pending
 agentd team pending                     # admins: pending members and devices; approve them in the desktop app
 agentd team status | members | board | asks
+agentd team unlink acme                 # leave a team on this host (come back with a new invite)
 ```
+
+A host may be in several teams, on one hub or on different hubs and relays (the team names must differ; commands then
+need the team name, and `agentd team status` shows each one's relay). A session is in one team at a time. `unlink`
+removes the link, the sessions' joins and unsent messages; received messages stay. It is refused on the only admin host
+of a team unless `--force` is given.
 
 Membership is a roster signed by admin **device keys**. Only the apps (agentd-desktop, agentd-app) sign rosters and
 approvals; neither the CLI nor the daemon ever holds a signing key (the desktop keeps its key in
@@ -657,6 +673,9 @@ sudo -u agentd-hub agentd-hub init --state /var/lib/agentd-hub --team acme \
 sudo systemctl enable --now agentd-hub
 sudo -u agentd-hub agentd-hub status --state /var/lib/agentd-hub
 ```
+
+More teams: repeat the `init` line with another `--team`; no restart needed. Run it as `agentd-hub`, not as root, so
+that the service can read the new files.
 
 Other Linux: the `agentd-relay_<version>_linux_<arch>.tar.gz` / `agentd-hub_..._linux_<arch>.tar.gz` assets carry
 the binary, the same unit and `/etc/default` file, and the manual install steps at the top of the unit.

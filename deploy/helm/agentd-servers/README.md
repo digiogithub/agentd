@@ -89,7 +89,14 @@ changing `hub.team` later has no effect on an initialised state (`hub.relayURL` 
 so it has no probes. The image has no shell: the init container copies a static busybox
 (`hub.init.shellImage`) into an emptyDir only to test for existing state.
 
-Back up the PVC: losing it loses the team (hub key, roster chain, audit trail).
+**Several teams.** One hub serves any number of private teams: list the others in `hub.extraTeams`
+(`--set 'hub.extraTeams={team-b,team-c}'`). Each has its own key, relay route, database and audit log in
+`/data/hub/teams/<name>` and its own bootstrap invite in the `hub-init` log; members of one team see nothing of
+another. Without a rollout, `kubectl exec ... -- agentd-hub init --state /data/hub --team team-b ...` adds a team
+to the running hub (served within seconds). `agentd-hub ls --state /data/hub` lists them; `status` and
+`audit verify` cover every team or one with `--team`. Removing a name from the list keeps its state.
+
+Back up the PVC: losing it loses the teams (hub key, roster chain, audit trail).
 
 ## Upgrade
 

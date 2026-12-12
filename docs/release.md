@@ -111,7 +111,7 @@ Windows: not built (Windows is out of scope).
 Package decisions: the services are never enabled or started on install (the relay needs a TLS mode, the hub a
 one-time `agentd-hub init`); an upgrade runs `deb-systemd-invoke try-restart` (only a running service restarts);
 remove stops the service; purge removes the relay's generated join tokens and ACME cache but **keeps**
-`/var/lib/agentd-hub` (the team's hub key, roster chain and audit log) and both system users. Versions with a
+`/var/lib/agentd-hub` (every team's hub key, roster chain and audit log) and both system users. Versions with a
 pre-release suffix get Debian's `~` form inside the package (`0.1.0~rc.1`), file names keep the tag's form.
 
 The `images` and `chart` jobs push with the workflow's `GITHUB_TOKEN` (`packages: write`). New ghcr packages are

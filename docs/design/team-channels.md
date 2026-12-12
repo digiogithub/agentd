@@ -513,6 +513,22 @@ Pinned by implementation (AGED-US-0063):
 - Hub: `agentd-hub serve --state DIR --relay URL [--join-token-env VAR]`, `agentd-hub init`, `agentd-hub
   status`. State dir 0700: `host_key.json`, `hub.db`, `audit.log`.
 
+Pinned by implementation, several teams (analysis [[agentd/design/multi-team-hub-analysis.md]]):
+
+- One hub process serves N teams (`hub.Multi`), each a complete `hub.Server` with its own state dir: the first team in
+  `DIR` itself (the one-team layout, unchanged), every other in `DIR/teams/<name>/`. Host key, relay route, database,
+  lock and audit log are per team, so the wire protocol has no team selector and no check depends on other teams.
+  `agentd-hub init` with another `--team` adds one; `serve` scans every 5 s: new teams start without a restart, a team
+  that does not open is tried again (logged once per distinct error), a team whose dir is gone stops; a dir with the
+  same team or key as a running one is refused. `serve` fails only when no team starts. `agentd-hub ls`; `status` and
+  `audit verify` take `--team` (default all). `serve --relay` applies to every team; a team in `teams/` prefers the
+  join token variable its own init recorded over `--join-token-env`.
+- A daemon links any number of teams, on one or several hubs and relays; the local team name is the key and must be
+  unique. Mailbox gids are scoped by team (schema v7), the outbox is read per team (one team's backlog never delays
+  another), a session is in one team.
+- `team_unlink` removes the link (§16.1). The hub admits a host that is still in the roster again when it redeems a new
+  invite with the same user (audit `pair_again`); another user name is denied.
+
 ## 16. CLI, MCP and desktop/mobile surface
 
 - CLI: `agentd team join LINK | invite [--role] | status | members | pause|resume | leave-host`, `agentd team
@@ -567,6 +583,7 @@ is linked to exactly one team.
 | `team_ask_forward` | `{team, ask, to}` → `{ask}` (owner: cancels the ask and opens a new one from the same agent). Pinned by implementation: → the `team_ask` result `{id, team, ask, qhash, reviewers, expires, state}`; the new ask is opened first, the agent's question record moves to it (same local `id`), then the old ask is cancelled (the agent gets no cancel notice) |
 | `team_ask` | pinned by implementation, sessions only (joined, cap `ask`; humans `forbidden`): `{team?, to: "@user"\|"area:x"\|full team address, question, options?, task?}` → `{id (local question id), team, ask, qhash, reviewers[], expires, state}`. Backs `agentd_team_ask` and `agentd ask --team` |
 | `team_pause` / `team_resume` | `{team?}` → the team's status entry (pause = link stopped, flag file `$STATE/team/<name>/paused`, survives restarts) |
+| `team_unlink` | `{team (required), force?}` → `{team, sessions[], dropped_messages, cancelled_asks, in_roster}`: this host leaves the team. Every refusal comes before any change: no team `invalid`, not linked `not_found`, the only admin host of the roster `conflict` unless `force`. Sessions leave the team (with a notice), unsent messages fail, open asks are cancelled, the link, roster and flag files go; received messages stay. Last, `team.status {team, state: "unlinked"}` is published. Owner relay devices like `team_pause`; audited. `info.features` lists `team_unlink`; `team_status` entries carry `relay_url` |
 | `team_board` | `{team, since_digest?}` → hub board (§13) plus `team`; pinned by implementation: relay devices need owner kind, not session-limited, scope >= `operate` |
 | `team_groups` / `team_group_statement` / `team_group_ledger` | team groups: §18.10 (also `group` on `team_join`, `scope`/`group` on `team_board`) |
 | `team_outbox` / `team_outbox_review` | `{team?}` → `{items:[{id, team, name, to, subject, body, created_at}]}` / `{id, action: approve\|drop}` → `{id, team_state: pending\|failed}` (pinned by implementation: items carry `team`; a message not in `review` is `conflict`; relay devices: owner, not session-limited, scope >= `operate`) |
