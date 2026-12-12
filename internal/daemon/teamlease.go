@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/config"
@@ -211,29 +212,33 @@ func (s *Server) teamLeaseAcquireAll(ctx context.Context, who caller, a proto.Te
 	return out, nil
 }
 
+// leaseWaitKey scopes a hub lease id by team: hubs number leases on their own.
+func leaseWaitKey(l *teamLink, id string) string { return l.name + "/" + id }
+
 // teamLeaseWaiter registers a wake-up channel for lease id.
-func (s *Server) teamLeaseWaiter(id string) chan struct{} {
+func (s *Server) teamLeaseWaiter(l *teamLink, id string) chan struct{} {
 	s.team.mu.Lock()
 	defer s.team.mu.Unlock()
 	if s.team.leaseWait == nil {
 		s.team.leaseWait = map[string]chan struct{}{}
 	}
-	ch := s.team.leaseWait[id]
+	k := leaseWaitKey(l, id)
+	ch := s.team.leaseWait[k]
 	if ch == nil {
 		ch = make(chan struct{})
-		s.team.leaseWait[id] = ch
+		s.team.leaseWait[k] = ch
 	}
 	return ch
 }
 
-// teamLeaseWake wakes the waiters of id ("" = every waiter: after a
+// teamLeaseWake wakes the waiters of id ("" = every waiter of the team: after a
 // reconnect they re-read the listing). It reports whether anyone waited.
-func (s *Server) teamLeaseWake(id string) bool {
+func (s *Server) teamLeaseWake(l *teamLink, id string) bool {
 	s.team.mu.Lock()
 	defer s.team.mu.Unlock()
 	woke := false
 	for k, ch := range s.team.leaseWait {
-		if id == "" || k == id {
+		if k == leaseWaitKey(l, id) || id == "" && strings.HasPrefix(k, leaseWaitKey(l, "")) {
 			close(ch)
 			delete(s.team.leaseWait, k)
 			woke = true
@@ -243,10 +248,10 @@ func (s *Server) teamLeaseWake(id string) bool {
 }
 
 // teamLeaseUnwait drops the waiter of id (the wait ended).
-func (s *Server) teamLeaseUnwait(id string) {
+func (s *Server) teamLeaseUnwait(l *teamLink, id string) {
 	s.team.mu.Lock()
 	defer s.team.mu.Unlock()
-	delete(s.team.leaseWait, id)
+	delete(s.team.leaseWait, leaseWaitKey(l, id))
 }
 
 // teamLeaseAbandon cancels the still queued requests of a wait whose client
@@ -270,10 +275,10 @@ func (s *Server) teamLeaseAbandon(l *teamLink, sess string, ls []proto.TeamLease
 }
 
 // teamLeaseWaiting reports whether an acquire waits for lease id.
-func (s *Server) teamLeaseWaiting(id string) bool {
+func (s *Server) teamLeaseWaiting(l *teamLink, id string) bool {
 	s.team.mu.Lock()
 	defer s.team.mu.Unlock()
-	return s.team.leaseWait[id] != nil
+	return s.team.leaseWait[leaseWaitKey(l, id)] != nil
 }
 
 // teamLeaseAwait waits up to wait for every queued lease of ls to be held,
@@ -289,7 +294,7 @@ func (s *Server) teamLeaseAwait(ctx context.Context, l *teamLink, sess string, w
 		// the waiter stays until the grant event, which then types nothing.
 		for _, x := range out {
 			if x.Queued {
-				s.teamLeaseUnwait(x.Lease)
+				s.teamLeaseUnwait(l, x.Lease)
 			}
 		}
 	}()
@@ -297,7 +302,7 @@ func (s *Server) teamLeaseAwait(ctx context.Context, l *teamLink, sess string, w
 		var chans []chan struct{}
 		for _, x := range out {
 			if x.Queued {
-				chans = append(chans, s.teamLeaseWaiter(x.Lease))
+				chans = append(chans, s.teamLeaseWaiter(l, x.Lease))
 			}
 		}
 		if len(chans) == 0 {
@@ -672,8 +677,8 @@ func (s *Server) teamLeaseEvent(ctx context.Context, l *teamLink, kind string, d
 	}
 	waited := false
 	if ev.Lease != "" {
-		waited = s.teamLeaseWaiting(ev.Lease)
-		s.teamLeaseWake(ev.Lease)
+		waited = s.teamLeaseWaiting(l, ev.Lease)
+		s.teamLeaseWake(l, ev.Lease)
 	}
 	state := leaseEventState(kind, ev)
 	s.publish(proto.EvTeamLease, "", proto.TeamLeaseEventData{Team: l.name, Resource: ev.Resource, State: state, Lease: ev.Lease,
@@ -740,7 +745,7 @@ func teamLeaseRequestedNotice(resource, lease string, token uint64, by, purpose,
 // teamLeaseNotice queues a team notice for a local session (deduped by gid)
 // and kicks delivery.
 func (s *Server) teamLeaseNotice(ctx context.Context, l *teamLink, sess, gid, resource, body string) {
-	m, inserted, err := s.Store.InsertTeamNotice(ctx, sess, humanAddr(os.Getuid()), gid, "Team "+l.name+" lease "+resource, body)
+	m, inserted, err := s.Store.InsertTeamNotice(ctx, l.name, sess, humanAddr(os.Getuid()), gid, "Team "+l.name+" lease "+resource, body)
 	if err != nil {
 		s.Log.Warn("team: lease notice not queued", "team", l.name, "session", sess, "err", err)
 		return
@@ -758,7 +763,7 @@ func (s *Server) teamLeaseNotice(ctx context.Context, l *teamLink, sess, gid, re
 // listing, and open requests to give up a lease one of our sessions holds
 // are delivered (deduped with the live event by gid).
 func (s *Server) teamLeasesResync(ctx context.Context, l *teamLink, tun *relayclient.Tunnel) {
-	s.teamLeaseWake("")
+	s.teamLeaseWake(l, "")
 	var res team.LeasesResult
 	if err := teamHubCall(ctx, tun, team.OpLeases, team.LeasesArgs{}, &res); err != nil {
 		if ctx.Err() == nil {

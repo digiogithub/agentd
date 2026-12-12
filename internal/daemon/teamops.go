@@ -74,6 +74,12 @@ func (s *Server) teamDispatch(ctx context.Context, req proto.Request, who caller
 			return nil, err
 		}
 		return s.teamPause(a, req.Op == proto.OpTeamPause)
+	case proto.OpTeamUnlink:
+		var a proto.TeamUnlinkArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		return s.teamUnlink(ctx, a) // teamunlink.go
 	case proto.OpTeamJoin:
 		var a proto.TeamJoinArgs
 		if err := req.DecodeArgs(&a); err != nil {
@@ -147,7 +153,8 @@ func (s *Server) teamStatusOf(l *teamLink) proto.TeamStatus {
 	m, listed := l.member(hk)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	st := proto.TeamStatus{Team: l.name, User: l.link.User, State: l.state, HubRoute: l.link.Route, LastError: l.lastErr,
+	st := proto.TeamStatus{Team: l.name, User: l.link.User, State: l.state, HubRoute: l.link.Route,
+		RelayURL: l.link.RelayURL, LastError: l.lastErr,
 		HostKey: hk, HostLabel: s.Cfg.Relay.HostLabel()}
 	if !l.since.IsZero() {
 		st.Since = l.since.UTC().Format(time.RFC3339)

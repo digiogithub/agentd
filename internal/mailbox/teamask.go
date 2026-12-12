@@ -48,9 +48,9 @@ func (s *Store) InsertTeamAsk(ctx context.Context, r TeamAskRecord) (Message, er
 	now := s.now().UnixMilli()
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO messages(sender, recipient, subject, body, state, attempts, created_at, delivered_at, kind, options, task,
-			origin, gid, team_state) VALUES (?, ?, '', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			origin, gid, gid_team, team_state) VALUES (?, ?, '', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.From, r.To, r.Question, string(StateDelivered), now, now, KindQuestion, options, nullStr(r.Task),
-		nullStr(r.Origin), r.GID, TeamSent)
+		nullStr(r.Origin), r.GID, TeamOf(r.To), TeamSent)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Message{}, fmt.Errorf("%w: gid %q already used", ErrInvalid, r.GID)
@@ -66,7 +66,7 @@ func (s *Store) InsertTeamAsk(ctx context.Context, r TeamAskRecord) (Message, er
 
 // RetargetTeamAsk points a question record at a new hub ask (forward).
 func (s *Store) RetargetTeamAsk(ctx context.Context, id int64, gid, to string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE messages SET gid = ?, recipient = ? WHERE id = ? AND kind = ?`, gid, to, id, KindQuestion)
+	res, err := s.db.ExecContext(ctx, `UPDATE messages SET gid = ?, gid_team = ?, recipient = ? WHERE id = ? AND kind = ?`, gid, TeamOf(to), to, id, KindQuestion)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("%w: gid %q already used", ErrInvalid, gid)
@@ -88,16 +88,16 @@ func (s *Store) InsertTeamAnswer(ctx context.Context, q Message, from, gid, body
 		return Message{}, false, fmt.Errorf("mailbox: team answer: %w", err)
 	}
 	defer tx.Rollback()
-	if m, err := scanMessage(tx.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ?`, gid)); err == nil {
+	if m, err := scanMessage(tx.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ? AND gid_team = ?`, gid, TeamOf(q.Recipient))); err == nil {
 		return m, false, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return Message{}, false, fmt.Errorf("mailbox: team answer: %w", err)
 	}
 	now := s.now().UnixMilli()
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO messages(sender, recipient, subject, body, reply_to, state, attempts, created_at, kind, gid)
-		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		from, q.Sender, ReplySubject(q), body, q.ID, string(StateQueued), now, KindTeamAnswer, gid)
+		`INSERT INTO messages(sender, recipient, subject, body, reply_to, state, attempts, created_at, kind, gid, gid_team)
+		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+		from, q.Sender, ReplySubject(q), body, q.ID, string(StateQueued), now, KindTeamAnswer, gid, TeamOf(q.Recipient))
 	if err != nil {
 		return Message{}, false, fmt.Errorf("mailbox: team answer: %w", err)
 	}
@@ -117,4 +117,27 @@ func (s *Store) InsertTeamAnswer(ctx context.Context, q Message, from, gid, body
 		return Message{}, false, fmt.Errorf("mailbox: team answer: %w", err)
 	}
 	return out, true, nil
+}
+
+// OpenTeamAsks lists the questions sessions of this daemon asked team that
+// have no answer yet, oldest first.
+func (s *Store) OpenTeamAsks(ctx context.Context, team string) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+selectCols+` FROM messages
+		WHERE kind = ? AND gid IS NOT NULL AND gid_team = ? AND state <> ? ORDER BY id`,
+		KindQuestion, team, string(StateReplied))
+	if err != nil {
+		return nil, fmt.Errorf("mailbox: open team asks: %w", err)
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, fmt.Errorf("mailbox: open team asks: %w", err)
+		}
+		if TeamOf(m.Recipient) == team { // not an inbound copy
+			out = append(out, m)
+		}
+	}
+	return out, rows.Err()
 }

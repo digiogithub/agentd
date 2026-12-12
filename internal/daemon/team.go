@@ -73,6 +73,7 @@ type teamLink struct {
 	kick      chan struct{}          // wakes the outbox goroutine (teamchan.go)
 	boardKick chan struct{}          // wakes the board goroutine (teamboard.go)
 	digest    map[string]*teamDigest // digest-mode arrivals by session
+	gone      bool                   // unlinked: never write its state or start it again
 
 	// Group ledger (teamgroup.go): every entry fetched from the hub, the
 	// fold of the roster head with it (nil until a roster is accepted) and
@@ -275,7 +276,7 @@ func (s *Server) teamMaybeStart(l *teamLink) {
 		return
 	}
 	l.mu.Lock()
-	if l.cancel != nil {
+	if l.cancel != nil || l.gone {
 		l.mu.Unlock()
 		return
 	}
@@ -591,6 +592,10 @@ func (s *Server) teamAccept(l *teamLink, u team.RosterUpdate) (bool, error) {
 	}
 	ours := s.teamHostKey()
 	l.mu.Lock()
+	if l.gone {
+		l.mu.Unlock()
+		return false, errTeamUnlinked(l.name)
+	}
 	var saveLink bool
 	if l.chain == nil {
 		var c *team.Chain

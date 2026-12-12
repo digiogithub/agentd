@@ -18,9 +18,9 @@ import (
 // KindTeamNotice is the Message.Kind of a daemon-composed team notice.
 const KindTeamNotice = "team_notice"
 
-// InsertTeamNotice stores a queued team notice for session to. A gid already
-// stored returns the existing message and inserted=false.
-func (s *Store) InsertTeamNotice(ctx context.Context, to, from, gid, subject, body string) (Message, bool, error) {
+// InsertTeamNotice stores a queued team notice of team for session to. A gid
+// already stored for that team returns the existing message and inserted=false.
+func (s *Store) InsertTeamNotice(ctx context.Context, team, to, from, gid, subject, body string) (Message, bool, error) {
 	if gid == "" || strings.TrimSpace(body) == "" || strings.TrimSpace(from) == "" || strings.TrimSpace(to) == "" {
 		return Message{}, false, fmt.Errorf("%w: team notice needs a recipient, a sender, a gid and a body", ErrInvalid)
 	}
@@ -29,15 +29,15 @@ func (s *Store) InsertTeamNotice(ctx context.Context, to, from, gid, subject, bo
 		return Message{}, false, fmt.Errorf("mailbox: team notice: %w", err)
 	}
 	defer tx.Rollback()
-	if m, err := scanMessage(tx.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ?`, gid)); err == nil {
+	if m, err := scanMessage(tx.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ? AND gid_team = ?`, gid, team)); err == nil {
 		return m, false, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return Message{}, false, fmt.Errorf("mailbox: team notice: %w", err)
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO messages(sender, recipient, subject, body, state, attempts, created_at, kind, gid)
-		 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		from, to, subject, body, string(StateQueued), s.now().UnixMilli(), KindTeamNotice, gid)
+		`INSERT INTO messages(sender, recipient, subject, body, state, attempts, created_at, kind, gid, gid_team)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+		from, to, subject, body, string(StateQueued), s.now().UnixMilli(), KindTeamNotice, gid, team)
 	if err != nil {
 		return Message{}, false, fmt.Errorf("mailbox: team notice: %w", err)
 	}

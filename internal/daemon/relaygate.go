@@ -19,7 +19,7 @@ var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, 
 	proto.OpNoteAdd, proto.OpNoteUpdate, proto.OpNoteRm, proto.OpNoteAssign,
 	proto.OpPushRegister, proto.OpPushUnregister, proto.OpUpload,
 	proto.OpTeamJoinLink, proto.OpTeamInvite, proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd,
-	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
+	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
 	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce,
 	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement, proto.OpConfigSet}
 
@@ -139,7 +139,7 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 		}
 		return "", nil
 	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
-		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume:
+		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink:
 		// Team ops are host-wide and act for the host's user: owner devices
 		// with the operate scope that are not limited to some sessions.
 		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {

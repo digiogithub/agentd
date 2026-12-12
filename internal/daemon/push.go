@@ -75,7 +75,7 @@ type pushJob struct {
 const pushMaxOpenQuestions = 64
 
 var pushKinds = []string{proto.EvAttentionChanged, proto.EvSessionExited, proto.EvMailQueued, "task.changed", proto.EvStatusChanged,
-	proto.EvTeamAsk, proto.EvTeamGroup, proto.EvTeamRoster, proto.EvTeamLease}
+	proto.EvTeamAsk, proto.EvTeamGroup, proto.EvTeamRoster, proto.EvTeamLease, proto.EvTeamStatus}
 
 // startPush starts the tap when [push] is enabled and the credentials load.
 // Any problem leaves it off, logs the cause (never the key) and is reported by
@@ -280,6 +280,9 @@ func (s *Server) pushEventResolved(ev proto.Event) {
 		return
 	case proto.EvTeamLease:
 		s.pushTeamLeaseResolved(ev) // teamlease_push.go
+		return
+	case proto.EvTeamStatus:
+		s.pushTeamUnlinked(ev) // teamask_push.go
 		return
 	}
 	if ev.Session == "" {

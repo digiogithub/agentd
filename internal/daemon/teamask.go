@@ -402,7 +402,7 @@ func (s *Server) teamAskForwardOp(ctx context.Context, a proto.TeamAskForwardArg
 	if !team.AskOpen(old.State) {
 		return proto.TeamAskResult{}, proto.Errorf(proto.CodeConflict, "%s: ask %s is already %s", op, a.Ask, old.State)
 	}
-	q, err := s.Store.ByGID(ctx, a.Ask)
+	q, err := s.Store.ByGID(ctx, l.name, a.Ask)
 	if err != nil || q.Kind != mailbox.KindQuestion {
 		return proto.TeamAskResult{}, proto.Errorf(proto.CodeNotFound, "%s: ask %s was not opened by a session of this daemon", op, a.Ask)
 	}
@@ -461,7 +461,7 @@ func (s *Server) teamAsksResync(ctx context.Context, l *teamLink, tun *relayclie
 		if team.AskOpen(a.State) {
 			continue
 		}
-		if q, err := s.Store.ByGID(ctx, a.Ask); err != nil || q.State == mailbox.StateReplied {
+		if q, err := s.Store.ByGID(ctx, l.name, a.Ask); err != nil || q.State == mailbox.StateReplied {
 			continue
 		}
 		s.teamAskDeliver(ctx, l, a)
@@ -470,7 +470,7 @@ func (s *Server) teamAsksResync(ctx context.Context, l *teamLink, tun *relayclie
 
 // teamAskFinal fetches a closed ask of one of our agents and delivers it.
 func (s *Server) teamAskFinal(ctx context.Context, l *teamLink, tun *relayclient.Tunnel, id string) {
-	if q, err := s.Store.ByGID(ctx, id); err != nil || q.State == mailbox.StateReplied {
+	if q, err := s.Store.ByGID(ctx, l.name, id); err != nil || q.State == mailbox.StateReplied {
 		return // not opened here (another host of ours, or forwarded) or already delivered
 	}
 	a, err := teamAskFetch(ctx, tun, team.AskRoleOwner, id)
@@ -514,7 +514,7 @@ func teamAskCheck(b *team.RosterBody, teamName, user string, a *team.AskInfo, q 
 func (s *Server) teamAskDeliver(ctx context.Context, l *teamLink, a team.AskInfo) {
 	teamAskMu.Lock()
 	defer teamAskMu.Unlock()
-	q, err := s.Store.ByGID(ctx, a.Ask)
+	q, err := s.Store.ByGID(ctx, l.name, a.Ask)
 	if err != nil || q.Kind != mailbox.KindQuestion || q.State == mailbox.StateReplied {
 		return
 	}

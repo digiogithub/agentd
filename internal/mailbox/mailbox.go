@@ -247,6 +247,21 @@ var migrations = []string{
 
 	// v6: the channel an inbound team message was posted to (notice text).
 	`ALTER TABLE messages ADD COLUMN channel TEXT;`,
+
+	// v7: global ids are scoped by team. Each team lives on its own hub and
+	// hubs choose ids independently, so an id of one team must never match (or
+	// block) a message of another. gid_team is derived from the team address
+	// each row holds; daemon-composed notices hold none and answers take it
+	// from the question they reply to.
+	`ALTER TABLE messages ADD COLUMN gid_team TEXT NOT NULL DEFAULT '';
+	UPDATE messages SET gid_team = substr(recipient, 6, instr(substr(recipient, 6) || '/', '/') - 1)
+		WHERE gid IS NOT NULL AND substr(recipient, 1, 5) = 'team:';
+	UPDATE messages SET gid_team = substr(origin, 6, instr(substr(origin, 6) || '/', '/') - 1)
+		WHERE gid IS NOT NULL AND gid_team = '' AND substr(origin, 1, 5) = 'team:';
+	UPDATE messages SET gid_team = COALESCE((SELECT q.gid_team FROM messages q WHERE q.id = messages.reply_to), '')
+		WHERE gid IS NOT NULL AND kind = 'team_answer';
+	DROP INDEX messages_gid;
+	CREATE UNIQUE INDEX messages_gid ON messages(gid_team, gid) WHERE gid IS NOT NULL;`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

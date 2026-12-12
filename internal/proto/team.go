@@ -8,6 +8,9 @@ import "time"
 // some sessions); a session caller is forbidden. Team may be omitted when the
 // daemon is linked to exactly one team.
 
+// FeatureTeamUnlink (info.features): the daemon serves team_unlink.
+const FeatureTeamUnlink = "team_unlink"
+
 // Team ops.
 const (
 	OpTeamStatus        = "team_status"         // TeamArgs → TeamStatusResult
@@ -19,6 +22,9 @@ const (
 	OpTeamDeviceAdd     = "team_device_add"     // TeamDeviceAddArgs → TeamDeviceAddResult
 	OpTeamPause         = "team_pause"          // TeamArgs → TeamStatus
 	OpTeamResume        = "team_resume"         // TeamArgs → TeamStatus
+	// OpTeamUnlink removes this daemon's link to a team (feature team_unlink):
+	// TeamUnlinkArgs → TeamUnlinkResult.
+	OpTeamUnlink = "team_unlink"
 	// Channels (AGED-US-0057).
 	OpTeamJoin         = "team_join"          // TeamJoinArgs → TeamJoinResult (humans / owner devices)
 	OpTeamLeave        = "team_leave"         // TeamLeaveArgs → TeamJoinResult
@@ -61,6 +67,9 @@ const (
 	TeamOffline    = "offline"
 	TeamPaused     = "paused"
 	TeamPending    = "pending" // linked, but this daemon's key is not in the roster yet
+	// TeamUnlinked is only seen in the team.status event of team_unlink: the
+	// team is gone from team_status.
+	TeamUnlinked = "unlinked"
 )
 
 // TeamArgs names a team ("" = the only linked team).
@@ -76,15 +85,36 @@ type TeamStatus struct {
 	State         string `json:"state"`
 	RosterVersion uint64 `json:"roster_version"`
 	HubRoute      string `json:"hub_route"`
-	Members       int    `json:"members"`
-	Since         string `json:"since,omitempty"` // RFC 3339, when the state was entered
-	LastError     string `json:"last_error,omitempty"`
+	// RelayURL is the relay this team's hub is reached through (absent on
+	// older daemons): with HubRoute it tells apart teams on different hubs.
+	RelayURL  string `json:"relay_url,omitempty"`
+	Members   int    `json:"members"`
+	Since     string `json:"since,omitempty"` // RFC 3339, when the state was entered
+	LastError string `json:"last_error,omitempty"`
 	// HostKey is this daemon's relay X25519 public key (base64url): the key
 	// the hub knows it by and the genesis roster lists under hosts[].key.
 	// HostLabel is the default label of that host entry ([relay] label, else
 	// the hostname). Both always present (pinned by implementation).
 	HostKey   string `json:"host_key"`
 	HostLabel string `json:"host_label"`
+}
+
+// TeamUnlinkArgs: Team is required (a destructive op never picks one). Force
+// unlinks even when this host is the only one of an admin in the roster.
+type TeamUnlinkArgs struct {
+	Team  string `json:"team"`
+	Force bool   `json:"force,omitempty"`
+}
+
+// TeamUnlinkResult answers team_unlink: the sessions that left the team, how
+// many unsent messages were dropped and open asks cancelled, and whether the
+// roster still lists this daemon (an admin removes it with a signed roster).
+type TeamUnlinkResult struct {
+	Team            string   `json:"team"`
+	Sessions        []string `json:"sessions"`
+	DroppedMessages int      `json:"dropped_messages"`
+	CancelledAsks   int      `json:"cancelled_asks"`
+	InRoster        bool     `json:"in_roster"`
 }
 
 // TeamStatusResult answers team_status.

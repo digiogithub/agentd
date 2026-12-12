@@ -583,7 +583,7 @@ func (s *Server) teamGroupNotice(ctx context.Context, l *teamLink, user, sess, g
 		body += " You stay in the team-wide channels " + hash(rest) + "."
 	}
 	gid := fmt.Sprintf("group/%s/left/%s/%d", group, sess, time.Now().UnixNano())
-	msg, inserted, err := s.Store.InsertTeamNotice(ctx, sess, humanAddr(os.Getuid()), gid, "Team "+l.name+" group "+group, body)
+	msg, inserted, err := s.Store.InsertTeamNotice(ctx, l.name, sess, humanAddr(os.Getuid()), gid, "Team "+l.name+" group "+group, body)
 	if err != nil {
 		s.Log.Warn("team: group notice not queued", "team", l.name, "session", sess, "err", err)
 		return

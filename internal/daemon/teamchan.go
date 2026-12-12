@@ -267,6 +267,10 @@ func (s *Server) teamJoinOp(ctx context.Context, a proto.TeamJoinArgs) (proto.Te
 		return proto.TeamJoinResult{}, err
 	}
 	s.team.mu.Lock()
+	if s.team.links[l.name] != l {
+		s.team.mu.Unlock()
+		return proto.TeamJoinResult{}, errTeamUnlinked(l.name)
+	}
 	if s.team.joins == nil {
 		s.team.joins = map[string]*config.TeamJoin{}
 	}
@@ -651,7 +655,7 @@ func (s *Server) teamOutboxRun(ctx context.Context, l *teamLink, tun *relayclien
 }
 
 func (s *Server) teamOutboxPass(ctx context.Context, l *teamLink, tun *relayclient.Tunnel) {
-	items, err := s.Store.DueTeam(ctx, time.Now(), 100)
+	items, err := s.Store.DueTeam(ctx, l.name, time.Now(), 100)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.Log.Warn("team: outbox", "err", err)
@@ -661,9 +665,6 @@ func (s *Server) teamOutboxPass(ctx context.Context, l *teamLink, tun *relayclie
 	for _, it := range items {
 		if ctx.Err() != nil {
 			return
-		}
-		if it.Team != l.name {
-			continue
 		}
 		s.teamPostItem(ctx, l, tun, it)
 	}
@@ -699,7 +700,7 @@ func (s *Server) teamPostItem(ctx context.Context, l *teamLink, tun *relayclient
 	}
 	args := team.PostArgs{GID: it.GID, From: it.Sender, To: addr.Target(), Kind: team.MsgKind, Subject: it.Subject, Body: it.Body}
 	if it.ReplyTo != nil {
-		if orig, err := s.Store.Get(ctx, *it.ReplyTo); err == nil && orig.Origin != "" {
+		if orig, err := s.Store.Get(ctx, *it.ReplyTo); err == nil && mailbox.TeamOf(orig.Origin) == l.name {
 			args.ReplyTo = orig.GID
 		}
 	}
@@ -930,7 +931,7 @@ func (s *Server) teamInbound(ctx context.Context, l *teamLink, tun *relayclient.
 	var replyOf *mailbox.Message
 	var replyID int64
 	if m.ReplyTo != "" {
-		if r, err := s.Store.ByGID(ctx, m.ReplyTo); err == nil {
+		if r, err := s.Store.ByGID(ctx, l.name, m.ReplyTo); err == nil {
 			replyOf, replyID = &r, r.ID
 		}
 	}

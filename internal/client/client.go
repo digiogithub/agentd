@@ -680,6 +680,13 @@ func (c *Client) TeamDeviceAdd(a proto.TeamDeviceAddArgs) (proto.TeamDeviceAddRe
 	return r, err
 }
 
+// TeamUnlink removes the daemon's link to a team.
+func (c *Client) TeamUnlink(a proto.TeamUnlinkArgs) (proto.TeamUnlinkResult, error) {
+	var r proto.TeamUnlinkResult
+	err := c.Call(proto.OpTeamUnlink, a, &r)
+	return r, err
+}
+
 // TeamPause stops a team's hub link (persisted across restarts).
 func (c *Client) TeamPause(team string) (proto.TeamStatus, error) {
 	var r proto.TeamStatus

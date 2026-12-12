@@ -560,7 +560,7 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 		}
 		return s.upgradeOp(who, a)
 	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
-		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume,
+		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink,
 		proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutbox, proto.OpTeamOutboxReview:
 		who, err := s.resolveCaller(peer, req.Auth)
 		if err != nil {

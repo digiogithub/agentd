@@ -54,13 +54,17 @@ func (s *Server) identifyLocked(key string) (caller, bool) {
 	return c, false
 }
 
-// rosterHostLocked reports whether key is a host listed in the roster head.
-func (s *Server) rosterHostLocked(key string) bool {
+// rosterHostLocked returns the user whose host key is listed in the roster
+// head.
+func (s *Server) rosterHostLocked(key string) (string, bool) {
 	if s.chain == nil {
-		return false
+		return "", false
 	}
-	_, ok := s.chain.Head().Body.MemberByHostKey(key)
-	return ok
+	m, ok := s.chain.Head().Body.MemberByHostKey(key)
+	if !ok {
+		return "", false
+	}
+	return m.User, true
 }
 
 func (s *Server) identify(key string) (caller, bool) {
@@ -219,13 +223,13 @@ func (s *Server) pair(ctx context.Context, sec *relaywire.Secure, inv hubstore.I
 	}
 	display, label := clean(j.Display, 128), clean(j.HostLabel, 64)
 	s.mu.Lock()
-	member := s.rosterHostLocked(key)
+	memberUser, member := s.rosterHostLocked(key)
 	_, alreadyPending := s.pending[key]
 	full := !alreadyPending && len(s.pending) >= MaxPendingMembers
 	s.mu.Unlock()
 	switch {
-	case member:
-		deny("this host is already a member of the team")
+	case member && memberUser != j.User:
+		deny("this host is already a member of the team as @" + memberUser)
 		return
 	case full:
 		deny("too many pending members")
@@ -233,6 +237,15 @@ func (s *Server) pair(ctx context.Context, sec *relaywire.Secure, inv hubstore.I
 	}
 	if _, err := s.store.UseInvite(ctx, inv.ID, team.InviteFailBurn); err != nil {
 		deny("invite already used or expired")
+		return
+	}
+	if member {
+		// The host unlinked its daemon (team_unlink) while the roster still
+		// lists it: it is admitted again as the member it already is, with
+		// nothing for an admin to approve.
+		s.log.Info("hub: member linked again", "user", j.User, "host", host)
+		s.auditf("pair_again", map[string]any{"invite": inv.ID, "host": host, "user": j.User})
+		_ = sec.SendJSON(ctx, team.PairReply{T: "pending", Team: s.team})
 		return
 	}
 	pm := hubstore.PendingMember{HostKey: key, User: j.User, Display: display, HostLabel: label,

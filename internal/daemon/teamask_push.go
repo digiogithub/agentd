@@ -10,6 +10,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/proto"
@@ -74,6 +75,36 @@ func (d *daemonPush) resolveTeam(key, teamName, ask string, reasons ...string) {
 		}
 		delete(d.open, k)
 		d.enqueueLocked(pushJob{session: key, reason: proto.PushResolved, resolves: r, team: teamName, ask: ask, at: time.Now()})
+	}
+}
+
+// pushTeamUnlinked withdraws every open push of a team this daemon was
+// unlinked from: nobody will resolve them any more.
+func (s *Server) pushTeamUnlinked(ev proto.Event) {
+	var st proto.TeamEventData
+	if json.Unmarshal(ev.Data, &st) != nil || st.State != proto.TeamUnlinked {
+		return
+	}
+	d := &s.pushd
+	prefix := teamPushKey(st.Team, "")
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	for k := range d.open {
+		key, reason, _ := strings.Cut(k, "\x00")
+		rest, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		delete(d.open, k)
+		j := pushJob{session: key, reason: proto.PushResolved, resolves: reason, team: st.Team, at: time.Now()}
+		if _, lease, ok := teamLeasePushParse(key); ok {
+			j.lease = lease
+		} else if _, group, user, ok := teamGroupPushParse(key); ok {
+			j.group, j.guser = group, user
+		} else {
+			j.ask = rest
+		}
+		d.enqueueLocked(j)
 	}
 }
 

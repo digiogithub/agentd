@@ -8,6 +8,7 @@ import (
 	"github.com/digiogithub/agentd/internal/auditlog"
 	"github.com/digiogithub/agentd/internal/config"
 	"io"
+	"net/url"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -25,7 +26,9 @@ func teamCmd() *cobra.Command {
 		Use:   "team",
 		Short: "Link this host to a team hub (agentd-hub) and manage the link",
 		Long: `A team links the agentd hosts of several people through an agentd-hub reached
-over an agentd-relay. This daemon keeps one outbound tunnel per team it joined.
+over an agentd-relay. This daemon keeps one outbound tunnel per team it joined:
+it may be in several teams, on one hub or on different hubs and relays (the team
+names must differ); then most commands need the TEAM. A session is in one team.
 
   agentd team join LINK        redeem an invite (agentd://team?...); the member
                                stays pending until an admin's app signs a roster
@@ -35,6 +38,8 @@ over an agentd-relay. This daemon keeps one outbound tunnel per team it joined.
   agentd team invite           a member invite link + QR (admins)
   agentd team pending [TEAM]   members and devices waiting for a roster (admins)
   agentd team pause|resume     drop or restore the link (kept across restarts)
+  agentd team unlink TEAM      leave a team for good on this host (a new invite is
+                               needed to come back)
   agentd team add SESSION --channel C [--group G] [--cap post,direct] [--delivery D] [--outbound review]
                                join an agent session to channels
   agentd team rm SESSION [--channel C]
@@ -55,7 +60,7 @@ never by this CLI or the daemon. That includes group membership (create, join,
 leave, approve): use the desktop or mobile app (Ajustes > Equipos > Grupos).`,
 	}
 	cmd.AddCommand(teamJoinCmd(), teamStatusCmd(), teamMembersCmd(), teamInviteCmd(), teamPendingCmd(),
-		teamPauseCmd(true), teamPauseCmd(false), teamAddCmd(), teamRmCmd(), teamLeaveCmd(), teamGroupsCmd(), teamOutboxCmd(),
+		teamPauseCmd(true), teamPauseCmd(false), teamUnlinkCmd(), teamAddCmd(), teamRmCmd(), teamLeaveCmd(), teamGroupsCmd(), teamOutboxCmd(),
 		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamAsksCmd(), teamAuditCmd())
 	return cmd
 }
@@ -123,16 +128,26 @@ func printTeamStatus(out io.Writer, teams []proto.TeamStatus) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "TEAM\tUSER\tROLE\tSTATE\tROSTER\tMEMBERS\tSINCE\tERROR")
+	fmt.Fprintln(w, "TEAM\tUSER\tROLE\tSTATE\tROSTER\tMEMBERS\tSINCE\tRELAY\tERROR")
 	for _, t := range teams {
 		since := "-"
 		if ts, err := time.Parse(time.RFC3339, t.Since); err == nil {
 			since = ago(ts)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\tv%d\t%d\t%s\t%s\n", t.Team, t.User, orDash(t.Role), t.State, t.RosterVersion,
-			t.Members, since, orDash(t.LastError))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\tv%d\t%d\t%s\t%s\t%s\n", t.Team, t.User, orDash(t.Role), t.State, t.RosterVersion,
+			t.Members, since, orDash(relayHost(t.RelayURL)), orDash(t.LastError))
 	}
 	return w.Flush()
+}
+
+// relayHost is the host[:port] of a relay URL, which tells apart teams on
+// different hubs at a glance.
+func relayHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 func firstArg(args []string) string {
@@ -289,6 +304,41 @@ func teamPauseCmd(pause bool) *cobra.Command {
 			})
 		},
 	}
+}
+
+func teamUnlinkCmd() *cobra.Command {
+	a := proto.TeamUnlinkArgs{}
+	cmd := &cobra.Command{
+		Use:   "unlink TEAM",
+		Short: "Leave a team on this host: link, joins and unsent messages are removed",
+		Long: `Removes this daemon's link to TEAM. Its sessions leave the channels, unsent
+messages are dropped and open questions to the team are cancelled; received
+messages stay in the mailbox. Coming back needs a new invite. The signed roster
+keeps listing the member until an admin removes it in an app.
+
+Refused when this host is the only one of an admin (nobody could invite or
+approve any more) unless --force is given. To stop the link for a while use
+agentd team pause.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a.Team = args[0]
+			return withClient(func(c *client.Client) error {
+				res, err := c.TeamUnlink(a)
+				if err != nil {
+					return err
+				}
+				out := cmd.OutOrStdout()
+				fmt.Fprintf(out, "Unlinked from team %s: %d session(s) left, %d unsent message(s) dropped, %d open question(s) cancelled.\n",
+					res.Team, len(res.Sessions), res.DroppedMessages, res.CancelledAsks)
+				if res.InRoster {
+					fmt.Fprintln(out, "The team's roster still lists this host: ask an admin to remove it in an app.")
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&a.Force, "force", false, "unlink even when this is the only admin host of the team")
+	return cmd
 }
 
 // teamAuditCmd verifies the hash chain of the daemon's team audit log

@@ -29,6 +29,16 @@ type OutboxItem struct {
 	LastError string
 }
 
+// TeamOf is the team of a team address ("" when addr is not one).
+func TeamOf(addr string) string {
+	rest, ok := strings.CutPrefix(addr, TeamPrefix)
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	return name
+}
+
 func nullStr(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
 // EnqueueTeam stores the sender's copy of an outbound team message (recipient
@@ -88,13 +98,18 @@ func (s *Store) EnqueueTeam(ctx context.Context, from, to, team, subject, body s
 	return out, nil
 }
 
-// SetTeamGID records the global id of an outbound team message. A gid already
-// used by another message is ErrInvalid.
+// SetTeamGID records the global id of an outbound team message, in the scope
+// of the team it is addressed to. A gid already used by another message of
+// that team is ErrInvalid.
 func (s *Store) SetTeamGID(ctx context.Context, id int64, gid string) error {
 	if gid == "" {
 		return fmt.Errorf("%w: empty gid", ErrInvalid)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE messages SET gid = ? WHERE id = ?`, gid, id)
+	m, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE messages SET gid = ?, gid_team = ? WHERE id = ?`, gid, TeamOf(m.Recipient), id)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("%w: gid %q already used", ErrInvalid, gid)
@@ -111,9 +126,9 @@ func needRow(res sql.Result, id int64) error {
 	return nil
 }
 
-// DueTeam returns up to limit pending outbound messages whose next_at is not
-// after now, oldest first.
-func (s *Store) DueTeam(ctx context.Context, now time.Time, limit int) ([]OutboxItem, error) {
+// DueTeam returns up to limit pending outbound messages of team whose next_at
+// is not after now, oldest first.
+func (s *Store) DueTeam(ctx context.Context, team string, now time.Time, limit int) ([]OutboxItem, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -125,8 +140,8 @@ func (s *Store) DueTeam(ctx context.Context, now time.Time, limit int) ([]Outbox
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+qcols+`o.team, o.attempts, o.next_at, o.last_error
 		 FROM team_outbox o JOIN messages m ON m.id = o.id
-		 WHERE m.team_state = 'pending' AND o.next_at <= ?
-		 ORDER BY m.id LIMIT ?`, now.UnixMilli(), limit)
+		 WHERE m.team_state = 'pending' AND o.team = ? AND o.next_at <= ?
+		 ORDER BY m.id LIMIT ?`, team, now.UnixMilli(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("mailbox: due team: %w", err)
 	}
@@ -228,7 +243,7 @@ func (s *Store) ReviewTeam(ctx context.Context, id int64, approve bool) error {
 }
 
 // InsertTeamInbound stores a team message for a local session: sender and
-// origin = origin, state queued, deduped on gid (a gid already stored returns
+// origin = origin, state queued, deduped on gid within the origin's team (a gid already stored returns
 // the existing message and inserted=false). replyTo 0 = none; kind "" or
 // "question".
 func (s *Store) InsertTeamInbound(ctx context.Context, to, origin, gid, subject, body string, replyTo int64, kind string) (Message, bool, error) {
@@ -266,7 +281,7 @@ func (s *Store) InsertTeamMessage(ctx context.Context, in TeamInbound) (Message,
 	}
 	defer tx.Rollback()
 	if m, err := scanMessage(tx.QueryRowContext(ctx,
-		`SELECT `+selectCols+` FROM messages WHERE gid = ?`, in.GID)); err == nil {
+		`SELECT `+selectCols+` FROM messages WHERE gid = ? AND gid_team = ?`, in.GID, TeamOf(origin))); err == nil {
 		return m, false, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return Message{}, false, fmt.Errorf("mailbox: inbound team: %w", err)
@@ -287,9 +302,9 @@ func (s *Store) InsertTeamMessage(ctx context.Context, in TeamInbound) (Message,
 		state, delivered = string(StateDelivered), sql.NullInt64{Int64: now, Valid: true}
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO messages(sender, recipient, subject, body, reply_to, state, attempts, created_at, delivered_at, kind, origin, gid, channel)
-		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
-		origin, to, in.Subject, in.Body, rt, state, now, delivered, in.Kind, nullStr(origin), in.GID, nullStr(in.Channel))
+		`INSERT INTO messages(sender, recipient, subject, body, reply_to, state, attempts, created_at, delivered_at, kind, origin, gid, gid_team, channel)
+		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+		origin, to, in.Subject, in.Body, rt, state, now, delivered, in.Kind, nullStr(origin), in.GID, TeamOf(origin), nullStr(in.Channel))
 	if err != nil {
 		return Message{}, false, fmt.Errorf("mailbox: inbound team: %w", err)
 	}
@@ -307,12 +322,13 @@ func (s *Store) InsertTeamMessage(ctx context.Context, in TeamInbound) (Message,
 	return out, true, nil
 }
 
-// ByGID returns the message with that global id (ErrNotFound when none).
-func (s *Store) ByGID(ctx context.Context, gid string) (Message, error) {
+// ByGID returns the message of team with that global id (ErrNotFound when
+// none). Ids are scoped by team: a hub never reaches another team's messages.
+func (s *Store) ByGID(ctx context.Context, team, gid string) (Message, error) {
 	if gid == "" {
 		return Message{}, fmt.Errorf("%w: no message with an empty gid", ErrNotFound)
 	}
-	m, err := scanMessage(s.db.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ?`, gid))
+	m, err := scanMessage(s.db.QueryRowContext(ctx, `SELECT `+selectCols+` FROM messages WHERE gid = ? AND gid_team = ?`, gid, team))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, fmt.Errorf("%w: gid %q", ErrNotFound, gid)
 	}
@@ -360,6 +376,47 @@ func (s *Store) TeamItems(ctx context.Context, team, state string) ([]OutboxItem
 		}
 		it.Message, it.NextAt, it.LastError = m, time.UnixMilli(nextAt), lastErr.String
 		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// FailTeam marks every outbound message of team still waiting (pending or in
+// review) failed with errText and returns their ids (the team was unlinked).
+func (s *Store) FailTeam(ctx context.Context, team, errText string) ([]int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mailbox: fail team: %w", err)
+	}
+	defer tx.Rollback()
+	ids, err := queryIDs(ctx, tx, `SELECT m.id FROM team_outbox o JOIN messages m ON m.id = o.id
+		WHERE o.team = ? AND m.team_state IN ('pending', 'review') ORDER BY m.id`, team)
+	if err != nil {
+		return nil, fmt.Errorf("mailbox: fail team: %w", err)
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET team_state = 'failed' WHERE id = ?`, id); err != nil {
+			return nil, fmt.Errorf("mailbox: fail team: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE team_outbox SET last_error = ? WHERE id = ?`, errText, id); err != nil {
+			return nil, fmt.Errorf("mailbox: fail team: %w", err)
+		}
+	}
+	return ids, tx.Commit()
+}
+
+func queryIDs(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }
