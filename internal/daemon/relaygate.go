@@ -235,8 +235,7 @@ func relayFilterResult(d *relayDevice, op string, data any) any {
 		if !ok {
 			return data
 		}
-		info := d.info(true)
-		info.LastSeen = nil
+		info := d.identity(true)
 		res.Device = &info
 		return res
 	}

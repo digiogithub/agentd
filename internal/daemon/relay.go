@@ -96,9 +96,18 @@ func (d *relayDevice) wire() *relaywire.Device {
 	return &relaywire.Device{ID: d.ID, Name: d.Name, Scope: d.Scope, Sessions: d.Sessions, Kind: d.Kind}
 }
 
+// info describes the device (relayState.mu held: LastSeen changes).
 func (d *relayDevice) info(online bool) proto.RelayDeviceInfo {
+	i := d.identity(online)
+	i.LastSeen = d.LastSeen
+	return i
+}
+
+// identity is info without LastSeen: the fields that never change, readable
+// without the lock.
+func (d *relayDevice) identity(online bool) proto.RelayDeviceInfo {
 	return proto.RelayDeviceInfo{ID: d.ID, Name: d.Name, Platform: d.Platform, Scope: d.Scope, Sessions: d.Sessions,
-		Kind: d.Kind, CreatedAt: d.CreatedAt, ExpiresAt: d.ExpiresAt, LastSeen: d.LastSeen, Online: online}
+		Kind: d.Kind, CreatedAt: d.CreatedAt, ExpiresAt: d.ExpiresAt, Online: online}
 }
 
 type relayInvite struct {
