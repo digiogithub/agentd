@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/digiogithub/agentd/internal/desktopui/app/apptest"
@@ -25,11 +26,17 @@ func TestRelayViewIsReadOnly(t *testing.T) {
 	e.A.Navigate(landing)
 	e.Settle()
 	e.Has("claude@landing", "Solo ver: este dispositivo no puede escribir ni responder en este host.")
-	for _, s := range []string{"Mensaje para el agente", "Terminar sesión", "Más acciones"} {
+	for _, s := range []string{"Mensaje para el agente", "Terminar sesión"} {
 		if e.UI.HasText(s) {
 			t.Errorf("%q offered to a view device", s)
 		}
 	}
+	// The menu only holds the view's own display choice.
+	e.Click("Más acciones")
+	if m := strings.Join(e.UI.Menu(), "|"); strings.Contains(m, "Interrumpir") || strings.Contains(m, "buzón") || !strings.Contains(m, "Mostrar herramientas") {
+		t.Errorf("menu of a view device: %q", m)
+	}
+	e.UI.CloseMenu()
 	e.Click("Terminal")
 	e.Has("Solo ver", "Solo ver: este dispositivo tiene permiso de lectura en el host.")
 	if e.UI.HasText("Cambiar modo de control") {

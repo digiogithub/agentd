@@ -77,8 +77,17 @@ func (v *View) chatTab(c *ui.Context, t *kit.Tokens, s backend.Session, view *pr
 	}
 	ui.Scroll(c.Key("chat")).TrackScroll(&v.scroll).Grow(1).MinHeight(0).Padding(16, 20, 8, 20).Gap(14).Children(func() {
 		ui.Column(c).Gap(14).MaxWidth(860).FillWidth().AlignSelf(ui.Center).Children(func() {
+			show := v.toolsShown()
 			for i, it := range items {
+				if !show && ToolItem(it) {
+					continue
+				}
 				v.item(c.Key(i), t, i, it)
+			}
+			if !show && view.Status == "working" {
+				if title, ok := HiddenTail(items); ok {
+					v.workingRow(c.Key("hidden-tail"), t, title)
+				}
 			}
 			if pending {
 				v.pendingCard(c.Key("pending:"+v.pendingIdentity(view)), t, s, view, v.a.Live.Allows(s.HostID, backend.CapOperate))
@@ -101,6 +110,53 @@ func (v *View) chatTab(c *ui.Context, t *kit.Tokens, s backend.Session, view *pr
 		return
 	}
 	v.composer(c, t, s, view)
+}
+
+// toolsShown reports whether this view shows tool calls, reasoning and
+// status notes: the view's own choice ("Más acciones" > "Mostrar
+// herramientas"), else the saved default (Settings.ChatHideTools).
+func (v *View) toolsShown() bool {
+	if v.showTools != nil {
+		return *v.showTools
+	}
+	return !v.a.Prefs.Get().ChatHideTools
+}
+
+// ToolItem reports whether it is left out when tools are hidden: tool calls,
+// reasoning and status notes. User prompts and agent prose (with its code
+// blocks) always show.
+func ToolItem(it Item) bool {
+	switch it.Kind {
+	case ItemTool, chat.KindReasoning, ItemSystem:
+		return true
+	}
+	return false
+}
+
+// HiddenTail is what to name in the "working" row when tools are hidden and
+// the chat ends with hidden entries: the title of the last tool call there
+// ("" when the run has none). ok is false when the last entry is shown.
+func HiddenTail(items []Item) (title string, ok bool) {
+	for i := len(items) - 1; i >= 0 && ToolItem(items[i]); i-- {
+		ok = true
+		if title == "" && items[i].Kind == ItemTool {
+			title = items[i].Title
+		}
+	}
+	return title, ok
+}
+
+// workingRow is the one-line trace of hidden tool activity at the end of the
+// chat while the agent works: without it the chat would look stalled.
+func (v *View) workingRow(c *ui.Context, t *kit.Tokens, title string) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		kit.Spinner(c).FontSize(13).TextColor(t.Muted)
+		label := "Trabajando…"
+		if title != "" {
+			label = title
+		}
+		ui.Text(c, label).Font(kit.MonoFamily()).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…").Shrink(1)
+	})
 }
 
 func (v *View) item(c *ui.Context, t *kit.Tokens, i int, it Item) {

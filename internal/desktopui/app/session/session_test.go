@@ -479,3 +479,43 @@ func TestDraftSurvivesNavigation(t *testing.T) {
 		t.Errorf("draft kept after send: %q", got)
 	}
 }
+
+func TestHideToolsDefaultAndViewOverride(t *testing.T) {
+	e := apptest.New(t, "/agents/s/vps-hetzner/agentd/codex@api", 1400, 900)
+	e.Has("go test ./...", "Edited auth/token.go")
+	if err := e.A.Prefs.Update(func(s *app.Settings) { s.ChatHideTools = true }); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle()
+	if e.UI.HasText("go test ./...") || e.UI.HasText("Edited auth/token.go") {
+		t.Fatal("tool cards still shown with ChatHideTools")
+	}
+	e.Has("Añade expiración a los tokens de sesión y migra la base de datos.")
+	e.Click("Más acciones")
+	if err := e.UI.ChooseMenuItem("Mostrar herramientas"); err != nil {
+		t.Fatalf("%v (menu %q)", err, e.UI.Menu())
+	}
+	e.Settle()
+	e.Has("go test ./...")
+	if !e.A.Prefs.Get().ChatHideTools {
+		t.Error("the view's choice changed the saved default")
+	}
+}
+
+func TestHiddenTail(t *testing.T) {
+	items := []session.Item{
+		{Kind: proto.ChatUser, Text: "hazlo"},
+		{Kind: proto.ChatTool, Title: "Bash(ls)"},
+		{Kind: proto.ChatReasoning, Text: "pienso"},
+	}
+	if title, ok := session.HiddenTail(items); !ok || title != "Bash(ls)" {
+		t.Errorf("tail %q %v", title, ok)
+	}
+	items = append(items, session.Item{Kind: proto.ChatAgent, Text: "hecho"})
+	if _, ok := session.HiddenTail(items); ok {
+		t.Error("tail after shown prose")
+	}
+	if session.ToolItem(session.Item{Kind: proto.ChatAgent}) || !session.ToolItem(session.Item{Kind: proto.ChatSystem}) {
+		t.Error("ToolItem kinds")
+	}
+}

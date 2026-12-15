@@ -62,6 +62,11 @@ type Settings struct {
 	// ChatLineHeight is the line spacing of the chat prose: ChatLineCompact,
 	// ChatLineNormal ("" = default) or ChatLineWide.
 	ChatLineHeight string `json:"chat_line_height,omitempty"`
+	// ChatHideTools makes every chat start with tool calls, reasoning and
+	// status notes hidden (only prompts, agent prose and code blocks shown);
+	// false = shown, the default. Each session view can override it from its
+	// "Más acciones" menu without changing this.
+	ChatHideTools bool `json:"chat_hide_tools,omitempty"`
 }
 
 // TeamViewAll is the TeamBoardViews value of the whole-team board (team

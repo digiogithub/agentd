@@ -199,7 +199,8 @@ func (v *View) schemes(c *ui.Context, t *kit.Tokens, s app.Settings) {
 }
 
 // chatFont sets the chat view's default text size, font and line spacing
-// (the chat's "Texto del chat" menu changes the same settings).
+// (the chat's "Texto del chat" menu changes the same settings) and whether
+// chats start with tool calls hidden.
 func (v *View) chatFont(c *ui.Context, t *kit.Tokens, s app.Settings) {
 	group(c, t, func() {
 		ui.Row(c).MinHeight(60).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -230,6 +231,8 @@ func (v *View) chatFont(c *ui.Context, t *kit.Tokens, s app.Settings) {
 				}
 			}
 		})
+		v.toggle(c, t, "chathidetools", "Ocultar herramientas", "Los chats muestran solo tus mensajes, el texto del agente y los bloques de código; cada chat puede mostrarlas desde su menú «Más acciones»",
+			s.ChatHideTools, func(s *app.Settings, on bool) { s.ChatHideTools = on })
 		ui.Column(c).Padding(10, 14).Gap(8).Children(func() {
 			ui.Text(c, "Interlineado").FontSize(14.5)
 			sel := slices.Index(app.ChatLineHeights, s.ChatLineHeightOrDefault())

@@ -48,6 +48,7 @@ type View struct {
 	sel         [2]int // composer selection of the last frame (runes)
 	caret       int    // caret offset to restore after Ctrl+Enter (-1 = none)
 	expanded    map[string]bool
+	showTools   *bool           // tool cards shown in this view (nil = Settings.ChatHideTools)
 	asText      map[string]bool // code blocks shown as normal text (codeblock.go)
 	scroll      ui.ScrollState
 	md          *markdown.Options // chat markup options (markdownOpts)
@@ -227,16 +228,22 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 			} else if s.Source == backend.SourceAgentd {
 				v.fontMenu(c)
 				mail := v.a.Live.Allows(s.HostID, backend.CapMailbox)
-				if operate || mail {
-					kit.IconButton(c.Key("more"), kit.IconMore, "Más acciones").Menu(func(m *ui.Menu) {
-						if operate && m.Item("Interrumpir").Chosen() {
-							v.interrupt(s)
-						}
-						if mail && m.Item("Ver buzón del host").Chosen() {
-							v.a.Navigate("/mailbox/" + s.HostID)
-						}
-					})
-				}
+				kit.IconButton(c.Key("more"), kit.IconMore, "Más acciones").Menu(func(m *ui.Menu) {
+					if operate && m.Item("Interrumpir").Chosen() {
+						v.interrupt(s)
+					}
+					if mail && m.Item("Ver buzón del host").Chosen() {
+						v.a.Navigate("/mailbox/" + s.HostID)
+					}
+					if operate || mail {
+						m.Separator()
+					}
+					show := v.toolsShown()
+					if m.Item("Mostrar herramientas").Checked(show).Chosen() {
+						show = !show
+						v.showTools = &show
+					}
+				})
 			}
 		})
 		if s.Source == backend.SourceAgentd {

@@ -128,3 +128,16 @@ func TestTeamPendingToggleAndConfigLink(t *testing.T) {
 		t.Errorf("path %q", p)
 	}
 }
+
+func TestHideToolsSetting(t *testing.T) {
+	e := apptest.New(t, "/settings", 1400, 3200)
+	e.Has("Ocultar herramientas")
+	e.Click("Ocultar herramientas")
+	if !e.A.Prefs.Get().ChatHideTools {
+		t.Error("ChatHideTools not saved")
+	}
+	e.Click("Ocultar herramientas")
+	if e.A.Prefs.Get().ChatHideTools {
+		t.Error("ChatHideTools not cleared")
+	}
+}

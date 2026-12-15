@@ -72,6 +72,13 @@ Regular + Bold TTFs) and line spacing (`chat_line_height`: `compact` | `normal` 
 scale of the agent prose line height 1.5, the user messages' 1.45 and the paragraph gaps). Unknown values
 fall back to `sans` / `normal`.
 
+Hidden tools (`app/session/chat.go`): with `chat_hide_tools` (Ajustes > Vista chat > "Ocultar herramientas",
+default off) every chat starts showing only user prompts and agent prose with its code blocks; tool calls,
+reasoning and status notes (`session.ToolItem`) are left out. While the agent works and the chat ends in
+hidden entries, one muted spinner row names the last hidden tool call (`session.HiddenTail`). Each session view
+overrides the default from "Más acciones" > "Mostrar herramientas" (memory only, never saved); that menu is
+there for every agentd chat, view-only relay devices included.
+
 ## Panel
 
 `app/panel` (first sidebar entry, badge = items needing attention on every host): one screen built from
