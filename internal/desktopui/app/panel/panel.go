@@ -61,6 +61,8 @@ type View struct {
 	expanded map[string]bool
 	// bl is the Backlog section (notes, dialogs).
 	bl backlogUI
+	// tmsg is the team message cards.
+	tmsg teamMsgUI
 	// tm is the Equipo view.
 	tm teamUI
 	// askErr is the inline error of an ask card; askFwd the cards whose
@@ -278,9 +280,10 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 	asks := AskItems(v.a.Live, v.host)
 	reqs := GroupRequestItems(v.a.Live, v.host)
 	access := app.AccessRequests(v.a.Live, v.host)
+	tmsgs := TeamMessageItems(v.a.Live, v.host)
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(0, 24, 24, 24).Gap(18).Children(func() {
 		ui.Grid(c).Columns(4).Gap(12).Children(func() {
-			tile(c, t, len(m.Items)+len(asks)+len(reqs)+len(access), "Esperan tu respuesta", t.Waiting, true)
+			tile(c, t, len(m.Items)+len(asks)+len(reqs)+len(access)+len(tmsgs), "Esperan tu respuesta", t.Waiting, true)
 			tile(c, t, counts.InProgress, "Tareas en curso", t.Working, false)
 			tile(c, t, counts.Pending, "Pendientes", t.Text, false)
 			tile(c, t, counts.DoneToday, "Hechas hoy", t.SuccessText, false)
@@ -288,11 +291,14 @@ func (v *View) byAgent(c *ui.Context, t *kit.Tokens, m Model, now time.Time) {
 		attention := func() {
 			ui.Column(c).Gap(12).Children(func() {
 				kit.SectionLabel(c, "Necesita tu atención", t.Muted)
-				if len(m.Items) == 0 && len(asks) == 0 && len(reqs) == 0 && len(access) == 0 {
+				if len(m.Items) == 0 && len(asks) == 0 && len(reqs) == 0 && len(access) == 0 && len(tmsgs) == 0 {
 					ui.Text(c, "Nada pendiente: ningún agente espera tu respuesta.").FontSize(13).TextColor(t.Muted)
 				}
 				for _, it := range asks {
 					v.askCard(c.Key(it.Key()), t, it, now)
+				}
+				for _, it := range tmsgs {
+					v.teamMessageCard(c.Key(it.Key()), t, it, now)
 				}
 				for _, it := range reqs {
 					v.groupRequestCard(c.Key(it.Key()), t, it, now)

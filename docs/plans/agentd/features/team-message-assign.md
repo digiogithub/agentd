@@ -1,6 +1,15 @@
+---
+created_at: 2026-12-16T11:07:01.188616082Z
+updated_at: 2026-12-16T11:16:30.115094493Z
+tags:
+    - agentd
+    - feature
+    - team
+importance: 0.5
+---
 # Assign @user team messages to an agent (AGED-US-0080)
 
-Links: [[agentd/plans/team-agents-assign_plan]] (section C), [[docs/design/team-channels.md]] §8, §9.
+Links: [[agentd/plans/team-agents-assign_plan]] (section C), [[docs/design/team-channels.md]] §8, §9. Commit a9a4753 (2026-12-16).
 
 ## What changed
 A message sent to a person (`team:<t>/@user`) used to sit in the human mailbox with no way to act on it. Now it notifies
@@ -23,4 +32,4 @@ User request (2026-12-16): a message to a person must notify and be assignable t
 ## Verification
 `go test -race` of hub, mailbox, daemon (two real daemons + hub: message arrives, board lists it, assign to a not-joined session,
 notice typed, reply reaches the poster mapped to its message, dismiss, permissions, relay gate, project-memory channels),
-config, notify, client, cmd/agentd; `go vet ./...`, gofmt.
+config, notify, client, cmd/agentd; `go vet ./...`, gofmt. Full `go test -race ./...` green at the commit.

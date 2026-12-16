@@ -381,3 +381,47 @@ func TestNotifierTeamAsks(t *testing.T) {
 		t.Errorf("silenced notifications sent: %q", sh.sent)
 	}
 }
+
+func TestNotifierTeamMessages(t *testing.T) {
+	a := NewContext(context.Background(), nil, nil)
+	sh := &fakeShell{}
+	a.SetShell(sh)
+	n := StartNotifier(a)
+	n.Now = time.Now
+	msg := func(id int64, user string) proto.BoardTeamMessage {
+		return proto.BoardTeamMessage{ID: id, Team: "acme", FromUser: user, Body: "hola"}
+	}
+	board := func(ms ...proto.BoardTeamMessage) []backend.HostBoard {
+		return []backend.HostBoard{{HostID: "h", Board: proto.BoardResult{Sessions: []proto.BoardSession{}, TeamMessages: ms}}}
+	}
+	var prev []backend.HostBoard
+	emit := func(next []backend.HostBoard) {
+		for _, fn := range a.Live.OnBoards {
+			fn(prev, next)
+		}
+		prev = next
+	}
+	emit(board(msg(1, "ana"))) // first board: baseline
+	emit(board(msg(1, "ana")))
+	if len(sh.sent) != 0 {
+		t.Fatalf("baseline notified: %q", sh.sent)
+	}
+	emit(board(msg(1, "ana"), msg(2, "beto")))
+	if len(sh.sent) != 1 || sh.sent[0] != "Mensaje de equipo|beto te escribe en acme" {
+		t.Fatalf("sent %q", sh.sent)
+	}
+	qd := &QueueDispatcher{}
+	a.SetDispatcher(qd)
+	sh.clicks[0]()
+	qd.Drain()
+	if got := a.Router.Location(); got != PanelPath {
+		t.Errorf("click opened %q, want the Panel", got)
+	}
+	// Answered ones are not new; the setting off silences.
+	emit(board(msg(2, "beto")))
+	_ = a.Prefs.Update(func(st *Settings) { st.NotifyQuestion = false })
+	emit(board(msg(2, "beto"), msg(3, "carla")))
+	if len(sh.sent) != 1 {
+		t.Errorf("silenced notification sent: %q", sh.sent)
+	}
+}

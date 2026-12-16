@@ -596,6 +596,24 @@ type Backend interface {
 	// TeamAskForward re-opens an ask (as its owner) to another reviewer: to is
 	// "@user" or "area:<area>".
 	TeamAskForward(ctx context.Context, hostID, teamName, ask, to string) (*proto.TeamAskResult, error)
+	// TeamMessageAssign assigns an unread team message of the host's human
+	// mailbox (HostBoard.Board.TeamMessages) to a running agentd session
+	// (op team_message_assign): the daemon joins the session to the message's
+	// team when it is not (channels = the ones to join; empty = the project
+	// memory's) and types the message into it. TeamMessageDismiss marks it
+	// read without assigning it. Relay devices need CapOperate and CapTeam; a
+	// daemon without the ops answers an error with proto.CodeInvalid or
+	// CodeForbidden (hide the feature, never toast).
+	TeamMessageAssign(ctx context.Context, hostID string, id int64, session string, channels []string) (*proto.TeamMessageAssignResult, error)
+	TeamMessageDismiss(ctx context.Context, hostID string, id int64) error
+	// Project team memory (ops team_projects, team_project_set,
+	// team_project_forget; team "" = every team): the project directories
+	// whose new agents are offered the team they had.
+	TeamProjects(ctx context.Context, hostID, team string) ([]proto.TeamProject, error)
+	TeamProjectSet(ctx context.Context, hostID, dir string, remember bool) (*proto.TeamProject, error)
+	TeamProjectForget(ctx context.Context, hostID, dir string) error
+	// TeamAgents lists the agents joined to a team (op team_agents).
+	TeamAgents(ctx context.Context, hostID, team string) (*proto.TeamAgentsResult, error)
 	// WatchTeams streams the teams linked on every host whose daemon is up,
 	// refreshed on team.status / team.roster events. With boards the team
 	// boards are fetched too (debounced, with since_digest, on team.board /

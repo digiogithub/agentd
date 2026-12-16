@@ -271,6 +271,18 @@ inline on the card. Relay devices need `CapOperate` + `CapTeam`. `AttentionCount
 per host/team/ask); the notifier (`Live.OnTeams`, `Settings.NotifyQuestion`) announces new ones after the baseline.
 Fake: `SeedTeamAsk`, `FailTeamAsk`, `TeamAskCalls` (the fake never signs).
 
+## Mensajes de equipo y proyectos recordados (AGED-US-0081)
+
+`backend.Backend.TeamMessageAssign / TeamMessageDismiss` (ops `team_message_assign` / `team_message_dismiss`),
+`TeamProjects / TeamProjectSet / TeamProjectForget` and `TeamAgents`. The unread team messages of the user's human
+mailbox arrive in `HostBoard.Board.TeamMessages` (op board). **Panel and Preguntas window** (`app/panel/teammsg.go`): a
+`Mensaje de equipo` card per message (text labelled as another person's), `Asignar a` selector (agentd sessions of the
+host, those already in the team first), channel pills only when the agent is not in the team (default = the remembered
+project of its directory, sent as no channels so the daemon applies group and caps too), `Asignar` / `Descartar`.
+Counted by `AttentionCount`; the notifier says `Mensaje de equipo` (`<user> te escribe en <team>`). **Equipo page**
+(`app/teams/projects.go`): `PROYECTOS RECORDADOS` with `Recordar` and `Olvidar`. An older daemon (unknown op /
+forbidden) = no section, no toast. Fake: `SeedTeamMessage`, `SeedQuestion`, `MessageAssignCalls`, `ProjectCalls`.
+
 ## Grupos de equipo (backend; design team-channels §18)
 
 `backend.Backend.TeamGroups / TeamGroupCreate / TeamGroupJoin / TeamGroupLeave / TeamGroupApprove`. `core` fetches the

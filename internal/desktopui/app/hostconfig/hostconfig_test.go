@@ -144,7 +144,7 @@ func TestCredentialsDropAndSave(t *testing.T) {
 	if args.Push == nil || !bytes.Equal(args.PushCredentials, []byte(goodSA)) || args.Relay != nil {
 		t.Fatalf("push save %+v", args.Push)
 	}
-	if len(args.Push.On) != 1 || args.Push.On[0] != "permission" || args.Push.Debounce != "30s" {
+	if len(args.Push.On) != 2 || args.Push.On[0] != "permission" || args.Push.On[1] != "team_direct" || args.Push.Debounce != "30s" {
 		t.Errorf("push section %+v", *args.Push)
 	}
 	e.Has("Credenciales válidas · proyecto demo-fcm", "Hay cambios sin aplicar")

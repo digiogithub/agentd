@@ -382,6 +382,24 @@ func (f *fakeDaemon) serve(c net.Conn) {
 			default:
 				resp, _ = proto.OKResponse(proto.TeamOutboxReviewResult{ID: 7, TeamState: "pending"})
 			}
+		case proto.OpTeamMessageAssign, proto.OpTeamMessageDismiss, proto.OpTeamProjects, proto.OpTeamProjectSet, proto.OpTeamProjectForget, proto.OpTeamAgents:
+			f.mu.Lock()
+			f.teamOps = append(f.teamOps, req.Op+" "+string(req.Args))
+			f.mu.Unlock()
+			switch req.Op {
+			case proto.OpTeamMessageAssign:
+				resp, _ = proto.OKResponse(proto.TeamMessageAssignResult{ID: 5, Session: "a@p", Joined: true, Channels: []string{"general"}})
+			case proto.OpTeamMessageDismiss:
+				resp, _ = proto.OKResponse(proto.TeamMessageDismissResult{ID: 5})
+			case proto.OpTeamProjects:
+				resp, _ = proto.OKResponse(proto.TeamProjectsResult{Projects: []proto.TeamProject{{Dir: "/home/j/app", Team: "acme", Channels: []string{"general"}, Remember: true}}})
+			case proto.OpTeamProjectSet:
+				resp, _ = proto.OKResponse(proto.TeamProject{Dir: "/home/j/app", Team: "acme", Remember: false})
+			case proto.OpTeamProjectForget:
+				resp, _ = proto.OKResponse(proto.TeamProjectForgetResult{Dir: "/home/j/app"})
+			default:
+				resp, _ = proto.OKResponse(proto.TeamAgentsResult{Team: "acme", Agents: []proto.TeamAgent{{User: "beto", Session: "api"}}})
+			}
 		case proto.OpTeamStatus, proto.OpTeamMembers, proto.OpTeamPending, proto.OpTeamInvite, proto.OpTeamRosterPropose,
 			proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamJoinLink:
 			f.mu.Lock()

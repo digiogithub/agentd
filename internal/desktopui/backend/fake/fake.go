@@ -68,6 +68,7 @@ type Fake struct {
 	teamBoard     teamBoardState
 	teamAdmin     *ecdsa.PrivateKey
 	cfg           configState
+	assign        assignState
 
 	hostSubs  []chan []backend.HostStatus
 	sessSubs  []chan []backend.Session
@@ -105,6 +106,7 @@ func New() *Fake {
 	f.seedTeams()
 	f.seedTeamBoards(now)
 	f.seedGroups()
+	f.seedAssign(now)
 	f.syncAllRosterChannelsLocked()
 	return f
 }

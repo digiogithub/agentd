@@ -169,7 +169,7 @@ func Collect(l *app.Live, hostID string) Model {
 func AttentionCount(a *app.Context) int {
 	items := Collect(a.Live, "").Items
 	return len(items) + MyBlocked(a.Live, items) + len(AskItems(a.Live, "")) + len(GroupRequestItems(a.Live, "")) +
-		len(app.AccessRequests(a.Live, ""))
+		len(app.AccessRequests(a.Live, "")) + len(TeamMessageItems(a.Live, ""))
 }
 
 // Counts are the summary tiles.

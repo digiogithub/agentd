@@ -40,7 +40,7 @@ func (h *fakeHost) ShowQuestionsAtOrb(bool) {
 
 func TestQuestionsListsOnlyDecisions(t *testing.T) {
 	e := newPanel(t)
-	qs, asks := panel.Questions(e.A.Live)
+	qs, asks, _ := panel.Questions(e.A.Live)
 	// The seed also has two menus and a blocked task: none of them is a question.
 	if len(qs) != 1 || len(asks) != 0 || panel.QuestionCount(e.A.Live) != 1 {
 		t.Fatalf("questions %d asks %d", len(qs), len(asks))
@@ -174,7 +174,7 @@ func TestOrbClickOpensWindowAndAnsweringAllHidesBoth(t *testing.T) {
 		t.Fatalf("click did not open the window at the orb: %v", h.shown)
 	}
 	// Answer everything: orb and window go away.
-	qs, _ := panel.Questions(e.A.Live)
+	qs, _, _ := panel.Questions(e.A.Live)
 	for _, it := range qs {
 		if _, err := e.A.Backend.Reply(e.A.Ctx, it.Agent.Session.HostID, it.Question.ID, "ok", false); err != nil {
 			t.Fatal(err)

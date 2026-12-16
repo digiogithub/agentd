@@ -26,7 +26,7 @@ type configState struct {
 
 // configOptions are the accepted values a daemon reports.
 var configOptions = proto.ConfigOptions{
-	PushReasons:  []string{"question", "permission", "waiting", "blocked", "exited", "turn_done", "team_ask", "team_confirm", "team_group_request", "team_lease"},
+	PushReasons:  []string{"question", "permission", "waiting", "blocked", "exited", "turn_done", "team_ask", "team_confirm", "team_group_request", "team_lease", "team_direct"},
 	AndroidModes: []string{"notification", "data"},
 	RelayScopes:  []string{backend.ScopeView, backend.ScopeOperate, backend.ScopeAdmin},
 	Delivery:     []string{"mentions", "digest", "all"},
@@ -59,7 +59,7 @@ func (f *Fake) configLocked(hostID string) (*proto.ConfigView, error) {
 		Relay: proto.ConfigRelay{Enabled: true, URL: "wss://relay.example.net", Label: hostID, MaxScope: backend.ScopeOperate,
 			MaxDevices: 16, JoinTokenFile: "~/.config/agentd/relay-join-token", JoinTokenFileOK: true},
 		Push: proto.ConfigPush{Enabled: false, CredentialsFile: "~/.config/agentd/fcm-service-account.json",
-			On: []string{"question", "permission"}, Debounce: "30s", AndroidMode: "notification",
+			On: []string{"question", "permission", "team_direct"}, Debounce: "30s", AndroidMode: "notification",
 			CredentialsErr: "credentials file not found"},
 		Teams:    map[string]proto.ConfigTeam{},
 		CanApply: h.st.Host.Relay == nil,

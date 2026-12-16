@@ -518,6 +518,7 @@ var pushReasonLabels = map[string]string{
 	"team_confirm":       "Respuesta de equipo para confirmar",
 	"team_group_request": "Solicitud de grupo",
 	"team_lease":         "Recurso compartido escalado",
+	"team_direct":        "Mensaje directo de equipo",
 }
 
 // PushReasonLabel names a push reason in the UI.

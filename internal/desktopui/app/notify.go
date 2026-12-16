@@ -70,6 +70,9 @@ func (n *Notifier) onBoards(prev, next []backend.HostBoard) {
 			before[s.Name] = s
 		}
 		host := n.a.Live.HostName(b.HostID)
+		if set.NotifyQuestion {
+			n.onTeamMessages(p, b, host)
+		}
 		for _, s := range b.Board.Sessions {
 			key := BoardSessionKey(b.HostID, s.Name)
 			if set.IsMuted(key, now) {
@@ -103,6 +106,23 @@ func (n *Notifier) onBoards(prev, next []backend.HostBoard) {
 				}
 			}
 		}
+	}
+}
+
+// onTeamMessages notifies the team messages that were not on the host's
+// board before ("Mensaje de equipo"); a click opens the Panel, where the
+// message is assigned to an agent.
+func (n *Notifier) onTeamMessages(p, b backend.HostBoard, host string) {
+	was := map[int64]bool{}
+	for _, m := range p.Board.TeamMessages {
+		was[m.ID] = true
+	}
+	for _, m := range b.Board.TeamMessages {
+		if was[m.ID] {
+			continue
+		}
+		n.sendPanel(fmt.Sprintf("team-msg:%s/%d", b.HostID, m.ID), withHost("Mensaje de equipo", host),
+			m.FromUser+" te escribe en "+m.Team)
 	}
 }
 

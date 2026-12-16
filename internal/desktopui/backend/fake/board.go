@@ -110,6 +110,12 @@ func (f *Fake) boardSnapshot() []backend.HostBoard {
 			b.Sessions = append(b.Sessions, bs)
 			fmt.Fprintf(&sig, "%s:%s:%d:%d;", bs.Name, bs.Status, len(bs.Tasks), len(bs.Questions))
 		}
+		if owner {
+			b.TeamMessages = f.teamMessagesLocked(h.st.Host.ID)
+			for _, m := range b.TeamMessages {
+				fmt.Fprintf(&sig, "m%d;", m.ID)
+			}
+		}
 		b.Digest = fmt.Sprintf("d%x", len(sig.String()))
 		hb := backend.HostBoard{HostID: h.st.Host.ID, Board: b, Updated: now}
 		hb.Notes, hb.NotesErr = f.notesBoard(h.st.Host)

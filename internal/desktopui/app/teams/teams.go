@@ -63,6 +63,10 @@ type teamView struct {
 	reviewing map[int64]bool
 	// groups are the team's groups and my part (nil: a daemon without them).
 	groups *proto.TeamGroupsResult
+	// projects are the remembered project directories of the team;
+	// projectsOK is false for a daemon without the op.
+	projects   []proto.TeamProject
+	projectsOK bool
 }
 
 // hostTeams is the team list of one host.
@@ -87,6 +91,7 @@ const (
 	dGroup
 	dPromote
 	dUnlink
+	dForget
 )
 
 // dialogState is the one open dialog.
@@ -233,6 +238,10 @@ func (v *View) load(hostID string) {
 			// Groups: best effort, an older daemon (or a device without access) has none.
 			if gr, e := a.Backend.TeamGroups(ctx, hostID, st.Team); e == nil {
 				tv.groups = gr
+			}
+			// Remembered projects: best effort too.
+			if ps, e := a.Backend.TeamProjects(ctx, hostID, st.Team); e == nil {
+				tv.projects, tv.projectsOK = ps, true
 			}
 			tv.reviewing = map[int64]bool{}
 			list = append(list, tv)
@@ -496,6 +505,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 			v.membersTable(c, t, h, tv)
 			v.groupsSection(c, t, h, tv)
 			v.channelsSection(c, t, h, tv, isAdmin)
+			v.projectsSection(c, t, h, tv)
 		} else if tv.rosterErr != "" {
 			ui.Text(c, "Sin roster: "+tv.rosterErr).FontSize(12).TextColor(t.Muted).Padding(4, 14, 12, 14)
 		}
@@ -840,6 +850,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.promoteDialog(c, t, d, &open)
 	case dUnlink:
 		v.unlinkDialog(c, t, d, &open)
+	case dForget:
+		v.forgetDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil

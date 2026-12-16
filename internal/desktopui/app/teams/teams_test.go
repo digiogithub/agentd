@@ -673,3 +673,46 @@ func TestUnlink(t *testing.T) {
 		t.Fatalf("not unlinked: %+v", e.F.TeamCalls())
 	}
 }
+
+func TestRememberedProjectsToggleAndForget(t *testing.T) {
+	e := open(t, adminSeed)
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("PROYECTOS RECORDADOS") }) {
+		t.Fatalf("no projects section; texts %q", e.UI.Texts())
+	}
+	e.Has("~/src/webapp", "grupo backend · #backend", "Último agente: claude@webapp",
+		"Los agentes nuevos de este proyecto se unen al equipo sin preguntar.")
+	e.Click("Recordar ~/src/webapp: unirse sin preguntar")
+	if !e.Eventually(3*time.Second, func() bool {
+		c := e.F.ProjectCalls()
+		return len(c) == 1 && c[0] == (fake.ProjectCall{HostID: "estudio", Dir: "~/src/webapp", Op: "set", Remember: false})
+	}) {
+		t.Fatalf("calls %+v", e.F.ProjectCalls())
+	}
+	if !e.Eventually(3*time.Second, func() bool {
+		return e.UI.HasText("Los agentes nuevos de este proyecto preguntan si se unen al equipo.")
+	}) {
+		t.Fatalf("toggle not reloaded; texts %q", e.UI.Texts())
+	}
+	e.Click("Olvidar el proyecto ~/src/webapp")
+	e.Has("Olvidar el proyecto")
+	e.Click("Confirmar olvidar el proyecto")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Ningún proyecto recordado") }) {
+		t.Fatalf("project still listed; texts %q", e.UI.Texts())
+	}
+	if c := e.F.ProjectCalls(); len(c) != 2 || c[1].Op != "forget" || c[1].Dir != "~/src/webapp" {
+		t.Errorf("calls %+v", c)
+	}
+}
+
+func TestProjectsSectionHiddenOnOlderDaemon(t *testing.T) {
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		adminSeed(e, info)
+		e.F.SetAssignUnsupported(true)
+	})
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("CANALES") }) {
+		t.Fatalf("page not loaded; texts %q", e.UI.Texts())
+	}
+	if e.UI.HasText("PROYECTOS RECORDADOS") {
+		t.Error("projects section shown without the op")
+	}
+}

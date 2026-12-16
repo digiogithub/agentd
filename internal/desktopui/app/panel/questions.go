@@ -19,20 +19,20 @@ import (
 
 // Questions are the open mailbox questions of every host (Panel items of
 // kind ItemQuestion, oldest first) and the team asks waiting for me.
-func Questions(l *app.Live) ([]Item, []AskItem) {
+func Questions(l *app.Live) ([]Item, []AskItem, []TeamMessageItem) {
 	var qs []Item
 	for _, it := range Collect(l, "").Items {
 		if it.Kind == ItemQuestion {
 			qs = append(qs, it)
 		}
 	}
-	return qs, AskItems(l, "")
+	return qs, AskItems(l, ""), TeamMessageItems(l, "")
 }
 
 // QuestionCount is how many decisions the Preguntas window lists.
 func QuestionCount(l *app.Live) int {
-	qs, asks := Questions(l)
-	return len(qs) + len(asks)
+	qs, asks, msgs := Questions(l)
+	return len(qs) + len(asks) + len(msgs)
 }
 
 // QuestionsView is the content of the Preguntas window (UI thread only).
@@ -51,7 +51,7 @@ func (q *QuestionsView) Build(c *ui.Context) {
 	set := a.Prefs.Get()
 	t := kit.Apply(c, set.Theme, set.DarkScheme, set.LightScheme)
 	a.Toasts.Flush(c)
-	qs, asks := Questions(a.Live)
+	qs, asks, msgs := Questions(a.Live)
 	now := q.v.Now()
 	host, _ := a.ShellHost().(app.QuestionsHost)
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Background(t.Bg).Children(func() {
@@ -59,7 +59,7 @@ func (q *QuestionsView) Build(c *ui.Context) {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, "Preguntas").FontSize(16).FontWeight(600).Level(1)
 				sub := "Nada pendiente"
-				if n := len(qs) + len(asks); n > 0 {
+				if n := len(qs) + len(asks) + len(msgs); n > 0 {
 					sub = app.Plural(n, "decisión pendiente", "decisiones pendientes")
 				}
 				ui.Text(c, sub).FontSize(12).TextColor(t.Muted)
@@ -74,7 +74,7 @@ func (q *QuestionsView) Build(c *ui.Context) {
 		})
 		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Padding(12, 14, 14, 14).Children(func() {
 			ui.Column(c).Gap(12).FillWidth().Children(func() {
-				if len(qs)+len(asks) == 0 {
+				if len(qs)+len(asks)+len(msgs) == 0 {
 					kit.EmptyState(c, kit.IconCheck, "Sin preguntas pendientes", "Cuando un agente te pregunte algo aparecerá aquí.")
 					return
 				}
@@ -84,6 +84,9 @@ func (q *QuestionsView) Build(c *ui.Context) {
 				}
 				for _, it := range asks {
 					q.v.askCard(c.Key(it.Key()), t, it, now)
+				}
+				for _, it := range msgs {
+					q.v.teamMessageCard(c.Key(it.Key()), t, it, now)
 				}
 			})
 		})
@@ -205,8 +208,8 @@ func (w *QuestionsWindow) refresh() {
 	if !ok {
 		return
 	}
-	qs, asks := Questions(a.Live)
-	n := len(qs) + len(asks)
+	qs, asks, msgs := Questions(a.Live)
+	n := len(qs) + len(asks) + len(msgs)
 	host.SetQuestionCount(n)
 	keys := map[string]bool{}
 	var fresh bool
@@ -219,6 +222,12 @@ func (w *QuestionsWindow) refresh() {
 		}
 	}
 	for _, it := range asks {
+		keys[it.Key()] = true
+		if !w.known[it.Key()] {
+			fresh = true
+		}
+	}
+	for _, it := range msgs {
 		keys[it.Key()] = true
 		if !w.known[it.Key()] {
 			fresh = true
