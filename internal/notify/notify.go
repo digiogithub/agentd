@@ -34,6 +34,8 @@ const (
 	Blocked  = "blocked"
 	TurnDone = "turn_done"
 	Exited   = "exited"
+	// TeamDirect: a team member wrote to the human (team:<t>/@user).
+	TeamDirect = "team_direct"
 )
 
 const (
@@ -63,6 +65,9 @@ type Event struct {
 	// Text is agent-written text (a question or task title). It is sanitized
 	// and capped, and only sent when IncludePreview is on.
 	Text string
+	// User and Team name the sender and the team of a TeamDirect event (names
+	// of the roster, never message text).
+	User, Team string
 }
 
 // Config configures a Notifier. Zero values pick the defaults.
@@ -183,7 +188,7 @@ func (n *Notifier) Offer(ev Event) {
 	if ev.At.IsZero() {
 		ev.At = now.UTC()
 	}
-	key := ev.Session + "\x00" + ev.Reason
+	key := ev.Session + "\x00" + ev.User + "\x00" + ev.Reason
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if d := n.cfg.Debounce; d > 0 {
@@ -324,6 +329,8 @@ func Message(e Event) string {
 		return subject(e) + " finished its turn"
 	case Question:
 		return subject(e) + " asked you a question"
+	case TeamDirect:
+		return e.User + " wrote to you in team " + e.Team
 	case Blocked:
 		if e.Session == "" {
 			return "a task is blocked"
@@ -346,6 +353,8 @@ type Payload struct {
 	At       string `json:"at"`
 	Link     string `json:"link"`
 	Preview  string `json:"preview,omitempty"`
+	User     string `json:"user,omitempty"`
+	Team     string `json:"team,omitempty"`
 }
 
 func (n *Notifier) send(ctx context.Context, j job, preview string) (retry bool, err error) {
@@ -373,6 +382,8 @@ func (n *Notifier) send(ctx context.Context, j job, preview string) (retry bool,
 		switch {
 		case e.Reason == Question:
 			tags, prio = "question", "4"
+		case e.Reason == TeamDirect:
+			tags, prio = "speech_balloon", "4"
 		case e.Reason == Blocked:
 			tags, prio = "no_entry", "4"
 		case e.Reason == TurnDone:
@@ -389,7 +400,7 @@ func (n *Notifier) send(ctx context.Context, j job, preview string) (retry bool,
 		}
 	} else {
 		body, _ := json.Marshal(Payload{Host: n.host, Session: e.Session, Reason: e.Reason, Status: e.Status,
-			ExitCode: e.Exit, At: e.At.UTC().Format(time.RFC3339), Link: n.link(e.Session), Preview: preview})
+			ExitCode: e.Exit, At: e.At.UTC().Format(time.RFC3339), Link: n.link(e.Session), Preview: preview, User: e.User, Team: e.Team})
 		req, err = http.NewRequestWithContext(cctx, http.MethodPost, n.cfg.WebhookURL, bytes.NewReader(body))
 		if err != nil {
 			return false, errors.New("bad webhook request")

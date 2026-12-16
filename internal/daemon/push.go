@@ -375,7 +375,13 @@ func (s *Server) pushEventJob(ev proto.Event) (pushJob, bool) {
 			To   string `json:"to"`
 			Kind string `json:"kind"`
 		}
-		if json.Unmarshal(ev.Data, &m) != nil || m.Kind != "question" || !strings.HasPrefix(m.To, "human:") {
+		if json.Unmarshal(ev.Data, &m) != nil || !strings.HasPrefix(m.To, "human:") {
+			return j, false
+		}
+		if m.Kind == "" {
+			return s.pushTeamDirectJob(ev) // teamdirect_push.go
+		}
+		if m.Kind != "question" {
 			return j, false
 		}
 		j.session, j.reason, j.messageID = m.From, notify.Question, m.ID
@@ -470,6 +476,9 @@ func (d *daemonPush) tag(session, reason string) string {
 // a "resolved" job is data only, normal priority, with "resolves" and the tag
 // of the push it withdraws.
 func (d *daemonPush) pushMessage(j pushJob, e push.Entry) push.Message {
+	if j.reason == proto.PushTeamDirect || j.resolves == proto.PushTeamDirect {
+		return d.teamDirectFCM(j, e) // teamdirect_push.go
+	}
 	if j.lease != "" {
 		return d.teamLeaseMessage(j, e) // teamlease_push.go
 	}

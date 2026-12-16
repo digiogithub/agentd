@@ -36,6 +36,9 @@ type BoardSession struct {
 type BoardResult struct {
 	Sessions    []BoardSession `json:"sessions"`
 	UnreadHuman int            `json:"unread_human"`
-	Digest      string         `json:"digest"`
-	NotModified bool           `json:"not_modified,omitempty"`
+	// TeamMessages: unread team messages of the caller's human mailbox
+	// (owner callers only), oldest first, at most MaxBoardTeamMessages.
+	TeamMessages []BoardTeamMessage `json:"team_messages,omitempty"`
+	Digest       string             `json:"digest"`
+	NotModified  bool               `json:"not_modified,omitempty"`
 }

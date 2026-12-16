@@ -256,7 +256,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/relayclient` | Go client side: `Pair` (redeem an invite), `Connect`, `Dialer` (one reconnecting tunnel per host, `Dial` = one daemon connection) | relaywire |
 | `internal/notify` | ntfy / webhook notification sinks (AGED-US-0044): `Event`, `Notifier` (`Offer` never blocks; bounded queue 256 drop-oldest, one worker, 10 s timeout, 3 retries on 429/5xx/network, no redirects, debounce per session+reason, HMAC `X-Agentd-Signature`), `Payload`, `CleanText`; never logs URLs, secrets or bodies | stdlib only |
 | `internal/push` | FCM push (plan `docs/plans/agentd/push-fcm_plan.md`): service account `Credentials`, `TokenSource` (RS256 JWT bearer grant, cached, refresh on 401), `Client.Send` (FCM HTTP v1; `ErrUnregistered`, retryable 429/5xx/network 3 tries, no redirects, 10 s, capped reads), `Store` (`$STATE/push/tokens.json`, 32 tokens max); never logs tokens, keys or payload text | stdlib only |
-| `internal/mailbox` | Message store: send, inbox, get, state transitions, replies, purge/vacuum, work queues (`Claim`, `QueueItems`, `Queues`), listing digests (`Digest`, `InboxDigest`, `QueueDigest`); team channels: schema v5/v6 columns `origin`, `gid`, `team_state`, `channel` and table `team_outbox` (`team.go`: outbound `pending\|review\|sent\|failed`, backoff, inbound dedupe on `gid`), ask records and the `team_answer` reply (`teamask.go`), `team_notice` messages (`teamnotice.go`) | sqlite |
+| `internal/mailbox` | Message store: send, inbox, `Reassign`/`TeamMessagesFor` (assigning @user team messages, `teamassign.go`), get, state transitions, replies, purge/vacuum, work queues (`Claim`, `QueueItems`, `Queues`), listing digests (`Digest`, `InboxDigest`, `QueueDigest`); team channels: schema v5/v6 columns `origin`, `gid`, `team_state`, `channel` and table `team_outbox` (`team.go`: outbound `pending\|review\|sent\|failed`, backoff, inbound dedupe on `gid`), ask records and the `team_answer` reply (`teamask.go`), `team_notice` messages (`teamnotice.go`) | sqlite |
 | `internal/backlog` | Backlog notes store (plan `docs/plans/agentd/backlog-notes_plan.md`): `$STATE/backlog.db` (SQLite WAL, 0600, schema versioned), `Add/Get/Update/Remove/List/Assign/MarkDone`, `Digest`; at most `proto.MaxNotes`; no text sanitizing or identity rules (the daemon's) | sqlite, proto |
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
 | `internal/delivery` | Decide when a session is idle and inject queued messages (via `inject`); team notices (`format.go`: `FormatTeamNotice`, `TeamAskNoticePrefix`, `TeamNoticePrefix`, chosen by message kind) | session, mailbox, config, inject |
@@ -437,7 +437,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `webhook_secret[_env]`, `debounce` 30s, `include_preview`, `host_label`, `deep_link_base`) and the same secret rules
   (`*_env` wins; a plain secret needs `config.toml` owned by the user with no group/other bits, else the tap stays off and
   the cause is logged; https required except loopback). `on` reasons: `question`, `waiting`, `blocked`, `turn_done`,
-  `exited`; default `["question","waiting","blocked","exited"]`. Off by default; disabled = no goroutine and no bus
+  `exited`, `team_direct` (a team member wrote to the human, `team:<t>/@user`, text "<user> wrote to you in team <team>"); default `["question","waiting","blocked","exited","team_direct"]`. Off by default; disabled = no goroutine and no bus
   subscription. `startNotify` (in `Serve`) registers an in-process bus subscriber (human filter, only the four kinds below;
   a full queue is a bus `resync`, never a blocked publish) and `stopNotify` (first in `Shutdown`, before the bus closes)
   ends it. Mapping: `attention.changed` set (reason `waiting`/`bell`/`notify` -> `waiting`, `turn_done` stays),
@@ -452,7 +452,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   daemon and the daemon sends straight to FCM HTTP v1 with a Google service account key stored on that host (no relay
   involvement). `[push]` (off by default): `enabled`, `credentials_file` (`~/.config/agentd/fcm-service-account.json`; push
   stays off, cause logged and shown by `push_ls`, unless it is a regular file owned by the user with no group/other bits and
-  a valid service account JSON), `on` (default `["question","permission"]`; also `waiting`, `blocked`, `exited`,
+  a valid service account JSON), `on` (default `["question","permission","team_direct"]`; also `waiting`, `blocked`, `exited`,
   `turn_done`; unknown = config error), `include_preview` (default false: the question / dialog text goes through Google
   only when true), `debounce` (30s per session+reason), `host_label`, `android_mode` (`notification` default | `data`).
   **Data mode** (Android only; a token's own `mode` from `push_register` wins over `android_mode`; other platforms always
@@ -551,7 +551,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   **Ops** (daemon, humans on the socket and owner relay devices with scope >= `operate`, session globs on `name`, admin
   ones also need the team role `admin`; a session caller is `forbidden`; `team` may be omitted with one linked team):
   `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`,
-  `team_device_add`, `team_join`/`team_leave`, `team_pause`/`team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`/`team_project_set`/`team_project_forget`, `team_outbox`/
+  `team_device_add`, `team_join`/`team_leave`, `team_pause`/`team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`/`team_project_set`/`team_project_forget`, `team_message_assign`/`team_message_dismiss`, `team_outbox`/
   `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`,
   `team_lease_force`; session-only ops (joined sessions): `team_roster`, `team_ask` (cap `ask`), `team_lease_acquire`,
   `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` (cap `resources`).
@@ -615,13 +615,13 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   review), `team_confirm` (answer waiting for the owner, or an `owner_first` pre-approval) and `team_group_request` (a group
   join request waiting for this user's approval) and `team_lease` (a lease request was escalated: this user owns the held
   lease or stewards its resource; data `{v, host, host_ref, reason, team, resource, lease, cause, user, by}`, key/tag
-  `team/<team>/lease/<lease>`, resolved when the lease ends; `internal/daemon/teamlease_push.go`); not in the default
-  `[push] on`; data carries ids only, never question or answer text. **relayGate**: every team op needs an owner device
+  `team/<team>/lease/<lease>`, resolved when the lease ends; `internal/daemon/teamlease_push.go`) are not in the default
+  `[push] on`; `team_direct` (below) is; data carries ids only, never question or answer text. **relayGate**: every team op needs an owner device
   (never a guest); host-wide ones (`team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`,
   `team_roster_propose`, `team_device_add`, `team_pause`, `team_resume`, `team_unlink`, `team_outbox*`, `team_board`, `team_agents`, `team_asks`,
   `team_ask_answer|confirm|forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`,
   `team_group_ledger`) also need no session limit; `team_join`,
-  `team_leave`, `team_roster` follow the session globs; scope >= `operate`; the mutating ones are in the relay audit;
+  `team_leave`, `team_roster`, `team_message_assign` follow the session globs (`team_message_dismiss` needs a device with no session limit); scope >= `operate`; the mutating ones are in the relay audit;
   session-only ops are not exposed. **Limits**: body <= `max_msg_bytes` (16 KiB), 30 posts/min per session, 300/min per
   user, loop guard (> 20 copies between two sessions in 10 min pauses the pair 10 min), no attachments.
   MCP tools (joined sessions only, else `forbidden`): `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_agents {}`,
@@ -651,6 +651,29 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `team_project_set {dir, remember}` → project, `team_project_forget {dir}` → `{dir}` (humans and owner relay devices with
   operate, not session-limited; `not_found` unknown dir, `invalid` relative dir; sessions `forbidden`; set/forget audited in
   the relay audit). CLI `agentd team projects [--team T] [--json]`, `projects forget DIR`, `projects remember DIR on|off`.
+  **Assigning @user messages** (AGED-US-0080, `internal/daemon/teamassign.go`, `teamdirect_push.go`, wire `internal/proto/teamassign.go`,
+  `mailbox/teamassign.go`, feature `team_assign`; design §8 post, §9): a message sent to a person (`team:<t>/@user`) is stored
+  queued in that user's human mailbox (`origin` = the sender's session address, `gid` = the hub copy gid). It is announced
+  (push `team_direct`, notify `team_direct`, both in the default `on`; push title `<from_user> te escribe`, body `<host_label> ·
+  equipo <team>` (+ text only with `include_preview`), data `{v, host, host_ref, reason, team, message_id, link}`, key/tag
+  `team/<team>/direct/<from_user>`, data tokens get `resolved` on assign/dismiss) and listed by op `board` as
+  `team_messages [{id, team, from, from_user, from_session, subject?, body, created_at}]` (owner callers only like
+  `questions`: team-origin plain messages in the caller's human mailbox, state queued|delivered, oldest first, <= 50; the
+  digest covers their ids; body = text of another person, untrusted). Ops (humans on the socket and owner relay devices with
+  scope >= operate; sessions `forbidden`): `team_message_assign {id, name, channels?[]}` → `{id, session, joined, channels,
+  warning?}` and `team_message_dismiss {id}` → `{id}` (marks it read). Assign rules: the message must be a team message of the
+  caller's human mailbox and unread (`not_found` otherwise, `conflict` when read, replied or already assigned); `name` a
+  running agentd session (`not_found`/`starting`/`exited`; relay devices: inside their session globs, assign is audited in the
+  relay audit, dismiss needs a device not limited to sessions); a session not joined joins the message's team (`channels`
+  or, when none, the project memory's channels/group/caps for its cwd; neither = `invalid` "channels required"; caps default
+  + `direct` so old hubs accept the answer; recorded in the project memory like any join); joined to another team =
+  `conflict`; joined without cap `direct` gets it added through the normal join path. Then `mailbox.Store.Reassign`
+  (recipient = session, state `queued`, attempts reset; only an unread team message of the expected mailbox), events
+  `mail.queued`, delivery kick: the delivery loop types the normal team notice (chosen by `origin`) and the session answers
+  with `reply`, which goes through the outbox to the origin with `reply_to` = the copy gid; the hub accepts a `reply_to`
+  naming an `@<caller user>` copy (session "") from any joined session of that user. Team audit `team_message_assign` /
+  `team_message_dismiss` (never the body). CLI `agentd team messages [--json]`, `team assign ID SESSION [--channel C]...`,
+  `team dismiss ID`.
   **Groups** (epic AGED-EP-0009, design §18 = normative): a team is split into groups declared in the roster or
   created/joined/left by members with app-signed group statements kept in a per-team ledger on the hub (per-user
   `seq`/`prev` chains; effective membership = `team.FoldGroups(roster head, ledger)`, verified by hub and daemons); a
@@ -1032,7 +1055,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`; absent on older daemons; `harness_bins[{name, available, path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME), `path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`, `team_projects`, `team_assign`; absent on older daemons; `harness_bins[{name, available, path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME), `path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows}` (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -1074,7 +1097,7 @@ compacted in `docs.json`, atomic rename; a broken file is renamed `.bad` and the
 `board {since_digest?}` (humans on the socket; a session is `forbidden`; → `{sessions[{name, status, attention, turn, preview,
 tasks[], questions[{id, body, options, task, created_at}]}], unread_human, digest, not_modified?}`: every registered session in
 `ls` order with its full task list and the open questions it asked the caller's human mailbox (oldest first);
-`unread_human` = unread mail of the caller; `digest` = `d` + 16 hex of SHA-256 over session name, view revision, status, task
+`unread_human` = unread mail of the caller; `team_messages[]` = unread team messages written to the caller (`@user`), owner callers only, see "Team channels"; `digest` = `d` + 16 hex of SHA-256 over session name, view revision, status, task
 revision and open question ids, plus the unread count; a matching `since_digest` answers `{not_modified, digest}` with no
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),

@@ -69,7 +69,7 @@ func notifyServer(t *testing.T, nc config.NotifyConfig) *Server {
 }
 
 func TestNotifyDefaultsAndDisabled(t *testing.T) {
-	if got := config.Default().Notify; got.Enabled || strings.Join(got.On, ",") != "question,waiting,blocked,exited" {
+	if got := config.Default().Notify; got.Enabled || strings.Join(got.On, ",") != "question,waiting,blocked,exited,team_direct" {
 		t.Fatalf("defaults = %+v", got)
 	}
 	s := newTestServer(t)

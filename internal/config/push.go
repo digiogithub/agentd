@@ -14,11 +14,12 @@ type PushConfig struct {
 	Enabled bool `toml:"enabled"`
 	// CredentialsFile is the Google service account JSON (~ expanded).
 	CredentialsFile string `toml:"credentials_file"`
-	// On lists the reasons that push: question, permission (default), waiting,
+	// On lists the reasons that push: question, permission, team_direct (default), waiting,
 	// blocked, exited, turn_done, team_ask (a team ask to review), team_confirm
 	// (a team ask answer to confirm), team_group_request (a group join request
 	// waiting for this user's approval), team_lease (a request to give up a
-	// lease was escalated and this user owns the lease or stewards its resource).
+	// lease was escalated and this user owns the lease or stewards its resource), team_direct (a team member wrote to this
+	// user, `team:<t>/@user`).
 	On []string `toml:"on"`
 	// IncludePreview adds the question / dialog text to the payload (it goes
 	// through Google; default false).
@@ -43,10 +44,10 @@ const (
 const DefaultPushCredentials = "~/.config/agentd/fcm-service-account.json"
 
 // DefaultPushOn is the default `on` of [push].
-var DefaultPushOn = []string{"question", "permission"}
+var DefaultPushOn = []string{"question", "permission", "team_direct"}
 
 var pushReasons = map[string]bool{"question": true, "permission": true, "waiting": true, "blocked": true, "exited": true, "turn_done": true,
-	"team_ask": true, "team_confirm": true, "team_group_request": true, "team_lease": true}
+	"team_ask": true, "team_confirm": true, "team_group_request": true, "team_lease": true, "team_direct": true}
 
 func (p *PushConfig) applyDefaults() {
 	if p.CredentialsFile == "" {
@@ -66,7 +67,7 @@ func (p *PushConfig) applyDefaults() {
 func (p PushConfig) validate() error {
 	for _, r := range p.On {
 		if !pushReasons[r] {
-			return fmt.Errorf("push.on: unknown reason %q (question, permission, waiting, blocked, exited, turn_done, team_ask, team_confirm, team_group_request, team_lease)", r)
+			return fmt.Errorf("push.on: unknown reason %q (question, permission, waiting, blocked, exited, turn_done, team_ask, team_confirm, team_group_request, team_lease, team_direct)", r)
 		}
 	}
 	if time.Duration(p.Debounce) < 0 {

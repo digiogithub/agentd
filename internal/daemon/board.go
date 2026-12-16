@@ -21,7 +21,12 @@ func (s *Server) board(ctx context.Context, who caller, a proto.BoardArgs) (prot
 	mail := who.dev == nil || who.dev.Kind == relayDeviceKindOwner
 	questions := map[string][]proto.BoardQuestion{}
 	unread := 0
+	var teamMsgs []proto.BoardTeamMessage
 	if mail {
+		var err error
+		if teamMsgs, err = s.boardTeamMessages(ctx, who.id); err != nil {
+			return proto.BoardResult{}, err
+		}
 		qs, err := s.Store.OpenQuestions(ctx, "", who.id)
 		if err != nil {
 			return proto.BoardResult{}, err
@@ -35,7 +40,7 @@ func (s *Server) board(ctx context.Context, who caller, a proto.BoardArgs) (prot
 		}
 	}
 	h := sha256.New()
-	res := proto.BoardResult{Sessions: []proto.BoardSession{}, UnreadHuman: unread}
+	res := proto.BoardResult{Sessions: []proto.BoardSession{}, UnreadHuman: unread, TeamMessages: teamMsgs}
 	for _, e := range s.sortedEntries() {
 		name := e.sess.Name()
 		if who.dev != nil && !who.dev.allows(name) {
@@ -62,6 +67,9 @@ func (s *Server) board(ctx context.Context, who caller, a proto.BoardArgs) (prot
 		res.Sessions = append(res.Sessions, bs)
 	}
 	h.Write([]byte("unread:" + strconv.Itoa(unread)))
+	for _, m := range teamMsgs {
+		h.Write(strconv.AppendInt([]byte(";tm"), m.ID, 10))
+	}
 	res.Digest = "d" + hex.EncodeToString(h.Sum(nil)[:8])
 	if a.SinceDigest != "" && a.SinceDigest == res.Digest {
 		return proto.BoardResult{Sessions: []proto.BoardSession{}, Digest: res.Digest, NotModified: true}, nil

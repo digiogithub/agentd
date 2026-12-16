@@ -67,7 +67,7 @@ leave, approve): use the desktop or mobile app (Ajustes > Equipos > Grupos).`,
 	}
 	cmd.AddCommand(teamJoinCmd(), teamStatusCmd(), teamMembersCmd(), teamInviteCmd(), teamPendingCmd(),
 		teamPauseCmd(true), teamPauseCmd(false), teamUnlinkCmd(), teamAddCmd(), teamRmCmd(), teamLeaveCmd(), teamGroupsCmd(), teamOutboxCmd(),
-		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamProjectsCmd(), teamAgentsCmd(), teamAsksCmd(), teamAuditCmd())
+		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamProjectsCmd(), teamAgentsCmd(), teamMessagesCmd(), teamAssignCmd(), teamDismissCmd(), teamAsksCmd(), teamAuditCmd())
 	return cmd
 }
 

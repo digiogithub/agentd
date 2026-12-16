@@ -1,6 +1,15 @@
+---
+created_at: 2026-12-16T10:53:19.161898551Z
+updated_at: 2026-12-16T11:00:28.710660376Z
+tags:
+    - agentd
+    - feature
+    - team
+importance: 0.5
+---
 # Team agents directory (AGED-US-0078, 2026-12-16)
 
-Builds on [[agentd/plans/team-agents-assign_plan]], [[docs/design/team-channels.md]] §8, §13, §18.8.
+Builds on [[agentd/plans/team-agents-assign_plan]], [[docs/design/team-channels.md]] §8, §13, §18.8. Commit c2923d7.
 
 ## What changed
 An agent joined to a team (and humans / owner relay devices) can list the agents (joined sessions) of other team

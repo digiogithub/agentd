@@ -326,3 +326,34 @@ func TestRemovalDropsJoinsAndQueue(t *testing.T) {
 		t.Fatalf("joins after restart %+v", f.h.ch.joins)
 	}
 }
+
+// TestReplyToPersonCopy: an @user copy (session "") is answered by any joined
+// session of that user, and the reply reaches the poster with its own gid
+// (AGED-US-0080).
+func TestReplyToPersonCopy(t *testing.T) {
+	f := newChanFixture(t)
+	join(t, f.ana, "claude@api", []string{"backend"}, []string{team.CapPost, team.CapDirect})
+	join(t, f.beto, "claude@db", []string{"backend"}, []string{team.CapPost})
+	join(t, f.beto, "claude@web", []string{"backend"}, []string{team.CapRead, team.CapPost})
+	if _, err := post(f.ana, "kA-9", "claude@api", "@beto", "please look", ""); err != nil {
+		t.Fatal(err)
+	}
+	var person *team.MsgEvent
+	for _, m := range pending(t, f.beto) {
+		if m.To == "@beto" {
+			person = &m
+		}
+	}
+	if person == nil || person.Session != "" {
+		t.Fatalf("person copy %+v", person)
+	}
+	asub := subscribe(t, f.ana, team.SubscribeArgs{})
+	if _, err := post(f.beto, "kB-9", "claude@web", "ana/claude@api", "done", person.GID); err != nil {
+		t.Fatalf("reply to a person copy: %v", err)
+	}
+	var rep team.MsgEvent
+	_ = json.Unmarshal(asub.next(t).Data, &rep)
+	if rep.ReplyTo != "kA-9" || rep.From != "team:acme/beto/claude@web" {
+		t.Fatalf("reply copy %+v", rep)
+	}
+}

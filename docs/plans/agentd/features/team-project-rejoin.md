@@ -1,6 +1,15 @@
+---
+created_at: 2026-12-16T10:55:52.798090068Z
+updated_at: 2026-12-16T11:00:28.770112316Z
+tags:
+    - agentd
+    - feature
+    - team
+importance: 0.5
+---
 # Project team memory and rejoin question (AGED-US-0079)
 
-Links: [[agentd/plans/team-agents-assign_plan]] (section B), [[design/team-channels]] section 11.
+Links: [[agentd/plans/team-agents-assign_plan]] (section B), [[design/team-channels]] section 11. Commit c2923d7 (2026-12-16).
 
 ## What changed
 - The daemon remembers, per project directory (the session's cwd), the team join of agents that ran there

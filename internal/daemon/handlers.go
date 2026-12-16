@@ -578,6 +578,12 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.teamGroupDispatch(ctx, req, who) // teamgroup.go
+	case proto.OpTeamMessageAssign, proto.OpTeamMessageDismiss:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamAssignDispatch(ctx, req, who) // teamassign.go
 	case proto.OpTeamAgents:
 		who, err := s.resolveCaller(peer, req.Auth)
 		if err != nil {

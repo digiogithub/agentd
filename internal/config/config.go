@@ -545,7 +545,7 @@ func (c *Config) init() error {
 		return err
 	}
 	c.Notify.applyDefaultsOn(DefaultDaemonNotifyOn)
-	if err := c.Notify.validateAs("notify", daemonNotifyReasons, "question, waiting, blocked, turn_done, exited"); err != nil {
+	if err := c.Notify.validateAs("notify", daemonNotifyReasons, "question, waiting, blocked, turn_done, exited, team_direct"); err != nil {
 		return err
 	}
 	c.Push.applyDefaults()

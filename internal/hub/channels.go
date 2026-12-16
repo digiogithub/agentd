@@ -495,10 +495,12 @@ func (s *Server) post(ctx context.Context, c caller, a team.PostArgs) (team.Post
 		return bad("%v", err)
 	}
 	// reply_to: a hub gid of a copy delivered to this very session maps back
-	// to the original poster (user, session) and its client gid.
+	// to the original poster (user, session) and its client gid. A copy
+	// addressed to the person (session "", an @user message) may be answered
+	// by any joined session of that person (AGED-US-0080).
 	var replyOf *hubstore.MsgCopy
 	if a.ReplyTo != "" {
-		if cp, err := s.store.MsgByGID(ctx, a.ReplyTo); err == nil && cp.User == c.user && cp.Session == a.From {
+		if cp, err := s.store.MsgByGID(ctx, a.ReplyTo); err == nil && cp.User == c.user && (cp.Session == a.From || cp.Session == "") {
 			replyOf = &cp
 		}
 	}

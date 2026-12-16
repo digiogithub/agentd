@@ -128,10 +128,10 @@ var notifyReasons = map[string]bool{"waiting": true, "turn_done": true, "exited"
 
 // daemonNotifyReasons are the reasons [notify] (the daemon's own notifications)
 // accepts; [api.notify] keeps the three above.
-var daemonNotifyReasons = map[string]bool{"question": true, "waiting": true, "blocked": true, "turn_done": true, "exited": true}
+var daemonNotifyReasons = map[string]bool{"question": true, "waiting": true, "blocked": true, "turn_done": true, "exited": true, "team_direct": true}
 
 // DefaultDaemonNotifyOn is the default `on` of [notify].
-var DefaultDaemonNotifyOn = []string{"question", "waiting", "blocked", "exited"}
+var DefaultDaemonNotifyOn = []string{"question", "waiting", "blocked", "exited", "team_direct"}
 
 func (n *NotifyConfig) applyDefaults() { n.applyDefaultsOn([]string{"waiting", "turn_done", "exited"}) }
 

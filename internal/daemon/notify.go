@@ -155,7 +155,21 @@ func notifyEvent(ev proto.Event, questionText func(id int64) string) (notify.Eve
 			To   string `json:"to"`
 			Kind string `json:"kind"`
 		}
-		if json.Unmarshal(ev.Data, &d) != nil || d.Kind != "question" || !strings.HasPrefix(d.To, "human:") {
+		if json.Unmarshal(ev.Data, &d) != nil || !strings.HasPrefix(d.To, "human:") {
+			return out, false
+		}
+		if d.Kind == "" { // a team member wrote to the human (team:<t>/@user)
+			from, ok := teamDirectSender(d.From)
+			if !ok {
+				return out, false
+			}
+			out.Reason, out.Status, out.User, out.Team = notify.TeamDirect, "waiting", from.User, from.Team
+			if questionText != nil {
+				out.Text = questionText(d.ID)
+			}
+			return out, true
+		}
+		if d.Kind != "question" {
 			return out, false
 		}
 		out.Session, out.Reason, out.Status = d.From, notify.Question, "waiting"

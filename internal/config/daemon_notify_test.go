@@ -10,7 +10,7 @@ import (
 
 func TestDaemonNotifyDefaultsAndLoad(t *testing.T) {
 	n := Default().Notify
-	if n.Enabled || strings.Join(n.On, ",") != "question,waiting,blocked,exited" || time.Duration(n.Debounce) != 30*time.Second || n.DeepLinkBase != "agentd://open" {
+	if n.Enabled || strings.Join(n.On, ",") != "question,waiting,blocked,exited,team_direct" || time.Duration(n.Debounce) != 30*time.Second || n.DeepLinkBase != "agentd://open" {
 		t.Fatalf("defaults = %+v", n)
 	}
 	c, err := loadAPI(t, "[notify]\nenabled = true\nntfy_url = \"https://ntfy.sh/abc\"\non = [\"question\", \"blocked\", \"turn_done\"]\ninclude_preview = true\n")

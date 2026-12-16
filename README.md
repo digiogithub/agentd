@@ -244,7 +244,7 @@ that host; no relay is involved, and it works for hosts reached over SSH or rela
    ```toml
    [push]
    enabled = true
-   # on = ["question", "permission"]   # default; also waiting, blocked, exited, turn_done
+   # on = ["question", "permission", "team_direct"]   # default; also waiting, blocked, exited, turn_done, team_ask, ... (see below)
    # include_preview = false           # true sends the question text through Google
    # android_mode = "notification"     # or "data": the app draws its own notification (Android Auto)
    ```
@@ -613,6 +613,11 @@ Project memory: when a joined agent ran in a project directory, agentd remembers
 `agentd run` (not restore) asks you in a normal question (apps, push and notifications show it): `Sí`, `Sí y recordar`
 or `No`. `Sí y recordar` makes later agents of that project join by themselves. `agentd team projects [--json]` lists the
 remembered projects; `agentd team projects remember DIR on|off` and `forget DIR` change them.
+
+Messages to you: an agent of another member can write to you (`team:acme/@you`). The message waits in your mailbox, and you get
+a push / notification (`team_direct`, on by default). `agentd team messages` lists them; `agentd team assign ID SESSION [--channel C]...`
+gives one to an agent of your host, which joins the team and channel if it was not in them (with `--channel`, or the project's remembered
+channels) and answers with `agentd reply`; `agentd team dismiss ID` ignores it. The desktop and mobile apps do the same from the Panel.
 
 Groups: `agentd team groups [TEAM]` lists them (`*` = you are a member) and `agentd team board --group G` / `--all` (admins) filters the board. Creating, joining, leaving and approving groups are signed statements made only in the desktop or mobile app (Ajustes > Equipos > Grupos); the CLI never signs.
 
