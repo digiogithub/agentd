@@ -1,7 +1,17 @@
+---
+created_at: 2026-12-16T11:24:34.40808111Z
+updated_at: 2026-12-16T11:26:31.071402818Z
+tags:
+    - agentd
+    - feature
+    - desktop
+    - team
+importance: 0.5
+---
 # Desktop: team message cards, assign selector, remembered projects (AGED-US-0081)
 
 Continues [[agentd/plans/team-agents-assign_plan]] (section D), on top of [[agentd/features/team-message-assign]]
-(AGED-US-0080) and [[agentd/features/team-project-rejoin]] (AGED-US-0079).
+(AGED-US-0080) and [[agentd/features/team-project-rejoin]] (AGED-US-0079). Commit 81a8722 (2026-12-16).
 
 ## What changed
 - Backend contract: `TeamMessageAssign`, `TeamMessageDismiss`, `TeamProjects`, `TeamProjectSet`, `TeamProjectForget`,
@@ -25,7 +35,7 @@ A message to a person otherwise sat in the mailbox with no way to answer it from
 ## Decisions
 - A non-joined agent whose directory has a remembered project is assigned with NO channels, so the daemon applies the whole
   memory (group, caps, delivery); touching a channel pill sends the explicit set. The op has no `group` argument, so the
-  picker lists team-wide channels plus the project's own channels only.
+  picker lists team-wide channels plus the project's own channels only (a group channel picked by hand may be refused by the daemon; shown inline).
 - The default fake has no team message (it would shift every Panel layout test); tests seed one.
 
 ## Verification
