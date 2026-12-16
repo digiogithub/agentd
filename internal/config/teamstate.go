@@ -291,3 +291,68 @@ func writePrivateBytes(path string, b []byte) error {
 	}
 	return nil
 }
+
+// ---- project team memory (AGED-US-0079) ----
+
+// TeamProject is what the daemon remembers of a project directory whose
+// agents were joined to a team: the join spec of the last one and whether a
+// new agent there joins without asking.
+type TeamProject struct {
+	Team        string    `json:"team"`
+	Group       string    `json:"group,omitempty"`
+	Channels    []string  `json:"channels"`
+	Caps        []string  `json:"caps"`
+	Delivery    string    `json:"delivery,omitempty"`
+	Outbound    string    `json:"outbound,omitempty"`
+	Remember    bool      `json:"remember"`
+	LastSession string    `json:"last_session"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// TeamProjectPending is an open rejoin question: the project directory and
+// the session it was asked for.
+type TeamProjectPending struct {
+	Dir     string `json:"dir"`
+	Session string `json:"session"`
+}
+
+// TeamProjectsFile is $STATE/team/projects.json: projects by directory and
+// the open rejoin questions by mailbox message id (decimal).
+type TeamProjectsFile struct {
+	Projects map[string]TeamProject        `json:"projects"`
+	Pending  map[string]TeamProjectPending `json:"pending"`
+}
+
+const teamProjectsName = "projects.json"
+
+// ProjectsFile is the path of projects.json.
+func ProjectsFile() (string, error) {
+	return withRoot(func(r string) (string, error) { return ProjectsFileIn(r), nil })
+}
+
+// ProjectsFileIn is <root>/projects.json.
+func ProjectsFileIn(root string) string { return filepath.Join(root, teamProjectsName) }
+
+// LoadTeamProjectsIn reads projects.json under root; a missing file is empty.
+func LoadTeamProjectsIn(root string) (TeamProjectsFile, error) {
+	var f TeamProjectsFile
+	_, err := readPrivateJSON(ProjectsFileIn(root), &f)
+	if f.Projects == nil {
+		f.Projects = map[string]TeamProject{}
+	}
+	if f.Pending == nil {
+		f.Pending = map[string]TeamProjectPending{}
+	}
+	return f, err
+}
+
+// SaveTeamProjectsIn writes projects.json atomically (0600).
+func SaveTeamProjectsIn(root string, f TeamProjectsFile) error {
+	if f.Projects == nil {
+		f.Projects = map[string]TeamProject{}
+	}
+	if f.Pending == nil {
+		f.Pending = map[string]TeamProjectPending{}
+	}
+	return writePrivateJSON(ProjectsFileIn(root), f)
+}

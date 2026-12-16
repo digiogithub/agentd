@@ -175,7 +175,11 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			}
 			return s.runWithTeam(ctx, a)
 		}
-		return s.run(ctx, a)
+		info, err := s.run(ctx, a)
+		if err == nil && a.Harness != proto.HarnessShell {
+			s.teamProjectOnRun(info) // teamproject.go: rejoin question / auto join
+		}
+		return info, err
 	case proto.OpLs:
 		// A session caller without agent_view must not read other sessions'
 		// transcript preview through ls. An unresolvable identity is treated
@@ -561,7 +565,8 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 		return s.upgradeOp(who, a)
 	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
 		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink,
-		proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutbox, proto.OpTeamOutboxReview:
+		proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutbox, proto.OpTeamOutboxReview,
+		proto.OpTeamProjects, proto.OpTeamProjectSet, proto.OpTeamProjectForget:
 		who, err := s.resolveCaller(peer, req.Auth)
 		if err != nil {
 			return nil, err
@@ -573,6 +578,12 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.teamGroupDispatch(ctx, req, who) // teamgroup.go
+	case proto.OpTeamAgents:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.teamAgentsDispatch(ctx, req, who) // teamagents.go
 	case proto.OpTeamBoard:
 		who, err := s.resolveCaller(peer, req.Auth)
 		if err != nil {

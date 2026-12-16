@@ -130,6 +130,11 @@ func (s *Server) dispatch(ctx context.Context, c caller, req proto.Request) (any
 		if err = req.DecodeArgs(&a); err == nil {
 			out, err = s.board(ctx, c, a)
 		}
+	case team.OpAgents:
+		var a team.AgentsArgs
+		if err = req.DecodeArgs(&a); err == nil {
+			out, err = s.agents(ctx, c, a)
+		}
 	default:
 		var ok bool
 		if out, ok, err = s.asksDispatch(ctx, c, req); !ok { // asks.go

@@ -348,6 +348,8 @@ func New(opts Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.teamSend)
 	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_roster", Description: descTeamRoster,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.teamRoster)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_agents", Description: descTeamAgents,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.teamAgents) // teamagents.go
 	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_team_ask", Description: descTeamAsk,
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.teamAsk) // teamask.go
 	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_lease_acquire", Description: descLeaseAcquire,

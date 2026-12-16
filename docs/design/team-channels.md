@@ -186,6 +186,7 @@ every op is scoped to it.
 | `pending_msgs` | `{after_seq?}` → `{msgs:[MsgEvent], more?}` | pinned by implementation: the caller's unacked copies with seq > `after_seq`, oldest first, at most 500 per answer (`more` = ask again from the last seq); session copies only for the calling host, `@user` copies for any host of the user. Daemons call it after every (re)connect and after a `resync`. Copies (acked or not) and the dedupe rows are purged after `retention` (hourly) |
 | `publish` | `{sessions:[{name, status, attention, turn, tasks[], counts}]}` | board feed, joined + `board` cap only |
 | `board` | `{since_digest?}` → team board (§13) | groups: `scope?`, `group?` (§18.8) |
+| `agents` | `{}` → `{agents:[{user, display?, session, address, channels[], caps[], group?, status?, attention?, updated_at?}]}` | agents directory. Pinned by implementation (AGED-US-0078): every joined session of every member (any caps), visible with the board rule (§18.8: admins the whole team, others own sessions, groups they belong to and ungrouped sessions in a channel they may read), sorted by user then session; status/attention/updated_at from the session's board row if any; never preview, cwd, title or screen text. `address` = `team:<team>/<user>/<session>`. |
 | `groups` / `group_ledger` / `group_statement` | §18.9 | team groups (AGED-EP-0009) |
 | `lease_acquire` / `lease_renew` / `lease_release` / `lease_respond` / `leases` / `lease_force` | §12 | Pinned by implementation: also `lease_acquire_all {session, resources[]}`; shapes in §12 "Pinned by implementation (AGED-US-0062)" |
 | `invite` / `pending` / `roster_propose` / `device_add` | §7 | humans only at the daemon side |
@@ -346,6 +347,18 @@ Pinned by implementation (AGED-US-0058):
   - One outbox goroutine per connected team link (1 s tick + a kick on enqueue/approve); a post refused by the hub
     (`invalid`/`forbidden`/`not_found`) is `failed` at once with a notice to the sender; other errors retry with
     backoff.
+
+### 11.1 Project team memory (AGED-US-0079)
+
+Pinned by implementation (AGED-US-0079): see AGENTS.md "Project team memory" for the full contract.
+
+- State `$STATE/team/projects.json` (0600): projects keyed by the session's cwd (`team`, `group?`, `channels`, `caps`,
+  `delivery?`, `outbound?`, `remember`, `last_session`, `updated_at`) and `pending` rejoin questions by mailbox id.
+  Written on every successful join; leave keeps it; `team_unlink` drops the team's entries.
+- Op `run` (never `restore`, `run --team` or a shell) in a remembered directory: `remember` joins by itself (waits up to
+  60 s for the link; failure = local message `Team <team>: auto join failed`), otherwise a question with the options
+  `Sí`, `Sí y recordar`, `No`. The answer (a reply, stored quiet) decides; the question closes quietly when the session ends.
+- Ops `team_projects`, `team_project_set`, `team_project_forget` (humans, owner relay devices operate, not session-limited).
 
 ## 12. Shared resources (leases)
 
@@ -570,6 +583,7 @@ is linked to exactly one team.
 |---|---|
 | `team_status` | `{team?}` → `{teams:[{team, user, role, state: online\|offline\|connecting\|paused\|pending, roster_version, hub_route, members, since?, last_error?, host_key, host_label}]}`. Pinned by implementation: `host_key` = this daemon's relay X25519 public key (base64url, the key the hub knows the daemon by) and `host_label` = the `[relay]` label, else the hostname; always present (public data): apps build the genesis roster's host entry from them |
 | `team_join_link` | `{link}` → `{team, state: pending}` (the CLI `agentd team join LINK`) |
+| `team_agents` | `{team?}` → `{team, agents:[hub agents + self?, can_direct?], partial?}`. Pinned by implementation (AGED-US-0078): also served to joined sessions (any cap; the team is theirs, not joined = `forbidden`); `self` = the caller session, `can_direct` (session callers) = cap `direct` and a shared channel, or same user; an older hub without op `agents` is answered from its board (`partial: true`). CLI `agentd team agents`, MCP `agentd_team_agents`, feature `team_agents` |
 | `team_members` | `{team}` → `{version, statement:{roster fields, kid, sig}, body}` (`body` = base64url of the exact roster body bytes) |
 | `team_invite` | `{team, role, ttl?}` → `{link, expires}` (admin) |
 | `team_pending` | `{team}` → `{members:[{user, display, host_key, host_label, requested_at}], devices:[{user, kid, pub, name, hw, level, requested_at}]}` (admin) |

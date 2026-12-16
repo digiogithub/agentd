@@ -264,7 +264,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/daemon` | Socket server, registry, op handlers, lifecycle, autostart helpers; per-session view state + watcher (`view.go`, `view_rules.go`: profile → `screen.Rules`) behind ops `view`/`view_ack` and the `ls` summary; event bus + op `subscribe` (`events.go`); per-session task lists + ops `tasks_set`/`task_update`/`tasks` (`tasks.go`); the opt-in hc socket listener + op `hc_listener` (`hclisten.go`, peer admission); the relay host link, devices, invites, op `relay` (`relay.go`) and the device op gate (`relaygate.go`); team channels: the hub link, roster chain, outbox and ops (`team.go`, `teamops.go`), joins, channel messaging and the team audit (`teamchan.go`), cross asks (`teamask.go`, `teamask_push.go`), team board (`teamboard.go`), leases (`teamlease.go`), groups: ledger fold, ops, prune (`teamgroup.go`) and push `team_group_request` (`teamgroup_push.go`) | all above (incl. hcompat and, through it, client: the listener's translator dials this daemon; relaywire) |
 | `internal/client` | Go client for the socket API (used by CLI, MCP and agentd-desktop); `Subscribe` returns a `Subscription` (event channel + `Close`); `NewConn(conn, auth)` wraps an already open connection (agentd-desktop: a unix socket reached through an SSH `direct-streamlocal` channel; `auth` nil = none, the remote daemon resolves the SSH user's human identity); team, group and lease calls (`client.go`, `teamask.go`, `teamboard.go`, `teamgroup.go`, `teamlease.go`) | proto |
 | `internal/attach` | Client-side terminal: raw mode, SIGWINCH, detach key, redraw | client, x/term |
-| `internal/mcpserver` | MCP stdio server exposing mailbox + peers tools, team tools (`agentd_team_send`, `agentd_team_roster`, `agentd_team_ask`) and lease tools (`agentd_lease_*`, `agentd_leases`) | client (+ proto types), go-sdk |
+| `internal/mcpserver` | MCP stdio server exposing mailbox + peers tools, team tools (`agentd_team_send`, `agentd_team_roster`, `agentd_team_agents`, `agentd_team_ask`) and lease tools (`agentd_lease_*`, `agentd_leases`) | client (+ proto types), go-sdk |
 | `internal/apitoken` | Device-token store for the gateway: `agd_<id>_<secret>` tokens, `api/devices.json` (0600, flock, SHA-256 hashes), verify/expiry/last-seen/revoke, `httpapi.Authenticator` + revoke guard; pairing: `api/pairing.json` (0600, flock, salted code hashes) + the unauthenticated `POST /v1/pair` route (`PairRoute`) | stdlib, httpapi (types only; httpapi never imports it) |
 | `internal/tlsutil` | Gateway TLS: persisted self-signed cert, files mode with reload, SPKI pin, pin-verifying client callback | stdlib only |
 | `internal/httpapi` | HTTP/JSON + SSE gateway (`agentd serve`): routing table, middleware (request id, recover, body cap, auth hook, JSON error envelope), daemon connection pool; `notify.go` is a thin adapter from hub events onto `internal/notify`. Config is passed in by `cmd/agentd` | client, proto, notify (stdlib otherwise; never daemon/session/config) |
@@ -299,7 +299,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 
 - **Paths**: socket `$XDG_RUNTIME_DIR/agentd/agentd.sock` (fallback `/tmp/agentd-$UID/`), state
   `$XDG_STATE_HOME/agentd` (fallback `~/.local/state/agentd`): `mailbox.db`, `backlog.db` (backlog notes, 0600), `push/tokens.json` (FCM tokens, dir 0700, file 0600), `docs.json` (document store, 0600), `last-sessions.json` (sessions a daemon stop ended, 0600, see "Session restore"), `hc/core-id`, `api/devices.json` (device tokens, dir 0700, file 0600, `api/devices.lock`), `api/tls/{cert.pem,key.pem}` (self-signed gateway cert), `logs/<session>.log`,
-  `daemon.log`, `relay/{host_key.json,devices.json,audit.log}` (dir 0700, files 0600), `team/joins.json` (joined sessions, 0600), `team/<name>/{link.json,roster.json,paused}` (hub link data, accepted roster chain head, pause flag; 0600) and `team/audit.log` (team audit trail, hash chain, 0600; hub state dir: `host_key.json`, `hub.db`, `audit.log`), `uploads/<session>/` (op `upload`; dirs 0700, files 0600). Config `~/.config/agentd/config.toml`. `AGENTD_SOCKET` env overrides the socket path
+  `daemon.log`, `relay/{host_key.json,devices.json,audit.log}` (dir 0700, files 0600), `team/joins.json` (joined sessions, 0600), `team/projects.json` (project team memory + open rejoin questions, 0600), `team/<name>/{link.json,roster.json,paused}` (hub link data, accepted roster chain head, pause flag; 0600) and `team/audit.log` (team audit trail, hash chain, 0600; hub state dir: `host_key.json`, `hub.db`, `audit.log`), `uploads/<session>/` (op `upload`; dirs 0700, files 0600). Config `~/.config/agentd/config.toml`. `AGENTD_SOCKET` env overrides the socket path
   (tests must use a temp socket + temp state dir via `AGENTD_STATE_DIR`).
 - **Daemon lock**: the daemon holds an exclusive `flock` on `<socketdir>/agentd.lock` for its whole
   lifetime. Only the lock holder may remove a stale socket file and bind; a second daemon fails with
@@ -551,7 +551,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   **Ops** (daemon, humans on the socket and owner relay devices with scope >= `operate`, session globs on `name`, admin
   ones also need the team role `admin`; a session caller is `forbidden`; `team` may be omitted with one linked team):
   `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`,
-  `team_device_add`, `team_join`/`team_leave`, `team_pause`/`team_resume`, `team_unlink`, `team_board`, `team_outbox`/
+  `team_device_add`, `team_join`/`team_leave`, `team_pause`/`team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`/`team_project_set`/`team_project_forget`, `team_outbox`/
   `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`,
   `team_lease_force`; session-only ops (joined sessions): `team_roster`, `team_ask` (cap `ask`), `team_lease_acquire`,
   `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` (cap `resources`).
@@ -582,6 +582,16 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   **Board**: each daemon publishes the sessions joined with cap `board` (status, attention, turn, tasks, counts; never
   preview, cwd, title or screen text); `agentd team board`, op `team_board`, per-viewer digest, visibility by role and
   channels.
+  **Agents directory** (AGED-US-0078, plan `docs/plans/agentd/team-agents-assign_plan.md`): hub op `agents {}` →
+  `{agents[{user, display?, session, address, channels, caps, group?, status?, attention?, updated_at?}]}` lists every
+  joined session (any caps, not only `board`) the caller may see: board visibility (`GroupState.BoardVisible`), admins the
+  whole team; status/attention/updated_at from the session's board row when it publishes one; sorted by user, session; never
+  preview, cwd, title or screen text. Daemon op `team_agents {team?}` → `{team, agents[], partial?}` (wire `internal/proto/teamagents.go`,
+  `internal/daemon/teamagents.go`; feature `team_agents`): entries add `self` and, for session callers, `can_direct` (cap
+  `direct` and a shared channel, or the caller's own user). Callers: joined sessions (their team, any cap; not joined =
+  `forbidden`), humans, owner relay devices (scope >= operate, not session-limited); link not online = `not_ready`. A hub
+  that answers `unknown op` (older) is replaced by its `board` rows (`partial: true`, caps unknown). CLI `agentd team agents
+  [TEAM] [--json]`, MCP `agentd_team_agents`; the join briefing names it.
   **Leases** (shared resources declared in the roster; modes `exclusive`, `shared:<n>`, `rw`): advisory, with a
   per-resource monotonic **fencing token** that is never reused; FIFO queue, at most 8 leases per session, all-or-none
   `acquire_all`, expiry on `expires` or after 60 s without a tunnel, holder negotiation with closed answers
@@ -608,13 +618,13 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `team/<team>/lease/<lease>`, resolved when the lease ends; `internal/daemon/teamlease_push.go`); not in the default
   `[push] on`; data carries ids only, never question or answer text. **relayGate**: every team op needs an owner device
   (never a guest); host-wide ones (`team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`,
-  `team_roster_propose`, `team_device_add`, `team_pause`, `team_resume`, `team_unlink`, `team_outbox*`, `team_board`, `team_asks`,
+  `team_roster_propose`, `team_device_add`, `team_pause`, `team_resume`, `team_unlink`, `team_outbox*`, `team_board`, `team_agents`, `team_asks`,
   `team_ask_answer|confirm|forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`,
   `team_group_ledger`) also need no session limit; `team_join`,
   `team_leave`, `team_roster` follow the session globs; scope >= `operate`; the mutating ones are in the relay audit;
   session-only ops are not exposed. **Limits**: body <= `max_msg_bytes` (16 KiB), 30 posts/min per session, 300/min per
   user, loop guard (> 20 copies between two sessions in 10 min pauses the pair 10 min), no attachments.
-  MCP tools (joined sessions only, else `forbidden`): `agentd_team_send {to, body, subject?}`, `agentd_team_roster`,
+  MCP tools (joined sessions only, else `forbidden`): `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_agents {}`,
   `agentd_team_ask {to, question, options?, task?}`, `agentd_lease_acquire|renew|release|respond`, `agentd_leases`.
   Hardening (design §14, pinned by AGED-US-0063): hub `audit.log` and daemon `$STATE/team/audit.log` (one file for all
   teams) share `internal/auditlog` (JSONL, `prev` = SHA-256 of the previous line, 0600, 20 MiB + one rotation chained
@@ -624,6 +634,23 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `[team.<name>] enabled = false` keeps the link down (resume = `conflict`). A roster channel `frozen: true` makes posts
   `forbidden` (outbox `failed`, the agent gets a not-delivered notice); join/read still work; `team_roster` lists
   `frozen_channels`. Logs never carry bodies, texts, signatures, invite codes or keys.
+  **Project team memory** (AGED-US-0079, `internal/daemon/teamproject.go`, wire `internal/proto/teamproject.go`, feature `team_projects`;
+  design §11): every successful `teamJoinOp` (op `team_join`, `run --team`, later callers) records the session's cwd in
+  `$STATE/team/projects.json` (0600, atomic: `{projects: {<cwd>: {team, group?, channels, caps, delivery?, outbound?,
+  remember, last_session, updated_at}}, pending: {<message id>: {dir, session}}}`); leaving does not erase it, `team_unlink`
+  drops the team's entries. After a session started by op `run` runs (not `restore`, not `run --team`, not
+  `harness: "shell"`) in a remembered directory whose team is still linked: `remember: true` joins it with the stored spec
+  once the link is online (goroutine, up to 60 s; failure = a local message `Team <team>: auto join failed` from the
+  session to the human), otherwise a mailbox question (kind `question`, session to `human:<daemon user>`, subject `Team
+  <team>: ¿unir este agente?`, options exactly `Sí`, `Sí y recordar`, `No`; `mail.queued` like any question, so push, notify
+  and apps show it) is stored and its id kept in `pending`. A `reply` to a pending id is forced `notify=false` (never typed
+  into the agent): `Sí` joins, `Sí y recordar` joins and sets `remember`, anything else does nothing (trimmed, case and
+  accent insensitive); a join failure is the reply's `warning`; the entry is removed. An exited or removed session (not a
+  daemon stop) closes its pending question with a quiet reply `(sesión terminada)`. Ops `team_projects {team?}` →
+  `{projects[{dir, team, group?, channels, caps, delivery?, outbound?, remember, last_session, updated_at}]}`,
+  `team_project_set {dir, remember}` → project, `team_project_forget {dir}` → `{dir}` (humans and owner relay devices with
+  operate, not session-limited; `not_found` unknown dir, `invalid` relative dir; sessions `forbidden`; set/forget audited in
+  the relay audit). CLI `agentd team projects [--team T] [--json]`, `projects forget DIR`, `projects remember DIR on|off`.
   **Groups** (epic AGED-EP-0009, design §18 = normative): a team is split into groups declared in the roster or
   created/joined/left by members with app-signed group statements kept in a per-team ledger on the hub (per-user
   `seq`/`prev` chains; effective membership = `team.FoldGroups(roster head, ledger)`, verified by hub and daemons); a
@@ -1005,7 +1032,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`; absent on older daemons; `harness_bins[{name, available, path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME), `path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`; absent on older daemons; `harness_bins[{name, available, path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME), `path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows}` (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -1052,14 +1079,14 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`, `team_project_set`, `team_project_forget`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,
 `agentd_send` (`to` may be `queue:<name>`), `agentd_ask {question, options?, task?}` (asks the human, see "Questions"), `agentd_inbox` (`since_digest` in, `digest`/`not_modified` out),
 `agentd_read`, `agentd_reply`, `agentd_claim {queue, id?}` (returns the claimed task with its body, state
 `delivered`), `agentd_queue {name?}` (ids, posters and subjects, never bodies), `agentd_tasks_set {tasks[]}` and
-`agentd_task_update {id, status?, note?}` (the caller's own task list, see "Task lists"), `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_ask {to, question, options?, task?}`, `agentd_lease_acquire|renew|release|respond` and `agentd_leases {resource?}` (joined sessions only, see "Team channels") (no purge tool). The mailbox and task tools call `whoami` first
+`agentd_task_update {id, status?, note?}` (the caller's own task list, see "Task lists"), `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_agents`, `agentd_team_ask {to, question, options?, task?}`, `agentd_lease_acquire|renew|release|respond` and `agentd_leases {resource?}` (joined sessions only, see "Team channels") (no purge tool). The mailbox and task tools call `whoami` first
 and fail with a clear error when the daemon sees the caller as a human (MCP server not started from
 inside a session). No run/kill/type over MCP in v0.1 (an agent must not spawn or drive other agents'
 terminals directly). `agentd_peers` also returns each peer's `status` and `attention` (no screen content).

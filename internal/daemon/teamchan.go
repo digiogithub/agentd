@@ -277,6 +277,7 @@ func (s *Server) teamJoinOp(ctx context.Context, a proto.TeamJoinArgs) (proto.Te
 	s.team.joins[j.Session] = cloneJoin(j)
 	s.teamSaveJoinsLocked()
 	s.team.mu.Unlock()
+	s.teamProjectRecord(j)
 	s.teamBoardKick(l.name)
 	s.Log.Info("team: session joined", "team", l.name, "session", j.Session, "group", j.Group, "channels", j.Channels, "caps", j.Caps)
 	s.teamAudit("join", map[string]any{"team": l.name, "session": j.Session, "group": j.Group, "channels": j.Channels,
@@ -339,6 +340,7 @@ func (s *Server) teamForwardLeave(ctx context.Context, teamName, name string, ch
 // does nothing while the daemon stops (shutdown, upgrade): joins.json keeps
 // the joins for the restored sessions.
 func (s *Server) teamSessionGone(name string) {
+	s.teamProjectSessionGone(name)
 	s.team.mu.Lock()
 	j := s.team.joins[name]
 	stopped := s.team.stopped
@@ -426,7 +428,7 @@ func (s *Server) teamBriefing(ctx context.Context, l *teamLink, j *config.TeamJo
 		}
 		sb.WriteString("\n")
 	}
-	sb.WriteString("Tools: agentd_team_roster (members and your channels)")
+	sb.WriteString("Tools: agentd_team_roster (members and your channels); agentd_team_agents (the agents of other members, to message them)")
 	if joinHas(j, team.CapPost) {
 		sb.WriteString("; agentd_team_send {to: \"#<channel>\"} posts to a channel you joined")
 	}

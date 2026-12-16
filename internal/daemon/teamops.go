@@ -80,6 +80,24 @@ func (s *Server) teamDispatch(ctx context.Context, req proto.Request, who caller
 			return nil, err
 		}
 		return s.teamUnlink(ctx, a) // teamunlink.go
+	case proto.OpTeamProjects:
+		var a proto.TeamProjectsArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		return s.teamProjectsOp(a)
+	case proto.OpTeamProjectSet:
+		var a proto.TeamProjectSetArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		return s.teamProjectSetOp(a)
+	case proto.OpTeamProjectForget:
+		var a proto.TeamProjectForgetArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		return s.teamProjectForgetOp(a)
 	case proto.OpTeamJoin:
 		var a proto.TeamJoinArgs
 		if err := req.DecodeArgs(&a); err != nil {

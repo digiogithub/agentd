@@ -114,6 +114,7 @@ func (s *Server) teamUnlink(ctx context.Context, a proto.TeamUnlinkArgs) (proto.
 	s.teamSaveJoinsLocked()
 	s.team.mu.Unlock()
 
+	s.teamProjectsDropTeam(l.name)
 	asks, aerr := s.Store.OpenTeamAsks(ctx, l.name)
 	if aerr != nil {
 		s.Log.Warn("team: open asks not listed", "team", l.name, "err", aerr)

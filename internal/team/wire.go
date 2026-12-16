@@ -29,6 +29,7 @@ const (
 	OpLeave           = "leave"
 	OpPublish         = "publish"
 	OpBoard           = "board"
+	OpAgents          = "agents"
 	OpLeaseAcquire    = "lease_acquire"
 	OpLeaseAcquireAll = "lease_acquire_all"
 	OpLeaseRenew      = "lease_renew"
@@ -743,4 +744,29 @@ type MemberChangedEvent struct {
 // ResyncEvent is the data of resync.
 type ResyncEvent struct {
 	Reason string `json:"reason"`
+}
+
+// AgentsArgs asks for the agents (joined sessions) the caller may see.
+// Pinned by implementation (AGED-US-0078).
+type AgentsArgs struct{}
+
+// AgentInfo is one joined session of a team member (any caps, not only
+// board). Status, Attention and UpdatedAt come from the session's board row
+// when it publishes one. Never preview, cwd, title or screen text.
+type AgentInfo struct {
+	User      string   `json:"user"`
+	Display   string   `json:"display,omitempty"`
+	Session   string   `json:"session"`
+	Address   string   `json:"address"` // team:<team>/<user>/<session>
+	Channels  []string `json:"channels"`
+	Caps      []string `json:"caps"`
+	Group     string   `json:"group,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Attention bool     `json:"attention,omitempty"`
+	UpdatedAt string   `json:"updated_at,omitempty"`
+}
+
+// AgentsResult answers agents, sorted by user then session.
+type AgentsResult struct {
+	Agents []AgentInfo `json:"agents"`
 }

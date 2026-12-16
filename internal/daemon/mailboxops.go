@@ -239,6 +239,10 @@ func (s *Server) reply(ctx context.Context, who caller, a proto.ReplyArgs) (prot
 		return proto.Message{}, proto.Errorf(proto.CodeForbidden, "reply: %q is not allowed to message %q", who.id, orig.Sender)
 	}
 	notify := a.Notify == nil || *a.Notify
+	pend, isPending := s.teamProjectPendingOf(a.ID) // a rejoin question: stored quiet (teamproject.go)
+	if isPending {
+		notify = false
+	}
 	m, err := s.Store.ReplyNotify(ctx, who.id, a.ID, a.Body, notify)
 	if err != nil {
 		return proto.Message{}, mailboxErr(err, a.ID, who.id)
@@ -255,7 +259,12 @@ func (s *Server) reply(ctx context.Context, who caller, a proto.ReplyArgs) (prot
 		s.pushResolveQuestion(orig.Sender, orig.ID)
 	}
 	w := toWire(m)
-	if !s.knownRecipient(m.Recipient) {
+	if isPending {
+		if warn := s.teamProjectAnswer(a.ID, pend, a.Body); warn != "" {
+			w.Warning = warn
+		}
+	}
+	if !s.knownRecipient(m.Recipient) && w.Warning == "" {
 		w.Warning = fmt.Sprintf("the original sender %q is not a known session or human address: the reply is stored but may never be delivered", m.Recipient)
 		s.Log.Warn("reply to unknown sender", "id", m.ID, "to", m.Recipient)
 	}

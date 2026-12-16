@@ -21,7 +21,8 @@ var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, 
 	proto.OpTeamJoinLink, proto.OpTeamInvite, proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd,
 	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
 	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce,
-	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement, proto.OpConfigSet}
+	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement, proto.OpConfigSet,
+	proto.OpTeamProjectSet, proto.OpTeamProjectForget}
 
 // relayGate checks (and may rewrite) a request from device d. It returns the
 // session the request names ("" if none) for the audit log.
@@ -139,7 +140,8 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 		}
 		return "", nil
 	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
-		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink:
+		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink,
+		proto.OpTeamProjects, proto.OpTeamProjectSet, proto.OpTeamProjectForget:
 		// Team ops are host-wide and act for the host's user: owner devices
 		// with the operate scope that are not limited to some sessions.
 		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
@@ -166,7 +168,7 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", err
 		}
 		return session()
-	case proto.OpTeamOutbox, proto.OpTeamOutboxReview, proto.OpTeamBoard,
+	case proto.OpTeamOutbox, proto.OpTeamOutboxReview, proto.OpTeamBoard, proto.OpTeamAgents,
 		proto.OpTeamAsks, proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward,
 		proto.OpTeamLeases, proto.OpTeamLeaseForce,
 		proto.OpTeamGroups, proto.OpTeamGroupStatement, proto.OpTeamGroupLedger:

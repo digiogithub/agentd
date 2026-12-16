@@ -56,7 +56,7 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 		Harnesses: []string{}, Profiles: []proto.ProfileInfo{}, Aliases: []proto.AliasInfo{},
 		AgentView: s.Cfg.Security.AgentView,
 		Features: []string{proto.FeatureUpload, proto.FeatureUpgrade, proto.FeatureChat, proto.FeatureRestore, proto.FeatureConfigEdit,
-			proto.FeatureHarnessBins, proto.FeatureRunShell, proto.FeatureTeamUnlink},
+			proto.FeatureHarnessBins, proto.FeatureRunShell, proto.FeatureTeamUnlink, proto.FeatureTeamAgents, proto.FeatureTeamProjects},
 	}
 	builtin := map[string]bool{}
 	for _, n := range config.BuiltinProfileNames() {

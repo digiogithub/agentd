@@ -20,6 +20,7 @@ func TestTeamToolsNotJoined(t *testing.T) {
 	for name, args := range map[string]map[string]any{
 		"agentd_team_send":   {"to": "#backend", "body": "hi"},
 		"agentd_team_roster": {},
+		"agentd_team_agents": {},
 	} {
 		res := call(t, a, name, args, nil)
 		if !res.IsError || !strings.Contains(errText(res), "not joined to a team") {

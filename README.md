@@ -609,9 +609,14 @@ agentd team leave codex@webapp --group                          # leave only the
 agentd team rm codex@webapp
 ```
 
+Project memory: when a joined agent ran in a project directory, agentd remembers it. A new agent started there with
+`agentd run` (not restore) asks you in a normal question (apps, push and notifications show it): `Sí`, `Sí y recordar`
+or `No`. `Sí y recordar` makes later agents of that project join by themselves. `agentd team projects [--json]` lists the
+remembered projects; `agentd team projects remember DIR on|off` and `forget DIR` change them.
+
 Groups: `agentd team groups [TEAM]` lists them (`*` = you are a member) and `agentd team board --group G` / `--all` (admins) filters the board. Creating, joining, leaving and approving groups are signed statements made only in the desktop or mobile app (Ajustes > Equipos > Grupos); the CLI never signs.
 
-The agent then uses `agentd send team:acme/#backend TEXT` or the MCP tools `agentd_team_send`, `agentd_team_roster`,
+The agent then uses `agentd send team:acme/#backend TEXT` or the MCP tools `agentd_team_send`, `agentd_team_roster`, `agentd_team_agents` (the agents of other members, to message them directly; CLI `agentd team agents [TEAM] [--json]`),
 `agentd_team_ask`. Delivery modes: `mentions` (default), `digest`, `all`. Messages that arrive are typed into the agent
 framed as untrusted. A secret filter blocks outgoing bodies that carry the session's token, secret-looking
 environment values or common key/token shapes.

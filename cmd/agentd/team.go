@@ -50,6 +50,12 @@ names must differ); then most commands need the TEAM. A session is in one team.
   agentd team approve|drop ID  release or drop a held message
   agentd team board [TEAM] [--group G | --all]
                                what every agent of the team is doing
+  agentd team agents [TEAM] [--json]
+                               agents (joined sessions) of the team members you may
+                               see, with their address for a direct message
+  agentd team projects [--json]
+                               project directories remembered for rejoin (forget DIR,
+                               remember DIR on|off)
   agentd team asks [TEAM]      cross asks you review, confirm or your agents opened
 
 Joined agents message the team with agentd send team:<team>/#<channel> TEXT
@@ -61,7 +67,7 @@ leave, approve): use the desktop or mobile app (Ajustes > Equipos > Grupos).`,
 	}
 	cmd.AddCommand(teamJoinCmd(), teamStatusCmd(), teamMembersCmd(), teamInviteCmd(), teamPendingCmd(),
 		teamPauseCmd(true), teamPauseCmd(false), teamUnlinkCmd(), teamAddCmd(), teamRmCmd(), teamLeaveCmd(), teamGroupsCmd(), teamOutboxCmd(),
-		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamAsksCmd(), teamAuditCmd())
+		teamReviewCmd(proto.TeamReviewApprove), teamReviewCmd(proto.TeamReviewDrop), teamBoardCmd(), teamProjectsCmd(), teamAgentsCmd(), teamAsksCmd(), teamAuditCmd())
 	return cmd
 }
 

@@ -47,9 +47,10 @@ const (
 
 // teamState is the daemon's team side. Its zero value is usable.
 type teamState struct {
-	mu    sync.Mutex
-	links map[string]*teamLink
-	joins map[string]*config.TeamJoin // by session (teamchan.go)
+	mu     sync.Mutex
+	projMu sync.Mutex // projects.json (teamproject.go); never held with mu
+	links  map[string]*teamLink
+	joins  map[string]*config.TeamJoin // by session (teamchan.go)
 	// leaseWait wakes acquires waiting for a queued lease (teamlease.go),
 	// by hub lease id; closed when the lease is granted or ends.
 	leaseWait map[string]chan struct{}
