@@ -1322,7 +1322,9 @@ settings. It is a client only: it never changes daemon behaviour, and the daemon
   `harness: "shell"` with no cmd), Terminar and kill; admin = all). Relay hosts have no shell: no zellij/tmux/plain
   shells, folder browser or provisioning. Nueva sesión takes harness availability from the daemon (`Backend.LaunchInfo` =
   op info `aliases`, `harness_bins`, `features`) on every host kind; the shell detection is the fallback (zellij/tmux/SSH,
-  older daemons).
+  older daemons). The detection lives in memory only, so opening the form on an SSH/local host without it runs `Detect`
+  once in the background; target agentd is available whenever the daemon answers (`HostStatus.AgentdVer`), and until the
+  detection arrives the agent tiles use `harness_bins` (else unknown, never `Instalar…`).
   agentd ops over SSH = a `direct-streamlocal@openssh.com` channel to the remote daemon socket (found
   with a probe: `$AGENTD_SOCKET`, `$XDG_RUNTIME_DIR/agentd/agentd.sock`, `/run/user/<uid>/agentd/agentd.sock`,
   `/tmp/agentd-<uid>/agentd.sock`) wrapped with `client.NewConn(conn, nil)`: no `auth` is sent, the channel's

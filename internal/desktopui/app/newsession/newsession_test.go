@@ -166,3 +166,16 @@ func TestFolderBrowser(t *testing.T) {
 		t.Errorf("listed %v", listed)
 	}
 }
+
+// After a start core has no detection for any host: opening the form runs it
+// and agentd stays the target, its daemon answering.
+func TestDetectsOnOpenWithoutCapabilities(t *testing.T) {
+	e := apptest.New(t, "/agents", 1400, 900)
+	e.F.ForgetCapabilities("estudio")
+	e.A.Navigate("/new/estudio")
+	e.Settle()
+	if n := e.F.DetectCalls("estudio"); n != 1 {
+		t.Fatalf("Detect calls = %d, want 1", n)
+	}
+	e.Has("claude@webapp", "Claude Code, instalado · 2.4", "Gemini CLI, Instalar…")
+}

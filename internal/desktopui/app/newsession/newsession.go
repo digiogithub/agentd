@@ -97,11 +97,13 @@ type View struct {
 	projects map[string][]proto.AliasInfo
 	infos    map[string]backend.LaunchInfo
 	loading  map[string]bool
+	detected map[string]bool // hosts whose detection this view started
 }
 
 // New returns the page.
 func New(a *app.Context) *View {
-	v := &View{a: a, agent: "claude", projects: map[string][]proto.AliasInfo{}, infos: map[string]backend.LaunchInfo{}, loading: map[string]bool{}}
+	v := &View{a: a, agent: "claude", projects: map[string][]proto.AliasInfo{}, infos: map[string]backend.LaunchInfo{}, loading: map[string]bool{},
+		detected: map[string]bool{}}
 	v.browse = newBrowser(a, v.addPath)
 	return v
 }
@@ -151,7 +153,7 @@ func (v *View) host() (backend.HostStatus, bool) {
 		}
 	}
 	for _, h := range online {
-		if h.Capabilities != nil && h.Capabilities.Has("agentd") {
+		if daemonUp(h) {
 			return h, true
 		}
 	}
@@ -164,6 +166,12 @@ func (v *View) host() (backend.HostStatus, bool) {
 	return backend.HostStatus{}, false
 }
 
+// daemonUp says whether the host's agentd daemon answers (the host monitor
+// knows its version) or the shell detection found it.
+func daemonUp(h backend.HostStatus) bool {
+	return h.AgentdVer != "" || h.Capabilities != nil && h.Capabilities.Has("agentd")
+}
+
 func available(h backend.HostStatus, target int) bool {
 	if h.State != backend.HostOnline || !h.Host.Allows(backend.CapLaunch) {
 		return false
@@ -171,19 +179,38 @@ func available(h backend.HostStatus, target int) bool {
 	if h.Host.IsRelay() {
 		return target == TargetAgentd
 	}
+	if target == TargetAgentd {
+		return daemonUp(h)
+	}
 	caps := h.Capabilities
 	if caps == nil {
+		// Not detected yet (Detect runs when the form opens).
 		return target == TargetShell
 	}
 	switch target {
-	case TargetAgentd:
-		return caps.Has("agentd")
 	case TargetZellij:
 		return caps.Has("zellij")
 	case TargetTmux:
 		return caps.Has("tmux")
 	}
 	return true
+}
+
+// detect runs the host's shell detection once per view when nothing is
+// cached (core keeps it in memory only, so after a start no host has it):
+// it tells zellij, tmux and the agent CLIs apart. Relay hosts have no shell.
+func (v *View) detect(h backend.HostStatus) {
+	id := h.Host.ID
+	if v.a.Backend == nil || h.Capabilities != nil || h.Host.IsRelay() || h.State != backend.HostOnline || v.detected[id] {
+		return
+	}
+	v.detected[id] = true
+	a := v.a
+	a.Go(func(ctx context.Context) {
+		// Failures leave the form on what the daemon reports; core
+		// publishes the hosts on success, which refreshes the form.
+		_, _ = a.Backend.Detect(ctx, id)
+	})
 }
 
 func (v *View) loadProjects(hostID string) {
@@ -243,6 +270,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 	h, hasHost := v.host()
 	if hasHost {
 		v.loadProjects(h.Host.ID)
+		v.detect(h)
 	}
 	if hasHost && !available(h, v.target) {
 		for i := range targetSources {
@@ -465,16 +493,18 @@ const (
 // harnessState says whether agent can be launched on the host: for agentd
 // sessions the daemon's own lookup (info harness_bins) wins when it reports
 // the agent, since it is what run will use; the shell detection (caps)
-// covers zellij/tmux/SSH and older daemons. A relay host has no shell
-// detection: an older daemon there leaves it unknown (the daemon checks).
+// covers zellij/tmux/SSH and older daemons. Before the detection has run,
+// the daemon's lookup stands in for it (same machine), else the state is
+// unknown, never missing. A relay host has no shell detection: an older
+// daemon there leaves it unknown (the daemon checks).
 func harnessState(agent string, target int, relay bool, caps *backend.Capabilities, info backend.LaunchInfo) int {
-	if hb, ok := info.Harness(agent); ok && (target == TargetAgentd || relay) {
+	if hb, ok := info.Harness(agent); ok && (target == TargetAgentd || relay || caps == nil) {
 		if hb.Available {
 			return stateInstalled
 		}
 		return stateMissing
 	}
-	if relay {
+	if relay || caps == nil {
 		return stateUnknown
 	}
 	if caps != nil && caps.Has(agent) {

@@ -82,6 +82,10 @@ type hostRec struct {
 	harnesses []proto.HarnessBin
 	seen      string // "visto hace 2 días" for offline hosts
 	password  bool   // ConnectWithPassword is connecting
+	// undetected holds the capabilities ForgetCapabilities hid: Detect
+	// finds them again, like core after a start.
+	undetected *backend.Capabilities
+	detects    int // Detect calls
 }
 
 type sessRec struct {
@@ -1102,6 +1106,27 @@ func (f *Fake) SetHarnesses(hostID string, bins []proto.HarnessBin) {
 	}
 }
 
+// ForgetCapabilities drops a host's detected capabilities, as core has
+// none right after a start; the next Detect restores them (tests).
+func (f *Fake) ForgetCapabilities(hostID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hostLocked(hostID); h != nil && h.st.Capabilities != nil {
+		h.undetected, h.st.Capabilities = h.st.Capabilities, nil
+		f.publishLocked()
+	}
+}
+
+// DetectCalls is how many times Detect was called for a host (tests).
+func (f *Fake) DetectCalls(hostID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.hostLocked(hostID); h != nil {
+		return h.detects
+	}
+	return 0
+}
+
 // ---- mailbox ----
 
 // Inbox implements backend.Backend: every message of the host (the mailbox
@@ -1172,6 +1197,13 @@ func (f *Fake) Detect(ctx context.Context, hostID string) (*backend.Capabilities
 	h := f.hostLocked(hostID)
 	if h != nil && h.st.Host.IsRelay() {
 		return nil, backend.ErrNeedsSSH
+	}
+	if h != nil {
+		h.detects++
+		if h.st.Capabilities == nil && h.undetected != nil && h.st.State == backend.HostOnline {
+			h.st.Capabilities, h.undetected = h.undetected, nil
+			f.publishLocked()
+		}
 	}
 	if h == nil || h.st.State != backend.HostOnline || h.st.Capabilities == nil {
 		return nil, errors.New("host offline")
