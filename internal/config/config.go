@@ -61,6 +61,9 @@ type ProfileConfig struct {
 	// command (e.g. grok's "--minimal").
 	HarnessArgs *[]string `toml:"harness_args"`
 
+	// ACP launch keys (acp_cmd, acp_fallback, run_mode), see acp.go.
+	ACPConfig
+
 	// Menu / option detection keys (menu_*), see menu.go.
 	MenuConfig
 
@@ -306,6 +309,10 @@ type Profile struct {
 	// command; an explicit command is never changed.
 	HarnessArgs []string
 
+	// ACP holds the resolved ACP launch keys (acp_cmd, acp_fallback,
+	// run_mode).
+	ACP ACPProfile
+
 	// Menu holds the resolved menu_* keys (option detection).
 	Menu MenuProfile
 	// Regions holds the resolved region / reflow keys.
@@ -367,6 +374,7 @@ var builtinProfiles = map[string]ProfileConfig{
 		GhostRightOfCursor:    boolp(false),
 		PromptMarker:          strp(""),
 		HarnessArgs:           strsp(nil),
+		ACPConfig:             defaultACPConfig(),
 		MenuConfig:            defaultMenuConfig(),
 		RegionConfig:          defaultRegionConfig(),
 		StatusConfig:          defaultStatusConfig(),
@@ -625,6 +633,9 @@ func (pc ProfileConfig) validate() error {
 	if pc.PromptMarker != nil && strings.ContainsAny(*pc.PromptMarker, "\r\n") {
 		return errors.New("prompt_marker must be a single line")
 	}
+	if err := pc.ACPConfig.validate(); err != nil {
+		return err
+	}
 	if err := pc.MenuConfig.validate(); err != nil {
 		return err
 	}
@@ -647,6 +658,9 @@ func (c *Config) resolve(name string) error {
 	layers := []ProfileConfig{builtinProfiles[DefaultProfile]}
 	if name != DefaultProfile {
 		layers = append(layers, builtinProfiles[name])
+		if d, ok := BuiltinACP[name]; ok {
+			layers = append(layers, ProfileConfig{ACPConfig: d.config()})
+		}
 	}
 	layers = append(layers, c.Profiles[DefaultProfile])
 	if name != DefaultProfile {
@@ -697,6 +711,11 @@ func (c *Config) resolve(name string) error {
 	}
 	p.Status = status
 	p.Act = pc.ActConfig.resolve()
+	acp, err := pc.ACPConfig.resolve()
+	if err != nil {
+		return fmt.Errorf("profiles.%s: %w", name, err)
+	}
+	p.ACP = acp
 	if p.PromptRegex != "" {
 		re, err := regexp.Compile(p.PromptRegex)
 		if err != nil {
@@ -758,6 +777,7 @@ func (pc *ProfileConfig) merge(o ProfileConfig) {
 	if o.HarnessArgs != nil {
 		pc.HarnessArgs = o.HarnessArgs
 	}
+	pc.ACPConfig.merge(o.ACPConfig)
 	pc.MenuConfig.merge(o.MenuConfig)
 	pc.RegionConfig.merge(o.RegionConfig)
 	pc.StatusConfig.merge(o.StatusConfig)
@@ -783,6 +803,7 @@ func (c *Config) Profile(name string) Profile {
 	cp.Menu = p.Menu.clone()
 	cp.Regions = p.Regions.clone()
 	cp.Act = p.Act.clone()
+	cp.ACP = p.ACP.clone()
 	return cp
 }
 

@@ -392,6 +392,11 @@ type HarnessBin struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
 	Path      string `json:"path,omitempty"`
+	// ACPAvailable says whether the profile's acp_cmd resolves on the host
+	// (RunModeACP can start it); ACPPath is its resolved program (dropped
+	// for relay devices like Path). Both empty on daemons without FeatureACP.
+	ACPAvailable bool   `json:"acp_available,omitempty"`
+	ACPPath      string `json:"acp_path,omitempty"`
 }
 
 // ProfileInfo describes a harness profile (element of InfoResult.Profiles).
@@ -441,6 +446,10 @@ type RunArgs struct {
 	// Team joins the session to team channels right after it starts
 	// (humans only; see team_join).
 	Team *TeamJoinSpec `json:"team,omitempty"`
+	// Mode is the launch mode: "" (the profile's run_mode, built-in
+	// terminal), RunModeTerminal or RunModeACP (needs a profile acp_cmd and
+	// no Cmd; see FeatureACP).
+	Mode string `json:"mode,omitempty"`
 }
 
 // SessionInfo describes a session (result of run, element of ls).
@@ -489,6 +498,10 @@ type SessionInfo struct {
 	Tasks *TaskSummary `json:"tasks,omitempty"`
 	// Team is the session's team membership (nil when not joined).
 	Team *TeamSessionInfo `json:"team,omitempty"`
+	// Mode is RunModeACP for ACP sessions (omitted for terminal ones) and
+	// ACP their ACP details.
+	Mode string   `json:"mode,omitempty"`
+	ACP  *ACPInfo `json:"acp,omitempty"`
 }
 
 // TurnRecord is one finished turn of a session (op turns, event

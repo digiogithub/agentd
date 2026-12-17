@@ -47,11 +47,11 @@ func TestRelayGateLaunchOps(t *testing.T) {
 func TestRelayFilterInfo(t *testing.T) {
 	info := proto.InfoResult{
 		Aliases:     []proto.AliasInfo{{Name: "web", Dir: "/srv/web"}},
-		HarnessBins: []proto.HarnessBin{{Name: "claude", Available: true, Path: "/usr/bin/claude"}},
+		HarnessBins: []proto.HarnessBin{{Name: "claude", Available: true, Path: "/usr/bin/claude", ACPAvailable: true, ACPPath: "/usr/bin/npx"}},
 	}
 	op := &relayDevice{ID: "o", Kind: relayDeviceKindOwner, Scope: config.RelayScopeOperate}
 	got := relayFilterResult(op, proto.OpInfo, info).(proto.InfoResult)
-	if len(got.Aliases) != 1 || got.HarnessBins[0].Path != "" || !got.HarnessBins[0].Available {
+	if hb := got.HarnessBins[0]; len(got.Aliases) != 1 || hb.Path != "" || !hb.Available || hb.ACPPath != "" || !hb.ACPAvailable {
 		t.Fatalf("operate owner: %+v", got)
 	}
 	if info.HarnessBins[0].Path == "" {
@@ -78,7 +78,7 @@ func TestHarnessBinsAndLoginShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "PATH=/nonexistent", "SHELL=/bin/sh"}
-	bins := harnessBins([]string{fake, "shell", fake}, env)
+	bins := harnessBins(config.Default(), []string{fake, "shell", fake}, env)
 	var found *proto.HarnessBin
 	for i := range bins {
 		if bins[i].Name == fake {
@@ -98,6 +98,46 @@ func TestHarnessBinsAndLoginShell(t *testing.T) {
 		if !slices.ContainsFunc(bins, func(b proto.HarnessBin) bool { return b.Name == n }) {
 			t.Errorf("known CLI %s missing", n)
 		}
+	}
+	if found.ACPAvailable {
+		t.Errorf("harness without acp_cmd reported ACP: %+v", found)
+	}
+
+	// ACP commands resolve like the run command: the adapter binary, else
+	// the fallback (npx for claude/codex). Unique names keep the host's own
+	// binaries out of it.
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(`[profiles.acph]
+acp_cmd = ["agentd-test-acp-xyz", "acp"]
+acp_fallback = ["agentd-test-npx-xyz", "-y", "pkg"]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acpBin := func(bins []proto.HarnessBin, name string) proto.HarnessBin {
+		i := slices.IndexFunc(bins, func(b proto.HarnessBin) bool { return b.Name == name })
+		if i < 0 {
+			t.Fatalf("%s missing", name)
+		}
+		return bins[i]
+	}
+	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); hb.ACPAvailable || hb.ACPPath != "" {
+		t.Errorf("nothing installed: %+v", hb)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "agentd-test-npx-xyz"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-npx-xyz") {
+		t.Errorf("fallback: %+v", hb)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "agentd-test-acp-xyz"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-acp-xyz") {
+		t.Errorf("adapter binary: %+v", hb)
 	}
 
 	if got := loginShell(env); !slices.Equal(got, []string{"/bin/sh", "-l"}) {

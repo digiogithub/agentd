@@ -1,0 +1,21 @@
+{
+  "items": [],
+  "plan": [
+    {
+      "content": "Check for syntax errors",
+      "priority": "high",
+      "status": "completed"
+    },
+    {
+      "content": "Identify potential type issues",
+      "priority": "medium",
+      "status": "in_progress"
+    },
+    {
+      "content": "Write the report",
+      "priority": "low",
+      "status": "pending"
+    }
+  ],
+  "mode": "plan"
+}

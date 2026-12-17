@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "id": "r-1",
+      "kind": "reasoning",
+      "text": "The user wants the test suite run first."
+    },
+    {
+      "id": "a-2",
+      "kind": "agent",
+      "text": "I'll run the tests."
+    },
+    {
+      "id": "t-toolu_01AbCdEf",
+      "kind": "tool",
+      "title": "`go test ./...`",
+      "call": "go test ./...",
+      "text": "```console\nok  \tgithub.com/example/app\t0.012s\n```",
+      "ok": true,
+      "tool": "execute"
+    },
+    {
+      "id": "t-toolu_02XyZ",
+      "kind": "tool",
+      "title": "Edit `/home/user/app/main.go`",
+      "call": "{\"file_path\":\"/home/user/app/main.go\",\"new_string\":\"c\\nd\",\"old_string\":\"b\"}",
+      "text": "File has been modified since read",
+      "ok": false,
+      "tool": "edit"
+    },
+    {
+      "id": "a-3",
+      "kind": "agent",
+      "text": "All tests **pass**."
+    },
+    {
+      "id": "a-4",
+      "kind": "agent",
+      "text": "Anything else?"
+    }
+  ],
+  "commands": [
+    {
+      "name": "compact",
+      "description": "Clear conversation history but keep a summary in context"
+    },
+    {
+      "name": "init",
+      "description": "Initialize a new CLAUDE.md file with codebase documentation"
+    }
+  ],
+  "permission_seen": {
+    "request_id": 0,
+    "tool_call_id": "toolu_01AbCdEf",
+    "title": "`go test ./...`",
+    "options": [
+      {
+        "optionId": "allow_always",
+        "name": "Always Allow",
+        "kind": "allow_always"
+      },
+      {
+        "optionId": "allow",
+        "name": "Allow",
+        "kind": "allow_once"
+      },
+      {
+        "optionId": "reject",
+        "name": "Reject",
+        "kind": "reject_once"
+      }
+    ]
+  }
+}

@@ -48,11 +48,48 @@ func BuildFakeAgent(t testing.TB) string {
 	return fakePath
 }
 
-// CleanupFakeAgent removes the binary built by BuildFakeAgent, if any.
+// CleanupFakeAgent removes the binaries built by BuildFakeAgent and
+// BuildFakeACP, if any.
 func CleanupFakeAgent() {
 	if fakePath != "" {
 		_ = os.RemoveAll(filepath.Dir(fakePath))
 	}
+	if acpPath != "" {
+		_ = os.RemoveAll(filepath.Dir(acpPath))
+	}
+}
+
+const fakeACPPkg = "github.com/digiogithub/agentd/internal/testutil/fakeacp"
+
+var (
+	acpOnce sync.Once
+	acpPath string
+	acpErr  error
+	acpOut  []byte
+)
+
+// BuildFakeACP compiles internal/testutil/fakeacp (a scripted ACP agent) once
+// per test binary and returns the path of the executable. Like
+// BuildFakeAgent, the temp directory is removed by CleanupFakeAgent.
+func BuildFakeACP(t testing.TB) string {
+	t.Helper()
+	acpOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "agentd-fakeacp-")
+		if err != nil {
+			acpErr = err
+			return
+		}
+		bin := filepath.Join(dir, "fakeacp")
+		cmd := exec.Command(goTool(), "build", "-o", bin, fakeACPPkg)
+		acpOut, acpErr = cmd.CombinedOutput()
+		if acpErr == nil {
+			acpPath = bin
+		}
+	})
+	if acpErr != nil {
+		t.Fatalf("build fakeacp: %v\n%s", acpErr, acpOut)
+	}
+	return acpPath
 }
 
 func goTool() string {

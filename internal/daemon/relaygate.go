@@ -239,7 +239,7 @@ func relayFilterResult(d *relayDevice, op string, data any) any {
 		// Binary paths stay on the host; whether a harness is there is enough.
 		bins := make([]proto.HarnessBin, len(res.HarnessBins))
 		for i, hb := range res.HarnessBins {
-			hb.Path = ""
+			hb.Path, hb.ACPPath = "", ""
 			bins[i] = hb
 		}
 		res.HarnessBins = bins
