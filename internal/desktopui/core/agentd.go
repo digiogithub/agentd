@@ -325,7 +325,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if err != nil {
 		return backend.Session{}, err
 	}
-	args := proto.RunArgs{Target: spec.Project, Harness: spec.Harness, Cwd: home}
+	args := proto.RunArgs{Target: spec.Project, Harness: spec.Harness, Cwd: home, Mode: runMode(spec)}
 	if args.Target == "" {
 		args.Target = home
 	}
@@ -348,6 +348,16 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		return backend.Session{}, err
 	}
 	return b.launched(spec, info), nil
+}
+
+// runMode is run's mode for spec: spec.Mode as given for an agent, never for
+// a terminal ("" keeps the profile's default; daemons without
+// proto.FeatureACP reject the field, so New session sets it only for them).
+func runMode(spec backend.LaunchSpec) string {
+	if spec.TerminalOnly {
+		return ""
+	}
+	return spec.Mode
 }
 
 // launched records a new agentd session and types its first prompt in the
@@ -381,7 +391,7 @@ func (b *Backend) launchRelay(ctx context.Context, h backend.Host, spec backend.
 	if strings.TrimSpace(spec.Project) == "" {
 		return backend.Session{}, errors.New("core: choose a project (alias or absolute directory)")
 	}
-	args := proto.RunArgs{Target: spec.Project, Harness: spec.Harness}
+	args := proto.RunArgs{Target: spec.Project, Harness: spec.Harness, Mode: runMode(spec)}
 	if spec.TerminalOnly {
 		// No cmd: the daemon starts the login shell itself.
 		args.Harness = proto.HarnessShell

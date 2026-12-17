@@ -141,3 +141,19 @@ func TestHideToolsSetting(t *testing.T) {
 		t.Error("ChatHideTools not cleared")
 	}
 }
+
+func TestLaunchModePersists(t *testing.T) {
+	e := apptest.New(t, "/settings", 1400, 2600)
+	e.Has("AGENTES", "Modo de lanzamiento por defecto", "Terminal (lectura de pantalla)", "ACP")
+	if e.A.Prefs.Get().LaunchModeOrDefault() != app.LaunchTerminal {
+		t.Fatalf("default %q", e.A.Prefs.Get().LaunchMode)
+	}
+	e.Click("ACP")
+	if got := e.A.Prefs.Get().LaunchMode; got != app.LaunchACP {
+		t.Errorf("launch mode %q", got)
+	}
+	e.Click("Terminal (lectura de pantalla)")
+	if got := e.A.Prefs.Get().LaunchMode; got != app.LaunchTerminal {
+		t.Errorf("launch mode %q", got)
+	}
+}

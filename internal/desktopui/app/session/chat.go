@@ -32,10 +32,10 @@ const (
 type Item = chat.Item
 
 // ViewItems is the chat of a view: the daemon's op chat entries when they
-// come from the harness's transcript (fetched with the view), else the view
-// lines grouped here. Transcript reasoning shows as a folded card.
+// come from the harness's transcript or an ACP session (fetched with the
+// view), else the view lines grouped here. Reasoning shows as a folded card.
 func ViewItems(view *proto.View, hideDialog bool) []Item {
-	if view.Chat != nil && view.Chat.Source == proto.ChatSourceTranscript {
+	if view.Chat != nil && (view.Chat.Source == proto.ChatSourceTranscript || view.Chat.Source == proto.ChatSourceACP) {
 		return view.Chat.Items
 	}
 	return Items(view.Lines, hideDialog, view.Status == "working")

@@ -41,7 +41,9 @@ func run() int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel(os.Getenv("AGENTD_DESKTOP_LOG"))}))
 	opts := desktopui.Options{Ctx: ctx, Logger: log}
 	if os.Getenv("AGENTD_DESKTOP_FAKE") == "1" {
-		opts.Backend = fake.New()
+		fb := fake.New()
+		fb.SeedACPSession()
+		opts.Backend = fb
 		opts.DeviceKey = devicekey.NewMemory()
 		opts.PrefsPath = "-" // fake runs never touch the real settings
 		opts.Seed = func(s *app.Settings) {

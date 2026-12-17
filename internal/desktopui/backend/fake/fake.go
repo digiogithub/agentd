@@ -80,8 +80,10 @@ type hostRec struct {
 	projects []proto.AliasInfo
 	// harnesses is what LaunchInfo reports (nil = not reported).
 	harnesses []proto.HarnessBin
-	seen      string // "visto hace 2 días" for offline hosts
-	password  bool   // ConnectWithPassword is connecting
+	// features are LaunchInfo's extra features (proto.FeatureACP).
+	features []string
+	seen     string // "visto hace 2 días" for offline hosts
+	password bool   // ConnectWithPassword is connecting
 	// undetected holds the capabilities ForgetCapabilities hid: Detect
 	// finds them again, like core after a start.
 	undetected *backend.Capabilities
@@ -96,6 +98,8 @@ type sessRec struct {
 	// tasks and questions are the session's board entries (agentd only).
 	tasks     []proto.Task
 	questions []proto.BoardQuestion
+	// acpSeen is how many view lines an ACP session's chat mirrors (acp.go).
+	acpSeen int
 }
 
 var _ backend.Backend = (*Fake)(nil)
@@ -111,6 +115,7 @@ func New() *Fake {
 	f.seedTeamBoards(now)
 	f.seedGroups()
 	f.seedAssign(now)
+	f.seedACP()
 	f.syncAllRosterChannelsLocked()
 	return f
 }
@@ -517,6 +522,11 @@ func cloneView(v *proto.View) *proto.View {
 		d := *v.Dialog
 		c.Dialog = &d
 	}
+	if v.Chat != nil {
+		ch := *v.Chat
+		ch.Items = slices.Clone(v.Chat.Items)
+		c.Chat = &ch
+	}
 	return &c
 }
 
@@ -562,6 +572,7 @@ func (f *Fake) WatchView(ctx context.Context, s backend.Session) (<-chan *proto.
 func (f *Fake) changeLocked(r *sessRec) {
 	v := r.view
 	v.Revision++
+	f.acpMirrorLocked(r)
 	r.s.Status = v.Status
 	r.s.Attention = v.Attention.Set
 	r.s.Updated = time.Now()
@@ -744,6 +755,11 @@ func (f *Fake) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.Ses
 		}
 		s.Info = &proto.SessionInfo{Name: s.Name, State: "running", Cwd: cwd, Cols: 160, Rows: 50, Status: "starting", StartedAt: time.Now()}
 		r.view = &proto.View{Name: s.Name, Epoch: Epoch, Revision: 1, Status: "starting", Cwd: cwd, Input: proto.ViewInput{State: "empty"}}
+		if spec.Mode == proto.RunModeACP && !spec.TerminalOnly {
+			if err := f.acpLaunchLocked(h, harness, &s, r); err != nil {
+				return backend.Session{}, err
+			}
+		}
 	case backend.SourceShell:
 		s.Name = "ssh-" + project
 		s.Status = "working"
@@ -1094,7 +1110,7 @@ func (f *Fake) LaunchInfo(ctx context.Context, hostID string) (backend.LaunchInf
 		return backend.LaunchInfo{}, proto.Errorf(proto.CodeNotFound, "no such host")
 	}
 	return backend.LaunchInfo{Aliases: slices.Clone(h.projects), Harnesses: slices.Clone(h.harnesses),
-		Features: []string{proto.FeatureHarnessBins, proto.FeatureRunShell}}, nil
+		Features: append([]string{proto.FeatureHarnessBins, proto.FeatureRunShell}, h.features...)}, nil
 }
 
 // SetHarnesses sets the harness binaries LaunchInfo reports for a host (tests).
@@ -1337,6 +1353,9 @@ func (f *Fake) Terminal(ctx context.Context, s backend.Session, cols, rows int, 
 	f.mu.Unlock()
 	if r == nil {
 		return nil, proto.Errorf(proto.CodeNotFound, "no such session %q", s.Name)
+	}
+	if r.s.ACP() {
+		return nil, proto.Errorf(proto.CodeInvalid, "session %s is an ACP session: it has no terminal", s.Name)
 	}
 	p := newPTY(f, observe)
 	screen := Screen

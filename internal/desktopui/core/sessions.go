@@ -109,7 +109,16 @@ func agentdSession(hostID string, si proto.SessionInfo) backend.Session {
 		Detail:    si.Title,
 		Updated:   updated,
 		Info:      &info,
+		Mode:      sessionMode(si.Mode),
 	}
+}
+
+// sessionMode keeps only the ACP mode (terminal sessions carry "").
+func sessionMode(m string) string {
+	if m == proto.RunModeACP {
+		return m
+	}
+	return ""
 }
 
 func sessionRank(s backend.Session) int {

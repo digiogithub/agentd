@@ -340,7 +340,14 @@ type Session struct {
 	Updated   time.Time
 	// Info is the agentd SessionInfo (nil for zellij/tmux).
 	Info *proto.SessionInfo
+	// Mode is proto.RunModeACP for an agentd session launched over the Agent
+	// Client Protocol (SessionInfo.Mode): it has no terminal, only the chat.
+	// "" for every other session (PTY, zellij, tmux, shell).
+	Mode string
 }
+
+// ACP reports whether s is an ACP session (no terminal, chat only).
+func (s Session) ACP() bool { return s.Mode == proto.RunModeACP }
 
 // Key identifies a session across hosts.
 func (s Session) Key() string { return s.HostID + "/" + string(s.Source) + "/" + s.Name }
@@ -358,6 +365,13 @@ type LaunchSpec struct {
 	// default shell, SSH cds to Project first. Sessions are named
 	// `shell@<project label>` (agentd, zellij, tmux).
 	TerminalOnly bool
+	// Mode is the agentd launch mode: "" or proto.RunModeTerminal (a PTY
+	// session read from the screen) or proto.RunModeACP (the agent over the
+	// Agent Client Protocol; needs the daemon's proto.FeatureACP and the
+	// harness's acp_available). Sent as run's mode for agentd agents only
+	// (set it only when the daemon lists proto.FeatureACP: older daemons
+	// reject the field); ignored for TerminalOnly, zellij, tmux and SSH.
+	Mode string
 }
 
 // DirEntry is one directory of a ListDir answer.

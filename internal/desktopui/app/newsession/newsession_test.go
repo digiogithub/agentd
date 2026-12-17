@@ -9,6 +9,7 @@ import (
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/newsession"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/provision"
 	"github.com/digiogithub/agentd/internal/desktopui/backend"
+	"github.com/digiogithub/agentd/internal/proto"
 )
 
 func TestFormCopyAndDefaults(t *testing.T) {
@@ -32,7 +33,7 @@ func TestLaunchAgentdSession(t *testing.T) {
 	if len(l) != 1 {
 		t.Fatalf("launched %+v", l)
 	}
-	want := backend.LaunchSpec{HostID: "estudio", Where: backend.SourceAgentd, Project: "api", Harness: "codex", FirstPrompt: "Revisa los tests"}
+	want := backend.LaunchSpec{HostID: "estudio", Where: backend.SourceAgentd, Project: "api", Harness: "codex", FirstPrompt: "Revisa los tests", Mode: proto.RunModeTerminal}
 	if l[0] != want {
 		t.Errorf("spec %+v, want %+v", l[0], want)
 	}

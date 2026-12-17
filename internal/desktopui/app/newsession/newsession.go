@@ -11,6 +11,11 @@
 // and Solo terminal when its daemon has run_shell), with an owner device of
 // scope operate or admin: no zellij/tmux/SSH, no folder browser (they need a
 // shell on the host).
+// MODO (agentd agents only) picks Terminal (a PTY read from the screen) or
+// ACP (the agent over the Agent Client Protocol, chat only); its first value
+// is Settings.LaunchMode, Terminal where ACP is unavailable (a daemon without
+// proto.FeatureACP, or an agent whose harness_bins entry has no
+// acp_available).
 package newsession
 
 import (
@@ -74,6 +79,14 @@ var terminalHints = []string{
 	"Shell de login por SSH en la carpeta: se pierde al desconectar.",
 }
 
+// Launch modes, in the order of the MODO control.
+const (
+	ModeTerminal = iota
+	ModeACP
+)
+
+var modeRun = []string{proto.RunModeTerminal, proto.RunModeACP}
+
 // View is the page state (UI thread only).
 type View struct {
 	a         *app.Context
@@ -89,6 +102,10 @@ type View struct {
 	extra     []string
 	prompt    string
 	launching bool
+	// mode is ModeTerminal or ModeACP; modeSet once the default from the
+	// settings was applied (once per form, after the host's info arrived).
+	mode    int
+	modeSet bool
 
 	folderOpen bool
 	folder     string
@@ -117,6 +134,33 @@ func (v *View) addPath(p string) {
 }
 
 func (v *View) terminal() bool { return v.openKind == OpenTerminal }
+
+// modeShown says whether the MODO control applies: an agent in agentd.
+func (v *View) modeShown() bool { return !v.terminal() && v.target == TargetAgentd }
+
+// acpReason says why agent cannot be launched over ACP on a host whose
+// daemon answered info ("" = it can).
+func acpReason(info backend.LaunchInfo, agent string) string {
+	if !info.HasFeature(proto.FeatureACP) {
+		return "El daemon no soporta ACP: actualiza agentd."
+	}
+	if hb, ok := info.Harness(agent); !ok || !hb.ACPAvailable {
+		return agentLabel(agent) + " no tiene adaptador ACP en el host."
+	}
+	return ""
+}
+
+func agentLabel(id string) string {
+	for _, a := range Agents {
+		if a.ID == id {
+			return a.Label
+		}
+	}
+	return id
+}
+
+// Mode returns the selected launch mode (tests).
+func (v *View) Mode() int { return v.mode }
 
 // label is the project label agentd and the multiplexers name the session
 // with: the alias, else the base name of the directory.
@@ -318,6 +362,19 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		v.openKind = OpenAgent
 	}
 	installed := v.terminal() || harnessState(v.agent, v.target, relay, caps, info) != stateMissing
+	acpWhy := acpReason(info, v.agent)
+	if hasHost && !v.modeSet {
+		if _, loaded := v.infos[h.Host.ID]; loaded {
+			v.modeSet = true
+			if v.a.Prefs.Get().LaunchModeOrDefault() == app.LaunchACP {
+				v.mode = ModeACP
+			}
+		}
+	}
+	if acpWhy != "" {
+		// This host or agent has no ACP: Terminal stands in.
+		v.mode = ModeTerminal
+	}
 
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		if kit.RouteHeader(c, "Nueva sesión", "", nil) {
@@ -393,6 +450,9 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 							v.agentTile(c.Key("ag:"+ag.ID), t, ag, caps, info, h, hasHost)
 						}
 					})
+					if v.modeShown() {
+						v.modeControl(c, t, acpWhy)
+					}
 					kit.SectionLabel(c, "Primer mensaje (opcional)", t.Muted).Margin(8, 0, 0, 0)
 					kit.Input(c.Key("prompt"), &v.prompt, "Qué debe hacer el agente", false).Label("Primer mensaje")
 				}
@@ -404,6 +464,13 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					ui.Row(c).Gap(4).Children(func() {
 						ui.Text(c, "Se creará").FontSize(12.5).TextColor(t.Muted)
 						ui.Text(c, v.name(v.project)).Font(kit.MonoFamily()).FontSize(12.5).TextColor(t.AccentLight)
+						if v.modeShown() {
+							mode := "en modo terminal"
+							if v.mode == ModeACP {
+								mode = "en modo ACP (solo chat)"
+							}
+							ui.Text(c, mode).FontSize(12.5).TextColor(t.Muted)
+						}
 					})
 				}
 				label := "Lanzar"
@@ -438,6 +505,26 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		}})
 	v.folderOpen = open
 	v.browse.Build(c)
+}
+
+// modeControl is MODO: Terminal | ACP, ACP disabled with why when it is
+// unavailable.
+func (v *View) modeControl(c *ui.Context, t *kit.Tokens, why string) {
+	kit.SectionLabel(c, "Modo", t.Muted).Margin(8, 0, 0, 0)
+	sel := v.mode
+	if kit.Segmented(c.Key("mode"), &sel, []string{"Terminal", "ACP"}, func(i int) bool {
+		return i == ModeTerminal || why == ""
+	}) {
+		v.mode = sel
+	}
+	hint := "Terminal: el agente corre en un PTY; chat leído de la pantalla y pestaña Terminal."
+	switch {
+	case why != "":
+		hint = why
+	case v.mode == ModeACP:
+		hint = "ACP: el agente habla Agent Client Protocol con agentd. Solo chat, sin terminal."
+	}
+	ui.Text(c, hint).FontSize(12).TextColor(t.Muted).LineHeight(1.4)
 }
 
 func (v *View) addFolder() {
@@ -556,6 +643,11 @@ func (v *View) launch(h backend.HostStatus) {
 		FirstPrompt: strings.TrimSpace(v.prompt)}
 	if v.terminal() {
 		spec.TerminalOnly, spec.Harness, spec.FirstPrompt = true, "", ""
+	} else if v.target == TargetAgentd && v.infos[h.Host.ID].HasFeature(proto.FeatureACP) {
+		// Explicit, so a profile whose run_mode is acp still gets Terminal
+		// when asked; older daemons reject the field, so it is only sent to
+		// those that know it.
+		spec.Mode = modeRun[v.mode]
 	}
 	v.launching = true
 	a := v.a

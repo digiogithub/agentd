@@ -408,7 +408,7 @@ func (v *View) head(c *ui.Context, t *kit.Tokens, s backend.Session, sub, pill s
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		kit.Avatar(c, app.AvatarLetter(s), "", avFg, avBg)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
+			sessionTitle(c, t, s)
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 		})
 		if pill != "" {
@@ -462,7 +462,7 @@ func (v *View) card(c *ui.Context, t *kit.Tokens, e entry, selected bool) {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					kit.Avatar(c, app.AvatarLetter(s), "", t.Accent, t.AccentBg)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
+						sessionTitle(c, t, s)
 						ui.Text(c, v.subtitle(s)).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 					})
 					kit.Pill(c, "Pregunta", t.OnWaiting, t.Waiting)
@@ -550,7 +550,7 @@ func (v *View) row(c *ui.Context, t *kit.Tokens, s backend.Session, border ui.Co
 				kit.Avatar(c, app.AvatarLetter(s), "", t.Muted, t.Raised)
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
+				sessionTitle(c, t, s)
 				st := ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 				if s.Status == "working" && !mux {
 					st.Font(kit.MonoFamily())
@@ -591,5 +591,18 @@ func (v *View) answer(s backend.Session, view *proto.View, o *proto.ViewOption) 
 		if err != nil {
 			v.a.Toasts.Error("No se pudo responder: el menú cambió o la sesión no está lista", app.ErrorText(err))
 		}
+	})
+}
+
+// sessionTitle is a row's session name with an `ACP` tag for ACP sessions
+// (launched over the Agent Client Protocol: chat only, no terminal).
+func sessionTitle(c *ui.Context, t *kit.Tokens, s backend.Session) {
+	if !s.ACP() {
+		ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
+		return
+	}
+	ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		kit.Pill(c, "ACP", t.Accent, t.AccentBg).Tooltip("Lanzado por ACP: solo chat, sin terminal")
 	})
 }

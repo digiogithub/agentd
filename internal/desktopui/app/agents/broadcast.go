@@ -135,7 +135,7 @@ func (v *View) pickRow(c *ui.Context, t *kit.Tokens, e entry) {
 			})
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
+			sessionTitle(c, t, s)
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 		})
 	})

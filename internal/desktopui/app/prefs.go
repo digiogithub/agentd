@@ -67,6 +67,26 @@ type Settings struct {
 	// false = shown, the default. Each session view can override it from its
 	// "Más acciones" menu without changing this.
 	ChatHideTools bool `json:"chat_hide_tools,omitempty"`
+	// LaunchMode is how Nueva sesión launches agentd agents by default:
+	// LaunchTerminal ("" = default: a PTY read from the screen) or LaunchACP
+	// (Agent Client Protocol, chat only). The form falls back to terminal
+	// where ACP is unavailable.
+	LaunchMode string `json:"launch_mode,omitempty"`
+}
+
+// Values of Settings.LaunchMode (the same words as proto.RunModeTerminal and
+// proto.RunModeACP).
+const (
+	LaunchTerminal = "terminal"
+	LaunchACP      = "acp"
+)
+
+// LaunchModeOrDefault is LaunchMode, LaunchTerminal when unset or unknown.
+func (s Settings) LaunchModeOrDefault() string {
+	if s.LaunchMode == LaunchACP {
+		return LaunchACP
+	}
+	return LaunchTerminal
 }
 
 // TeamViewAll is the TeamBoardViews value of the whole-team board (team

@@ -79,6 +79,24 @@ hidden entries, one muted spinner row names the last hidden tool call (`session.
 overrides the default from "Más acciones" > "Mostrar herramientas" (memory only, never saved); that menu is
 there for every agentd chat, view-only relay devices included.
 
+## ACP sessions (AGED-US-0084)
+
+The daemon can launch an agent over the Agent Client Protocol instead of a PTY (plan
+`docs/plans/agentd/plans/acp-sessions_plan.md`). Nueva sesión has `MODO` = `Terminal` | `ACP` for agentd
+agents (hidden for Solo terminal, zellij, tmux and SSH). ACP is disabled, with the reason under the control,
+when the host's `LaunchInfo` has no feature `acp` or the agent's `harness_bins` entry has no `acp_available`.
+The first value is `Settings.LaunchMode` (Ajustes > Agentes "Modo de lanzamiento por defecto"; `terminal`
+default), falling back to Terminal where ACP is unavailable. `LaunchSpec.Mode` goes to op run `mode` and is
+set (also to `terminal`) only for daemons that list `acp`: older ones reject the field.
+
+`backend.Session.Mode` / `ACP()` mark an ACP session (core maps `SessionInfo.Mode`). Its view has no
+Chat/Terminal selector and no Terminal tab (`?tab=terminal` falls back to the chat), the chat is op chat with
+source `acp`, permission requests use the normal option card (act choose with revision + epoch), `Detener`
+(header, while working) is act interrupt and the header subtitle names `ACP · <agent> <version>`. The
+agents list tags ACP rows `ACP`. Fake: `estudio` serves `acp` (claude and codex have an adapter, pando not),
+`SeedACPSession` adds `claude@agentd` with chat items and an open permission (the fake desktop seeds it;
+`fake.New` does not, the tests pin its session counts), `SetACP` toggles the feature.
+
 ## Panel
 
 `app/panel` (first sidebar entry, badge = items needing attention on every host): one screen built from

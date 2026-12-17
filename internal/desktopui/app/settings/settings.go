@@ -125,6 +125,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 					}
 				})
 				v.devicesSection(c, t)
+				v.agents(c, t, s)
 				kit.SectionLabel(c, "Vista chat", t.Muted).Margin(12, 0, 0, 0)
 				v.chatFont(c, t, s)
 				kit.SectionLabel(c, "Apariencia", t.Muted).Margin(12, 0, 0, 0)
@@ -142,6 +143,28 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		})
 	})
 	v.keyDialog(c, t)
+}
+
+// LaunchModes are the values of the default launch mode control, in order.
+var LaunchModes = []string{app.LaunchTerminal, app.LaunchACP}
+
+// agents is "Agentes": how Nueva sesión launches agentd agents by default.
+// Its own section, not Vista chat: it decides how the agent runs (a PTY read
+// from the screen, or ACP with no terminal), not how a chat looks.
+func (v *View) agents(c *ui.Context, t *kit.Tokens, s app.Settings) {
+	kit.SectionLabel(c, "Agentes", t.Muted).Margin(12, 0, 0, 0)
+	group(c, t, func() {
+		ui.Column(c).Padding(12, 14).Gap(8).Children(func() {
+			ui.Text(c, "Modo de lanzamiento por defecto").FontSize(14)
+			sel := slices.Index(LaunchModes, s.LaunchModeOrDefault())
+			if kit.Segmented(c.Key("launchmode"), &sel, []string{"Terminal (lectura de pantalla)", "ACP"}, nil) {
+				mode := LaunchModes[sel]
+				v.save(func(s *app.Settings) { s.LaunchMode = mode })
+			}
+			ui.Text(c, "ACP lanza el agente por Agent Client Protocol: solo chat, sin terminal. Nueva sesión usa Terminal en los hosts o agentes sin ACP.").
+				FontSize(12).TextColor(t.Muted).LineHeight(1.4)
+		})
+	})
 }
 
 // about is "Acerca de": this app's version and the agentd version of each

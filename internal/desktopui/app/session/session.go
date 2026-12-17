@@ -6,7 +6,11 @@
 // The agents area shows it beside the list on wide windows and alone on
 // narrow ones. A relay host's device scope hides what the daemon would
 // refuse: view = read only (no composer, no answers, the terminal only
-// observes), operate = no Terminar.
+// observes), operate = no Terminar. An ACP session (backend.Session.ACP:
+// launched over the Agent Client Protocol) has no terminal: no Chat/Terminal
+// selector and no Terminal tab (?tab=terminal falls back to the chat), its
+// chat comes from op chat (source acp), permission requests are the usual
+// option buttons (act choose) and Detener is act interrupt.
 package session
 
 import (
@@ -36,6 +40,8 @@ type View struct {
 	key string
 
 	tab int
+	// acp: the session is an ACP session (chat only).
+	acp bool
 
 	// chat
 	draft       string
@@ -71,6 +77,7 @@ type View struct {
 func New(a *app.Context, s backend.Session) *View {
 	ctx, stop := context.WithCancel(a.Ctx)
 	v := &View{a: a, key: s.Key(), caret: -1, expanded: map[string]bool{}, asText: map[string]bool{}, ctx: ctx, stop: stop, kill: app.NewTerminator(a)}
+	v.acp = s.ACP()
 	if s.Source != backend.SourceAgentd {
 		v.tab = TabTerminal
 	}
@@ -94,8 +101,13 @@ func (v *View) Close() {
 // Tab returns the selected tab (tests).
 func (v *View) Tab() int { return v.tab }
 
-// SetTab selects a tab.
-func (v *View) SetTab(t int) { v.tab = t }
+// SetTab selects a tab. An ACP session has only the chat.
+func (v *View) SetTab(t int) {
+	if v.acp {
+		t = TabChat
+	}
+	v.tab = t
+}
 
 // pollInbox counts the mailbox messages queued for the session (the chat's
 // "1 mensaje en cola" hint), now and every 10 s.
@@ -131,6 +143,13 @@ func (v *View) pollInbox(s backend.Session) {
 // windows).
 func (v *View) Build(c *ui.Context, s backend.Session, back func()) {
 	t := kit.Current()
+	if v.acp = s.ACP(); v.acp && v.tab != TabChat {
+		v.tab = TabChat
+		if v.term != nil {
+			v.term.close()
+			v.term = nil
+		}
+	}
 	view, viewErr := v.a.Views.Get(s)
 	status := s.Status
 	if view != nil && view.Status != "" {
@@ -191,6 +210,9 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 		if s.Info != nil && s.Info.Turn > 0 {
 			parts = append(parts, fmt.Sprintf("turno %d", s.Info.Turn))
 		}
+		if v.acp {
+			parts = append(parts, acpLabel(s))
+		}
 	}
 	ui.Column(c).Shrink(0).Padding(14, 20, 10, 16).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(t.Divider).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -209,6 +231,10 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 				v.teamButton(c, s)
 			}
 			operate := v.a.Live.Allows(s.HostID, backend.CapOperate)
+			if v.acp && operate && status == "working" && kit.Button(c.Key("stop"), kit.ButtonOpts{Variant: kit.Outline, Label: "Detener", Height: 34,
+				Round: true, FontSize: 12, Tooltip: "Detener el turno del agente", Aria: "Detener el turno"}).Clicked() {
+				v.interrupt(s)
+			}
 			if v.a.Live.Allows(s.HostID, backend.CapLaunch) && kit.Button(c.Key("terminate"), kit.ButtonOpts{Variant: kit.Danger, Label: "Terminar", Height: 34, Round: true, FontSize: 12,
 				Tooltip: "Forzar cierre y borrar la sesión", Aria: "Terminar sesión"}).Clicked() {
 				v.kill.Ask(s)
@@ -246,7 +272,7 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 				})
 			}
 		})
-		if s.Source == backend.SourceAgentd {
+		if s.Source == backend.SourceAgentd && !v.acp {
 			tab := v.tab
 			if kit.Segmented(c.Key("tabs"), &tab, []string{"Chat", "Terminal"}, nil) {
 				v.tab = tab
@@ -308,6 +334,23 @@ func (v *View) interrupt(s backend.Session) {
 			a.Toasts.Error("No se pudo interrumpir", app.ErrorText(err))
 		}
 	})
+}
+
+// acpLabel is the header's ACP note: "ACP", with the agent's name and
+// version when the daemon reports them.
+func acpLabel(s backend.Session) string {
+	if s.Info != nil && s.Info.ACP != nil && s.Info.ACP.Agent != nil {
+		a := s.Info.ACP.Agent
+		name := a.Title
+		if name == "" {
+			name = a.Name
+		}
+		if a.Version != "" {
+			name += " " + a.Version
+		}
+		return "ACP · " + name
+	}
+	return "ACP"
 }
 
 // questionsButton shows how many decisions this agent waits for (its open
