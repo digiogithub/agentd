@@ -252,6 +252,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/transcript` | Read-only harness transcript files: `Tail` (complete lines from a byte offset, replace/truncate detection, 4 MiB initial window) and `Doc` decoders for Claude Code JSONL and Codex rollout JSONL into chat items (tool results joined by call id) | chat, proto |
 | `internal/acp` | Agent Client Protocol v1 client subset (plan `docs/plans/agentd/plans/acp-sessions_plan.md`; own JSON-RPC 2.0, newline-delimited JSON over the agent's stdio, no SDK): typed messages (`initialize` with fs/terminal false, `session/new` + `mcpServers`, `session/load`, `session/resume`, `session/prompt` text/image blocks → `stopReason`, `session/cancel`, `session/set_mode`, `ParseUpdate` for the `session/update` kinds used, `session/request_permission` → `Selected`/`Cancelled`); `Conn` (`Call`/`Notify`/`Respond`, handlers run on the read goroutine in order, agent requests without a handler = `-32601`, lines capped at 8 MiB and skipped when longer; `Export`/`NewConnFromState` carry next id, pending calls and a partial line across the upgrade exec, answers to them go to `OnOrphanResponse`; a read deadline = detached); `State` = pure fold of updates into `proto.ChatItem`s (ids `u-N a-N r-N s-N t-<toolCallId>`), plan, modes, commands and the open permission, JSON export/import | proto |
 | `internal/testutil/fakeacp` | Scripted fake ACP agent for tests (env `FAKEACP_*` + a script file: chunks, tool calls, diffs, permission requests, plan, modes, sleep honouring `session/cancel`, load/resume, auth refusal, exit codes); built by `testutil.BuildFakeACP` | stdlib |
+| `internal/acpbridge` | Prototype ACP **agent** (AGED-US-0087, opt-in, see "ACP Claude bridge (prototype)"): `Run` serves ACP on stdio (reuses `internal/acp` `Conn` and types from the agent side) and drives the user's `claude` only through documented print mode (`-p` stream-json in/out, `--include-partial-messages`, `--session-id`/`--resume`, `--permission-prompt-tool` + `--mcp-config`, SIGINT, `claude auth status`); `NewMCPServer`/`RunMCP` = the permission prompt MCP server (`approve`) that forwards to the bridge over a private unix socket; load replays the transcript with `internal/transcript`. Never the undocumented SDK control protocol | acp, transcript, proto, go-sdk |
 | `internal/relay` | Cross-host messaging through a client (design `docs/design/cross-host-relay.md`, phase 1): `Address` (`remote:<host>/<session>`), `Envelope` + limits, untrusted `Notice`; pure, no I/O | stdlib |
 | `internal/relaywire` | Relay transport wire format (no file I/O, no daemon): host key (ed25519 route key + X25519 Noise key), route/device ids, invite link (`agentd://relay?...`), Noise `ServerHandshake`/`ClientHandshake` (IK, IKpsk2 for invites), `Secure`, stream `Mux` (streams are `net.Conn`), WebSocket adapter, `RunHostLink` (the host's reconnecting link) | coder/websocket, flynn/noise, x/crypto |
 | `internal/relayserver` | agentd-relay: host registration (challenge signed with the route key + join token), client tunnels spliced to a fresh host data connection, limits; forwards opaque frames only | relaywire, coder/websocket |
@@ -853,6 +854,33 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   session. **Upgrade**: the pipes (dup'ed, inheritable), the `acp.ConnState` (pending prompt), the `acp.State` and the entry
   metadata go in `handoffSession.acp` (`FD` -1); the new daemon rebuilds the session (`acpAdopt`) and the pending prompt's
   answer ends the turn there (orphan response). `info.features` lists `acp`. relayGate: `run {mode}` like any run (no cmd).
+- **ACP Claude bridge (prototype)** (AGED-US-0087, plan `docs/plans/agentd/plans/acp-sessions_plan.md` "Decision 2026-12-18"
+  item C; `internal/acpbridge`, CLI `cmd/agentd/acpbridge.go`): `agentd acp bridge claude [--claude-bin B] [--no-auth-check]
+  [-- CLAUDE_ARGS]` is an ACP agent on stdio written in Go that drives the user's own `claude` CLI through documented
+  interfaces only. **Never the default**: enable it per profile with `acp_cmd = ["agentd", "acp", "bridge", "claude"]` in
+  `config.toml` (the daemon's ACP client is unchanged; the bridge is just another ACP agent). Per ACP session it runs
+  `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+  --permission-prompt-tool mcp__agentd_bridge__approve --mcp-config <json>` plus `--session-id <uuid>` (session/new: the
+  bridge generates the UUID, which is both the ACP `sessionId` and claude's session id) or `--resume <id>` (session/load,
+  session/resume, and any restart after claude exited). The MCP config holds the client's `mcpServers` (stdio, http, sse;
+  one named `agentd_bridge` is dropped) and `agentd_bridge` = `agentd acp bridge-mcp --sock S --session ID` (hidden): its
+  tool `approve` forwards `{tool_name, input, tool_use_id}` over the bridge's unix socket (`$XDG_RUNTIME_DIR` or tmp,
+  dir 0700, socket 0600, removed at exit); the bridge sends `session/request_permission` (allow_once, allow_always =
+  remembered per tool name for the session, reject_once) and returns one text block `{"behavior":"allow","updatedInput":
+  <input>}` or `{"behavior":"deny","message":...}`. Mapping: `text_delta`/`thinking_delta` stream events ->
+  `agent_message_chunk`/`agent_thought_chunk` (a full assistant message whose id was streamed is not repeated), `tool_use`
+  -> `tool_call` (kind Read read, Edit/Write edit, Bash execute, Grep/Glob search, WebFetch fetch, else other; title and
+  file location from the input), `tool_result` -> `tool_call_update` completed/failed, `TodoWrite` -> `plan` (no tool call),
+  `result` -> stopReason (`max_tokens`, `refusal`, `error_max_turns` = `max_turn_requests`, else `end_turn`; errors become
+  JSON-RPC errors). `session/cancel` = SIGINT to claude (own process group): the turn ends `cancelled` on its result or exit,
+  pending permission asks are denied, kill after 10 s; a prompt after a cancel waits up to 1 s for claude to exit and then
+  resumes it. Auth: `claude auth status` (exit 1) refuses session/new/load/resume with `-32000` "Authentication required";
+  an `authentication_failed` assistant error or a "Please run /login" result fails the prompt with `-32000`. Load replays
+  `<CLAUDE_CONFIG_DIR|~/.claude>/projects/<cwd munged>/<id>.jsonl` through `internal/transcript` (best effort: the location
+  is documented, the record format is not). No modes (`session/set_mode` = -32601), no fs/terminal client capabilities.
+  Tests use the test binary as a fake claude and as the MCP helper (`internal/acpbridge/fakeclaude_test.go`), never claude.
+  The commands are dispatched from `init()` in `cmd/agentd/acpbridge.go` (before cobra) until an `acp` parent command exists
+  in `newRootCmd`; then register `acpBridgeCmd()`/`acpBridgeMCPCmd()` under it and drop the hook.
 - **Harness binary lookup**: `run` resolves a bare command name with the daemon's PATH like `exec`; only when that fails (a service or SSH shell without the user's bun/npm/cargo/volta/nvm dirs) `daemon.resolveCmd` searches `config.FindBinary` (`config.ExtraBinDirs`: `~/.local/bin`, `~/bin`, `~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global/bin`, `~/.volta/bin`, pnpm, `~/go/bin`, mise/asdf shims, per-version nvm/fnm Node dirs, Homebrew, snap), uses the absolute path and prepends its directory to the child's PATH when the caller set none. The desktop host detection script (`provision.DetectScript`) widens its PATH with the same lists and also probes `grok`.
 - **Session lifecycle**: (starting →) running → exited (exit code kept). `run` reserves the name and
   starts the process without holding the registry lock; while starting, `ls` shows the session with

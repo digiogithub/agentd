@@ -1,10 +1,11 @@
 ---
-created_at: 2026-12-17T22:54:43.224899756Z
-updated_at: 2026-12-17T22:54:43.224899756Z
+created_at: 2026-12-17T22:54:43.367425467Z
+updated_at: 2026-12-17T23:22:33.062569966Z
 tags:
     - plan
     - agentd
     - acp
+importance: 0.5
 ---
 # Plan: ACP sessions (launch agents over the Agent Client Protocol)
 
@@ -106,13 +107,14 @@ Only the subset above is typed; unknown fields are ignored.
 ## Phases (stories)
 
 1. **AGED-US-0082 `internal/acp` + fakeacp + profile keys + harness_bins acp** (tests: framing, fold vectors, conn
-   with the fake agent, handoff export/import).
+   with the fake agent, handoff export/import). Done (e4c1bd6).
 2. **AGED-US-0083 Daemon ACP sessions**: run mode, entry kind, ls, kill/rm, identity, view/chat/act, delivery, turns,
    tasks, events, refusals, restore, upgrade handoff, relay gate, CLI `agentd run --acp`, `agentd ls` MODE column,
    `agentd chat` works. `go test -race` of daemon/delivery/session.
-3. **AGED-US-0084 Desktop**: launch mode + default setting + chat-only session view + fake backend.
-4. **AGED-US-0085 Mobile** (agentd-app agent).
-5. Docs (AGENTS.md contract, README), change notes, release (needs José's OK).
+3. **AGED-US-0084 Desktop**: launch mode + default setting + chat-only session view + fake backend. Done (3e86427).
+4. **AGED-US-0085 Mobile** (agentd-app agent). Done in agentd-app 15c055c (not pushed).
+5. **AGED-US-0086 Managed pinned adapters** and **AGED-US-0087 native Claude bridge prototype** (decision below).
+6. Docs (AGENTS.md contract, README), change notes, release (needs José's OK).
 
 ## Open questions (proceeding on the recommendation)
 - Q1 Default mode lives in each client's settings (recommended, as asked) plus the daemon profile `run_mode` for CLI
@@ -120,3 +122,24 @@ Only the subset above is typed; unknown fields are ignored.
 - Q2 claude/codex adapters through `npx` when no binary is installed (first launch downloads the package).
 - Q3 Agents whose ACP adapter needs a login the CLI has not done: the session exits with the agent's auth error shown
   in the chat; agentd never drives a login.
+
+## Decision 2026-12-18: Claude Code integration (José, answer to ask #4536)
+
+"B ahora + prototipo C documentado detrás de flag". Analysis in [[acp-claude-analysis]].
+
+- **B, AGED-US-0086 (default path)**: agentd manages pinned ACP adapters. `agentd acp install|update|ls [HARNESS]`
+  installs `@agentclientprotocol/claude-agent-acp` (and codex-acp) at a pinned version (ACP registry version, npm
+  `dist.integrity` checked) under `~/.local/share/agentd/acp/<harness>/<version>/` with a `current` pointer;
+  `config.ResolveACP` prefers the managed install, then `acp_cmd` on PATH, then `acp_fallback` (npx, with a warning in
+  `harness_bins`). The adapter version is recorded in the session's ACP info and in `last-sessions.json` so `restore`
+  uses the same one while it is installed.
+- **C, AGED-US-0087 (prototype, opt-in)**: `agentd acp bridge claude`, an ACP agent written in Go inside agentd that
+  drives the user's own `claude` CLI only through documented interfaces: `claude -p --input-format stream-json
+  --output-format stream-json --verbose --include-partial-messages`, `--resume <id>` for load/resume, permissions through
+  `--permission-prompt-tool` pointing at an MCP tool the bridge serves (it turns the call into
+  `session/request_permission`), cancel by SIGINT. Enabled per profile (`acp_cmd = ["agentd", "acp", "bridge",
+  "claude"]` or a profile flag `acp_native = true`); never the default. The daemon's ACP client is unchanged: the bridge
+  is just another ACP agent.
+  Status 2026-12-18: prototype implemented in `internal/acpbridge` + `cmd/agentd/acpbridge.go` (`agentd acp bridge
+  claude`, hidden `agentd acp bridge-mcp`); enabled only by `acp_cmd`, no `acp_native` flag (no config change). Uses
+  `--session-id <uuid>` so the ACP session id is known at session/new. Change note [[agentd/features/acp-claude-bridge]].
