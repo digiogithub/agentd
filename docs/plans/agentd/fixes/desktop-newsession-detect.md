@@ -1,3 +1,12 @@
+---
+created_at: 2026-12-17T10:17:27.001798723Z
+updated_at: 2026-12-17T10:17:48.290981848Z
+tags:
+    - fix
+    - desktop
+    - agentd
+importance: 0.5
+---
 # Fix: New session shows every agent as "Instalar…" after a start
 
 Continues [[desktop_plan]] and [[relay-launch_plan]] (New session uses `LaunchInfo` / `harness_bins`).
