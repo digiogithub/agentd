@@ -78,7 +78,7 @@ func (s *Server) uploadOp(who caller, a proto.UploadArgs) (proto.UploadResult, e
 	if err != nil {
 		return proto.UploadResult{}, err
 	}
-	if e.sess.State() == session.StateExited {
+	if e.state() == session.StateExited {
 		return proto.UploadResult{}, proto.Errorf(proto.CodeExited, "session %q has exited", a.Name)
 	}
 	if a.Name == "." || a.Name == ".." || strings.ContainsAny(a.Name, `/\`) {

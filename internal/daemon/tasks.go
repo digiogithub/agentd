@@ -163,9 +163,10 @@ func (s *Server) taskWriter(op string, who caller) (*entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e.sess.State() == session.StateExited {
+	if e.state() == session.StateExited {
 		return nil, proto.Errorf(proto.CodeExited, "%s: session %q has exited", op, who.id)
 	}
+	e.markAgentTasks() // an ACP agent's plan updates no longer replace its list
 	return e, nil
 }
 
@@ -180,7 +181,7 @@ func (s *Server) tasksSet(who caller, a proto.TasksSetArgs) (proto.TasksResult, 
 		return proto.TasksResult{}, err
 	}
 	now := time.Now()
-	res, done, err := s.tasksSetLocked(who.id, e, next, now)
+	res, done, err := s.tasksSetLocked(who.id, e, next, now, "")
 	if err != nil {
 		return proto.TasksResult{}, err
 	}
@@ -189,8 +190,9 @@ func (s *Server) tasksSet(who caller, a proto.TasksSetArgs) (proto.TasksResult, 
 }
 
 // tasksSetLocked applies a normalized list under e.mu. It returns the ids of
-// the backlog tasks that became done.
-func (s *Server) tasksSetLocked(name string, e *entry, next []proto.Task, now time.Time) (proto.TasksResult, []string, error) {
+// the backlog tasks that became done. New tasks get origin (the daemon's
+// origin for lists it writes itself, "" for the agent's own).
+func (s *Server) tasksSetLocked(name string, e *entry, next []proto.Task, now time.Time, origin string) (proto.TasksResult, []string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	prev := e.tasks.tasks
@@ -204,6 +206,9 @@ func (s *Server) tasksSetLocked(name string, e *entry, next []proto.Task, now ti
 	for i, t := range next {
 		inNext[t.ID] = true
 		next[i].Origin = byID[t.ID].Origin
+		if next[i].Origin == "" {
+			next[i].Origin = origin
+		}
 	}
 	for _, t := range prev {
 		if keepsBacklog(t) && !inNext[t.ID] {

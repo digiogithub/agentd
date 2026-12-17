@@ -42,7 +42,7 @@ func (s *Server) board(ctx context.Context, who caller, a proto.BoardArgs) (prot
 	h := sha256.New()
 	res := proto.BoardResult{Sessions: []proto.BoardSession{}, UnreadHuman: unread, TeamMessages: teamMsgs}
 	for _, e := range s.sortedEntries() {
-		name := e.sess.Name()
+		name := e.name()
 		if who.dev != nil && !who.dev.allows(name) {
 			continue
 		}

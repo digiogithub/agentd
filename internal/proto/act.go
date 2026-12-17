@@ -78,6 +78,9 @@ const (
 	// BusyLock: another input operation (an act or a mailbox delivery) held
 	// the session for too long.
 	BusyLock = "lock"
+	// BusyWorking: an ACP session has a prompt in flight (its turn has not
+	// ended); force cancels the turn and sends the prompt.
+	BusyWorking = "working"
 )
 
 // ActBusy is the Data of a busy act error: why the act was refused.

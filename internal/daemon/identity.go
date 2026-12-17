@@ -135,8 +135,8 @@ func (s *Server) sessionByAncestry(pid int) (string, bool) {
 	pids := make(map[int]string)
 	s.mu.Lock()
 	for name, e := range s.sessions {
-		if e.sess.State() == session.StateRunning {
-			pids[e.sess.Pid()] = name
+		if e.state() == session.StateRunning {
+			pids[e.pid()] = name
 		}
 	}
 	s.mu.Unlock()
@@ -162,15 +162,15 @@ func (s *Server) sessionByToken(token, hint string) (name string, running, ok bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	match := func(e *entry) bool {
-		t := e.sess.Spec().Env[EnvToken]
+		t := e.spec().Env[EnvToken]
 		return t != "" && len(t) == len(token) && subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1
 	}
 	if e, found := s.sessions[hint]; found && match(e) {
-		return hint, e.sess.State() == session.StateRunning, true
+		return hint, e.state() == session.StateRunning, true
 	}
 	for n, e := range s.sessions {
 		if match(e) {
-			return n, e.sess.State() == session.StateRunning, true
+			return n, e.state() == session.StateRunning, true
 		}
 	}
 	return "", false, false

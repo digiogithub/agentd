@@ -248,7 +248,7 @@ func (s *Server) noteAssign(ctx context.Context, who caller, a proto.NoteAssignA
 	if err != nil {
 		return proto.NoteAssignResult{}, err
 	}
-	if e.sess.State() == session.StateExited {
+	if e.state() == session.StateExited {
 		return proto.NoteAssignResult{}, proto.Errorf(proto.CodeExited, "%s: session %q has exited", op, a.Session)
 	}
 	prev, err := st.Get(ctx, a.ID)

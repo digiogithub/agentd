@@ -150,7 +150,8 @@ func daemonCmd() *cobra.Command {
 }
 
 func runCmd() *cobra.Command {
-	var harness, name, profile, size string
+	var harness, name, profile, size, mode string
+	var useACP bool
 	var envs []string
 	var teamSpec proto.TeamJoinSpec
 	var teamChannels, teamCaps []string
@@ -162,7 +163,12 @@ directory (default "."), resolved by the daemon. The command defaults to the
 harness binary; the name defaults to <harness>@<label> and the profile to the
 harness name. The session gets the profile's fixed terminal size (160x50 by
 default, profile cols/rows) unless --size is given; this terminal's size is
-never sent (attaching resizes it, see restore_size_on_detach).`,
+never sent (attaching resizes it, see restore_size_on_detach).
+
+--acp (or --mode acp) starts the harness as an ACP agent (Agent Client
+Protocol over pipes: no terminal; read it with 'agentd chat' or 'agentd view',
+drive it with 'agentd act'). The profile's run_mode is the default; --mode
+terminal forces a terminal session.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pos, argv := args, []string(nil)
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -178,6 +184,15 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 			cols, rows, err := parseSize(size)
 			if err != nil {
 				return err
+			}
+			if useACP {
+				if mode != "" && mode != proto.RunModeACP {
+					return fmt.Errorf("--acp conflicts with --mode %s", mode)
+				}
+				mode = proto.RunModeACP
+			}
+			if mode == proto.RunModeACP && (len(argv) > 0 || size != "") {
+				return fmt.Errorf("an ACP session runs the harness's acp_cmd: no command after -- and no --size")
 			}
 			cwd, err := os.Getwd()
 			if err != nil {
@@ -200,7 +215,7 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 			// name/command/profile) so the CLI and the API share one path.
 			ra := proto.RunArgs{
 				Name: name, Target: target, Harness: harness, Cwd: cwd, Cmd: argv,
-				EnvBase: os.Environ(), Env: env, Profile: profile, Cols: cols, Rows: rows,
+				EnvBase: os.Environ(), Env: env, Profile: profile, Cols: cols, Rows: rows, Mode: mode,
 			}
 			if teamSpec.Team != "" || teamSpec.Group != "" || len(teamChannels) > 0 {
 				spec := teamSpec
@@ -214,7 +229,11 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 			if err != nil {
 				return runHint(err)
 			}
-			fmt.Printf("started %s (pid %d, profile %s) in %s\n", info.Name, info.Pid, info.Profile, info.Cwd)
+			if info.Mode == proto.RunModeACP {
+				fmt.Printf("started %s (acp, pid %d, profile %s) in %s\n", info.Name, info.Pid, info.Profile, info.Cwd)
+			} else {
+				fmt.Printf("started %s (pid %d, profile %s) in %s\n", info.Name, info.Pid, info.Profile, info.Cwd)
+			}
 			if info.Team != nil {
 				fmt.Printf("joined team %s: #%s (caps %s)%s\n", info.Team.Team, strings.Join(info.Team.Channels, ", #"),
 					strings.Join(info.Team.Caps, ","), groupSuffix(info.Team.Group))
@@ -228,6 +247,8 @@ never sent (attaching resizes it, see restore_size_on_detach).`,
 	f.StringVar(&profile, "profile", "", "harness profile for idle detection/injection (default: harness name)")
 	f.StringVar(&size, "size", "", "terminal size COLSxROWS (default: the profile's cols/rows, 160x50)")
 	f.StringArrayVarP(&envs, "env", "e", nil, "extra environment variable KEY=VALUE (repeatable)")
+	f.BoolVar(&useACP, "acp", false, "start the harness as an ACP agent (no terminal; same as --mode acp)")
+	f.StringVar(&mode, "mode", "", "launch mode: terminal or acp (default: the profile's run_mode)")
 	teamJoinFlags(cmd, &teamSpec, &teamChannels, &teamCaps, true)
 	return cmd
 }
@@ -277,13 +298,17 @@ func lsCmd() *cobra.Command {
 				return printJSON(os.Stdout, ss)
 			}
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "NAME\tSTATE\tPID\tIDLE\tUNREAD\tATTACHED\tPROFILE\tCWD")
+			fmt.Fprintln(tw, "NAME\tSTATE\tMODE\tPID\tIDLE\tUNREAD\tATTACHED\tPROFILE\tCWD")
 			for _, s := range ss {
 				state := s.State
 				if s.ExitCode != nil {
 					state = fmt.Sprintf("exited(%d)", *s.ExitCode)
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%d\t%d\t%s\t%s\n", s.Name, state, s.Pid,
+				mode := proto.RunModeTerminal
+				if s.Mode != "" {
+					mode = s.Mode
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%d\t%d\t%s\t%s\n", s.Name, state, mode, s.Pid,
 					humanDuration(time.Duration(s.IdleMS)*time.Millisecond), s.Unread, s.Attached, s.Profile, s.Cwd)
 			}
 			return tw.Flush()

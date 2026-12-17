@@ -43,6 +43,10 @@ const (
 // list leaves it out.
 const TaskOriginBacklog = "backlog"
 
+// TaskOriginACP marks tasks the daemon took from an ACP agent's plan updates
+// (ids p1, p2...; replaced by every plan update).
+const TaskOriginACP = "acp"
+
 // Note is one backlog item. ID is a monotonic integer, never reused. Title
 // and Body are human-written, sanitized text. AssignedTo is the session and
 // TaskID the id of the task created in its list ("n<ID>").

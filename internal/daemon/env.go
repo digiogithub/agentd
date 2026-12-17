@@ -92,17 +92,25 @@ func resolveCmd(cmd []string, base []string, env map[string]string) []string {
 	if !ok {
 		return cmd
 	}
-	if _, set := env["PATH"]; !set {
-		dir := filepath.Dir(p)
-		childPath := envLookup(base, "PATH")
-		if childPath == "" {
-			childPath = os.Getenv("PATH")
-		}
-		if !slices.Contains(filepath.SplitList(childPath), dir) {
-			env["PATH"] = dir + string(os.PathListSeparator) + childPath
-		}
-	}
+	addPathDir(env, base, filepath.Dir(p))
 	out := append([]string(nil), cmd...)
 	out[0] = p
 	return out
+}
+
+// addPathDir prepends dir to the child's PATH (env, on top of base or the
+// daemon's PATH) when the caller set no PATH and dir is not in it already: a
+// program found outside the PATH (a user bin directory) gets its siblings
+// (npx needs node).
+func addPathDir(env map[string]string, base []string, dir string) {
+	if _, set := env["PATH"]; set {
+		return
+	}
+	childPath := envLookup(base, "PATH")
+	if childPath == "" {
+		childPath = os.Getenv("PATH")
+	}
+	if !slices.Contains(filepath.SplitList(childPath), dir) {
+		env["PATH"] = dir + string(os.PathListSeparator) + childPath
+	}
 }

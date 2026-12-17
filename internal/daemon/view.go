@@ -92,6 +92,11 @@ type viewState struct {
 	appCursor bool
 	// inter is the interaction fingerprint of the current view (interactionFP).
 	inter string
+
+	// ACP sessions (acpview.go): the flattened chat replaces the history,
+	// acpSeen is the last prompt count the view saw.
+	acpLines []screen.Line
+	acpSeen  uint64
 }
 
 func newViewState(s *Server, e *entry, name string) *viewState {
@@ -117,6 +122,10 @@ func (v *viewState) shutdown() {
 // passes; it ends when the session exits (after a final refresh) or on stop.
 func (v *viewState) watch() {
 	defer close(v.done)
+	if v.e.acp != nil {
+		v.watchACP()
+		return
+	}
 	sess := v.e.sess
 	for {
 		ch := sess.Changed()
@@ -156,6 +165,10 @@ func (v *viewState) refresh() time.Duration {
 }
 
 func (v *viewState) refreshLocked(now time.Time) {
+	if v.e.acp != nil {
+		v.refreshACPLocked(now)
+		return
+	}
 	sess, p := v.e.sess, v.e.profile
 	snap := sess.Snapshot(screen.SnapOpts{ScrollbackTail: -1})
 
@@ -426,8 +439,8 @@ func (v *viewState) ack() uint64 {
 func (v *viewState) refreshAfterAck() {
 	view := v.cur
 	view.Attention = proto.ViewAttention{}
-	tail, _ := v.tail(fpTailLines)
-	fp := fingerprint(view, tail, v.hist.Len(), v.rules.SpinnerChars)
+	tail, total := v.fpTail()
+	fp := fingerprint(view, tail, total, v.rules.SpinnerChars)
 	if fp != v.fp {
 		v.rev++
 		v.fp = fp
@@ -520,6 +533,21 @@ func (s *Server) viewOp(who caller, a proto.ViewArgs) (any, error) {
 	}
 	out := v.cur
 	var lines []screen.Line
+	if e.isACP() {
+		all := v.acpLines
+		from := max(0, len(all)-limit)
+		if a.FromLine != nil {
+			from = min(*a.FromLine, len(all))
+		}
+		end := min(len(all), from+limit)
+		lines, out.FirstLine = all[from:end], from
+		v.mu.Unlock()
+		out.Lines = make([]proto.ViewLine, len(lines))
+		for i, l := range lines {
+			out.Lines[i] = proto.ViewLine{Text: l.Text, Role: string(l.Role)}
+		}
+		return out, nil
+	}
 	if a.FromLine != nil {
 		lines, out.FirstLine = v.hist.Lines(*a.FromLine, limit)
 	} else {

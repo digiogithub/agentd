@@ -83,7 +83,7 @@ func (s *Server) teamMessageAssign(ctx context.Context, who caller, a proto.Team
 	if err != nil {
 		return proto.TeamMessageAssignResult{}, err
 	}
-	if e.sess.State() != session.StateRunning {
+	if e.state() != session.StateRunning {
 		return proto.TeamMessageAssignResult{}, proto.Errorf(proto.CodeExited, "%s: session %q has exited", op, a.Name)
 	}
 	teamName := mailbox.TeamOf(m.Origin)

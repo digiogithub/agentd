@@ -650,10 +650,25 @@ func (s *Server) freeName(base string) string {
 }
 
 func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, error) {
+	return s.runWith(ctx, a, acpLaunch{})
+}
+
+// runWith is run; al carries the ACP command and session id of a restored
+// ACP session (acprun.go).
+func (s *Server) runWith(ctx context.Context, a proto.RunArgs, al acpLaunch) (proto.SessionInfo, error) {
 	autoName := a.Name == ""
-	a, err := s.resolveRun(a)
+	mode, err := s.runMode(a, al)
 	if err != nil {
 		return proto.SessionInfo{}, err
+	}
+	a, err = s.resolveRun(a)
+	if err != nil {
+		return proto.SessionInfo{}, err
+	}
+	if mode == proto.RunModeACP {
+		if a.Cmd, err = s.acpCommand(a, al); err != nil {
+			return proto.SessionInfo{}, err
+		}
 	}
 	if autoName {
 		// A default name (<harness>@<project>) that is taken gets a number:
@@ -685,10 +700,12 @@ func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, e
 	// Fixed size policy (ADR-A02): without an explicit size the session gets
 	// its profile's cols/rows, never the caller's terminal size.
 	profile := s.Cfg.Profile(a.Profile)
-	if a.Cols == 0 {
+	if mode == proto.RunModeACP {
+		a.Cols, a.Rows = 0, 0 // no terminal
+	} else if a.Cols == 0 {
 		a.Cols = uint16(profile.Cols)
 	}
-	if a.Rows == 0 {
+	if a.Rows == 0 && mode != proto.RunModeACP {
 		a.Rows = uint16(profile.Rows)
 	}
 	logPath, err := config.SessionLogPath(a.Name)
@@ -725,8 +742,16 @@ func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, e
 		Name: a.Name, State: StateStarting, Cwd: a.Cwd, Cmd: a.Cmd, Profile: profile.Name,
 		Cols: a.Cols, Rows: a.Rows, StartedAt: time.Now(), Labels: labels,
 	}
+	if mode == proto.RunModeACP {
+		info := s.starting[a.Name]
+		info.Mode = proto.RunModeACP
+		s.starting[a.Name] = info
+	}
 	created := s.starting[a.Name]
 	s.mu.Unlock()
+	if mode == proto.RunModeACP {
+		return s.startACP(ctx, a, profile, labels, env, logPath, created, al.resume)
+	}
 
 	sess, err := session.Start(session.Spec{
 		Name: a.Name, Cwd: a.Cwd, Cmd: resolveCmd(a.Cmd, a.EnvBase, env), BaseEnv: s.childBaseEnv(a.EnvBase), Env: env,
@@ -766,6 +791,9 @@ func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, e
 }
 
 func (s *Server) info(ctx context.Context, e *entry) proto.SessionInfo {
+	if e.isACP() {
+		return s.acpInfo(ctx, e)
+	}
 	sess := e.sess
 	spec := sess.Spec()
 	info := proto.SessionInfo{
@@ -830,7 +858,7 @@ func (s *Server) peers() proto.PeersResult {
 	res := proto.PeersResult{Peers: []proto.Peer{}}
 	for _, e := range s.sortedEntries() {
 		res.Peers = append(res.Peers, proto.Peer{
-			Name: e.sess.Name(), State: e.sess.State(), Profile: e.profile.Name, Cwd: e.sess.Spec().Cwd,
+			Name: e.name(), State: e.state(), Profile: e.profile.Name, Cwd: e.spec().Cwd,
 		})
 	}
 	return res
@@ -870,7 +898,7 @@ func (s *Server) killSession(a proto.KillArgs) error {
 		return err
 	}
 	e.opKilled.Store(true) // an exit the user asked for is not restored (restore.go)
-	if err := e.sess.Signal(sig); err != nil {
+	if err := e.signal(sig); err != nil {
 		if errors.Is(err, session.ErrExited) {
 			return proto.Errorf(proto.CodeExited, "session %q has already exited", a.Name)
 		}
@@ -887,7 +915,7 @@ func (s *Server) rm(name string) error {
 		s.mu.Unlock()
 		return proto.Errorf(proto.CodeNotFound, "no such session %q", name)
 	}
-	if e.sess.State() != session.StateExited {
+	if e.state() != session.StateExited {
 		s.mu.Unlock()
 		return proto.Errorf(proto.CodeConflict, "session %q is still running (kill it first)", name)
 	}
@@ -920,6 +948,9 @@ func (s *Server) dump(a proto.DumpArgs) (proto.DumpResult, error) {
 	e, err := s.lookup(a.Name)
 	if err != nil {
 		return proto.DumpResult{}, err
+	}
+	if e.isACP() {
+		return s.acpDump(e, a)
 	}
 	opts := delivery.GhostOpts(e.profile)
 	opts.HideGhost = !a.Ghost && !a.ANSI

@@ -18,6 +18,9 @@ func (s *Server) Lookup(name string) (delivery.Target, config.Profile, bool) {
 	if !ok {
 		return nil, config.Profile{}, false
 	}
+	if e.acp != nil {
+		return e.acp, e.profile, true // a delivery.Prompter
+	}
 	return e.sess, e.profile, true
 }
 

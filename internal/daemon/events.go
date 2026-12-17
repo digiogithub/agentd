@@ -379,7 +379,7 @@ func (s *Server) handleSubscribe(conn net.Conn, codec *proto.Codec, req proto.Re
 
 	res := proto.SubscribeResult{Epoch: s.epoch, Seq: seq, Sessions: []proto.SessionInfo{}}
 	for _, e := range s.sortedEntries() {
-		if n := e.sess.Name(); (len(f.sessions) == 0 || slices.Contains(f.sessions, n)) &&
+		if n := e.name(); (len(f.sessions) == 0 || slices.Contains(f.sessions, n)) &&
 			(f.self == "" || f.allowSessions || n == f.self) && (f.dev == nil || f.dev.allows(n)) {
 			res.Sessions = append(res.Sessions, s.info(context.Background(), e))
 		}

@@ -9,7 +9,7 @@ func (s *Server) SessionTokenForTest(name string) string {
 	if err != nil {
 		return ""
 	}
-	return e.sess.Spec().Env[EnvToken]
+	return e.spec().Env[EnvToken]
 }
 
 // SetRetentionHookForTest sets a callback run after each retention purge.

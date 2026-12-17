@@ -24,6 +24,9 @@ func TestRelayGateLaunchOps(t *testing.T) {
 	}{
 		{"run operate", owner(config.RelayScopeOperate), req(proto.OpRun, `{"target":"/tmp","harness":"claude"}`), ""},
 		{"run shell operate", owner(config.RelayScopeOperate), req(proto.OpRun, `{"target":"/tmp","harness":"shell"}`), ""},
+		{"run acp operate", owner(config.RelayScopeOperate), req(proto.OpRun, `{"target":"/tmp","harness":"claude","mode":"acp"}`), ""},
+		{"run acp view", owner(config.RelayScopeView), req(proto.OpRun, `{"target":"/tmp","harness":"claude","mode":"acp"}`), proto.CodeForbidden},
+		{"run acp guest", guest, req(proto.OpRun, `{"name":"web1","harness":"claude","mode":"acp"}`), proto.CodeForbidden},
 		{"run view", owner(config.RelayScopeView), req(proto.OpRun, `{"target":"/tmp","harness":"claude"}`), proto.CodeForbidden},
 		{"run guest", guest, req(proto.OpRun, `{"name":"web1","target":"/tmp","harness":"claude"}`), proto.CodeForbidden},
 		{"run cmd", owner(config.RelayScopeAdmin), req(proto.OpRun, `{"harness":"shell","cmd":["sh"]}`), proto.CodeForbidden},

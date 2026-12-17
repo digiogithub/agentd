@@ -484,7 +484,7 @@ func (s *Server) Shutdown() {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_ = e.sess.Close()
+				_ = e.closeSession()
 				if e.view != nil {
 					e.view.shutdown()
 				}
@@ -531,7 +531,10 @@ func (s *Server) Done() <-chan struct{} { return s.done }
 
 // entry is one registered session plus its attached clients.
 type entry struct {
+	// Exactly one of sess (PTY session) and acp (ACP session, acpsession.go)
+	// is set; see entrykind.go for the helpers that serve both.
 	sess    *session.Session
+	acp     *acpSession
 	profile config.Profile
 	// baseCols/baseRows is the size the session started with (profile size
 	// unless run gave one); restore says whether the last client's detach
@@ -553,6 +556,9 @@ type entry struct {
 	turns   turnTrack         // turn records (turns.go)
 	tasks   taskList          // the agent's task list (tasks.go)
 	chat    *chatTap          // transcript tap, created by op chat (chat.go)
+	// agentTasks: the agent set its task list through agentd (tasks_set,
+	// task_update), so ACP plan updates no longer replace it.
+	agentTasks bool
 
 	exitedAt atomic.Int64 // unix nanos of the exit (watchExit); 0 while running
 	opKilled atomic.Bool  // a kill op signalled it: not restored after a stop
@@ -586,7 +592,7 @@ func (s *Server) sortedEntries() []*entry {
 		out = append(out, e)
 	}
 	s.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].sess.Name() < out[j].sess.Name() })
+	sort.Slice(out, func(i, j int) bool { return out[i].name() < out[j].name() })
 	return out
 }
 
@@ -643,7 +649,7 @@ func (e *entry) removeClient(c *attachClient) {
 	}
 	if len(e.clients) == 0 {
 		e.sess.SetReplyForwarding(true)
-		if e.restore && e.baseCols > 0 && e.baseRows > 0 && e.sess.State() == session.StateRunning {
+		if e.restore && e.baseCols > 0 && e.baseRows > 0 && e.state() == session.StateRunning {
 			if cols, rows := e.sess.Size(); cols != e.baseCols || rows != e.baseRows {
 				_ = e.sess.Resize(e.baseCols, e.baseRows)
 			}
@@ -672,7 +678,7 @@ func (e *entry) activateLocked(c *attachClient) {
 		return
 	}
 	e.active = c
-	if c.cols == 0 || c.rows == 0 || e.sess.State() != session.StateRunning {
+	if c.cols == 0 || c.rows == 0 || e.state() != session.StateRunning {
 		return
 	}
 	if cols, rows := e.sess.Size(); cols != c.cols || rows != c.rows {

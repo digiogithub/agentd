@@ -64,7 +64,7 @@ func (s *Server) teamProjectDir(session string) string {
 	if err != nil {
 		return ""
 	}
-	d := e.sess.Spec().Cwd
+	d := e.spec().Cwd
 	if d == "" || !filepath.IsAbs(d) {
 		return ""
 	}
@@ -153,7 +153,7 @@ func (s *Server) teamProjectAutoJoin(name, dir string, p config.TeamProject) {
 	deadline := time.Now().Add(teamProjectWait)
 	var last error
 	for {
-		if e, err := s.lookup(name); err != nil || e.sess.State() != "running" {
+		if e, err := s.lookup(name); err != nil || e.state() != "running" {
 			return // gone or exited: nothing to join
 		}
 		l, err := s.teamPick(p.Team)

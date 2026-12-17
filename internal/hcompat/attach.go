@@ -45,6 +45,9 @@ func terminalAttach(c *conn, params json.RawMessage) (any, func(), *rpcError) {
 	if si.State == "starting" {
 		return nil, nil, newError("unavailable", "terminal "+si.Name+" is starting")
 	}
+	if si.Mode == proto.RunModeACP {
+		return nil, nil, newError("unavailable", "terminal "+si.Name+" is an ACP session: it has no terminal to attach")
+	}
 	cols, rows := p.Cols, p.Rows
 	if cols == 0 || rows == 0 {
 		cols, rows = si.Cols, si.Rows

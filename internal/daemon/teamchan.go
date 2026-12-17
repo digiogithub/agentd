@@ -72,7 +72,7 @@ func (s *Server) teamJoinsLoad() {
 	for i := range f.Joins {
 		j := f.Joins[i]
 		e, err := s.lookup(j.Session)
-		if err != nil || e.sess.State() != session.StateRunning {
+		if err != nil || e.state() != session.StateRunning {
 			dropped = true
 			continue
 		}
@@ -251,7 +251,7 @@ func (s *Server) teamJoinOp(ctx context.Context, a proto.TeamJoinArgs) (proto.Te
 	if err != nil {
 		return proto.TeamJoinResult{}, err
 	}
-	if e.sess.State() != session.StateRunning {
+	if e.state() != session.StateRunning {
 		return proto.TeamJoinResult{}, proto.Errorf(proto.CodeExited, "team_join: session %q has exited", a.Name)
 	}
 	l, j, fresh, err := s.teamPrepareJoin(a.Name, a.TeamJoinSpec)
@@ -468,7 +468,7 @@ func (s *Server) teamSecretFilter(name, teamName string) *team.SecretFilter {
 	var token string
 	var env []string
 	if e, err := s.lookup(name); err == nil {
-		spec := e.sess.Spec()
+		spec := e.spec()
 		token = spec.Env[EnvToken]
 		env = append(env, spec.BaseEnv...)
 		for k, v := range spec.Env {

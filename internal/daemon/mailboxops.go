@@ -28,6 +28,9 @@ func (s *Server) typeText(who caller, a proto.TypeArgs) error {
 	if err != nil {
 		return err
 	}
+	if e.isACP() {
+		return errNoTerminal("type", a.Name)
+	}
 	if a.Text != "" {
 		if _, err := e.sess.Write([]byte(a.Text), false); err != nil {
 			return err

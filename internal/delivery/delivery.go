@@ -113,6 +113,15 @@ type Target interface {
 	Write(p []byte, human bool) (int, error)
 }
 
+// Prompter is a target that takes a message as a whole prompt instead of
+// typed input (an ACP session: no terminal, no paste verification). When a
+// Target implements it, the loop uses PromptReady instead of Idle and Prompt
+// instead of the paste path; a Prompt that returns nil was accepted.
+type Prompter interface {
+	PromptReady() bool
+	Prompt(ctx context.Context, text string) error
+}
+
 // Registry resolves a recipient name to its target and harness profile.
 type Registry interface {
 	Lookup(name string) (Target, config.Profile, bool)
@@ -331,6 +340,10 @@ func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
 	if !ok || tgt == nil || tgt.State() != stateRunning {
 		return
 	}
+	if p, ok := tgt.(Prompter); ok {
+		l.deliverPrompt(ctx, name, rs, tgt, p, prof)
+		return
+	}
 	now := l.now()
 	if !Idle(tgt, prof, now) {
 		return
@@ -382,6 +395,51 @@ func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
 		return
 	}
 	log.Info("delivery: injected")
+	if l.OnDelivered != nil {
+		l.OnDelivered(m)
+	}
+}
+
+// deliverPrompt is deliver for a Prompter: the oldest queued message becomes
+// one prompt when the target is ready (same one-per-window gate).
+func (l *Loop) deliverPrompt(ctx context.Context, name string, rs *recState, tgt Target, p Prompter, prof config.Profile) {
+	if !p.PromptReady() {
+		return
+	}
+	now := l.now()
+	l.mu.Lock()
+	last := rs.attempt
+	l.mu.Unlock()
+	if !last.IsZero() && !tgt.LastOutput().After(last) && now.Sub(last) < l.CooldownFor(prof) {
+		return
+	}
+	msgs, err := l.Store.Queued(ctx, name)
+	if err != nil || len(msgs) == 0 {
+		if err != nil && ctx.Err() == nil {
+			l.log().Warn("delivery: list queued", "recipient", name, "err", err)
+		}
+		return
+	}
+	m := msgs[0]
+	log := l.log().With("recipient", name, "id", m.ID)
+	if !p.PromptReady() {
+		return
+	}
+	err = p.Prompt(ctx, NoticeFor(m, prof))
+	l.mu.Lock()
+	rs.attempt = l.now()
+	rs.cooldown = l.CooldownFor(prof)
+	rs.attempts++
+	l.mu.Unlock()
+	if err != nil {
+		log.Warn("delivery: prompt failed; message stays queued", "err", err)
+		return
+	}
+	if err := l.Store.MarkDelivered(context.WithoutCancel(ctx), m.ID); err != nil {
+		log.Warn("delivery: mark delivered", "err", err)
+		return
+	}
+	log.Info("delivery: prompted")
 	if l.OnDelivered != nil {
 		l.OnDelivered(m)
 	}

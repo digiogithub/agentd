@@ -52,8 +52,11 @@ type fileKeys struct {
 
 // chatFormat is the transcript format of a session's harness ("" = none).
 func chatFormat(e *entry) transcript.Format {
+	if e.isACP() {
+		return "" // its chat is the ACP stream
+	}
 	names := []string{e.profile.Name}
-	if sp := e.sess.Spec(); len(sp.Cmd) > 0 {
+	if sp := e.spec(); len(sp.Cmd) > 0 {
 		names = append(names, filepath.Base(sp.Cmd[0]))
 	}
 	for _, n := range names {
@@ -87,6 +90,10 @@ func (s *Server) chatOp(who caller, a proto.ChatArgs) (proto.ChatResult, error) 
 	if err != nil {
 		return proto.ChatResult{}, err
 	}
+	if e.isACP() {
+		res := proto.ChatResult{Name: a.Name, Source: proto.ChatSourceACP, Status: view.Status, Epoch: view.Epoch, Revision: view.Revision}
+		return finishChat(res, e.acp.items(), a, limit)
+	}
 	working := view.Status == "working"
 	scr := chat.FromLines(view.Lines, chat.LineOpts{HideDialog: view.Dialog != nil, Working: working})
 	res := proto.ChatResult{Name: a.Name, Source: proto.ChatSourceScreen, Status: view.Status, Epoch: view.Epoch, Revision: view.Revision}
@@ -97,6 +104,12 @@ func (s *Server) chatOp(who caller, a proto.ChatArgs) (proto.ChatResult, error) 
 			items = chat.Merge(tr, scr)
 		}
 	}
+	return finishChat(res, items, a, limit)
+}
+
+// finishChat applies the id/limit/after/output_max/since_digest rules to the
+// entries of a chat answer.
+func finishChat(res proto.ChatResult, items []proto.ChatItem, a proto.ChatArgs, limit int) (proto.ChatResult, error) {
 	if a.ID != "" {
 		for _, it := range items {
 			if it.ID == a.ID {
@@ -229,8 +242,8 @@ func (t *chatTap) items(s *Server, e *entry, name string, scr []chat.Item) ([]ch
 // candidate and no other session of the same harness in the same directory
 // is unbound.
 func (t *chatTap) bind(s *Server, e *entry, name string, scr []chat.Item) {
-	sp := e.sess.Spec()
-	cands := chatCandidates(t.format, sp, e.sess.StartedAt())
+	sp := e.spec()
+	cands := chatCandidates(t.format, sp, e.startedAt())
 	screenKeys := chat.UserKeys(scr)
 	var latest string
 	if len(screenKeys) > 0 {
@@ -471,17 +484,17 @@ func (s *Server) chatBoundElsewhere(path, name string) bool {
 // chatPeersUnbound: another running session of the same harness in the same
 // directory has no transcript bound yet (so a lone candidate is ambiguous).
 func (s *Server) chatPeersUnbound(me *entry, name string, f transcript.Format) bool {
-	cwd := me.sess.Spec().Cwd
+	cwd := me.spec().Cwd
 	s.mu.Lock()
 	var peers []*entry
 	for n, e := range s.sessions {
-		if n != name && e.sess.State() == session.StateRunning {
+		if n != name && e.state() == session.StateRunning {
 			peers = append(peers, e)
 		}
 	}
 	s.mu.Unlock()
 	for _, e := range peers {
-		if chatFormat(e) != f || e.sess.Spec().Cwd != cwd {
+		if chatFormat(e) != f || e.spec().Cwd != cwd {
 			continue
 		}
 		e.mu.Lock()

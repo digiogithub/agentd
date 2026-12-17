@@ -546,7 +546,7 @@ func (s *Server) teamAskDeliver(ctx context.Context, l *teamLink, a team.AskInfo
 	s.Log.Info("team ask answer queued", "team", l.name, "ask", a.Ask, "session", q.Sender, "id", m.ID, "state", a.State)
 	s.teamAskRestoreTask(q.Sender, q.Task)
 	s.publishMail(proto.EvMailQueued, m.ID, m.Sender, m.Recipient)
-	if e, err := s.lookup(q.Sender); err == nil && e.sess.State() != session.StateExited {
+	if e, err := s.lookup(q.Sender); err == nil && e.state() != session.StateExited {
 		s.kick(q.Sender)
 	}
 }

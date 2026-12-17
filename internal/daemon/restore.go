@@ -49,7 +49,11 @@ type LastSession struct {
 	Team           *proto.TeamJoinSpec `json:"team,omitempty"`
 	Harness        string              `json:"harness,omitempty"` // claude | codex
 	ConversationID string              `json:"conversation_id,omitempty"`
-	StoppedAt      time.Time           `json:"stopped_at"`
+	// Mode is proto.RunModeACP for an ACP session: Cmd is its resolved ACP
+	// command and ConversationID its ACP session id (session/resume or
+	// session/load on restore).
+	Mode      string    `json:"mode,omitempty"`
+	StoppedAt time.Time `json:"stopped_at"`
 }
 
 // LastSessionsFile is the content of last-sessions.json.
@@ -105,11 +109,11 @@ func (s *Server) saveLastSessions(entries []*entry) {
 
 // wasRunning: running now, or killed by a signal moments ago without a kill op.
 func (s *Server) wasRunning(e *entry, now time.Time) bool {
-	switch e.sess.State() {
+	switch e.state() {
 	case session.StateRunning:
 		return true
 	case session.StateExited:
-		code, _ := e.sess.ExitCode()
+		code, _ := e.exitCode()
 		at := e.exitedAt.Load()
 		return stoppedBySignal(code) && !e.opKilled.Load() && at > 0 && now.Sub(time.Unix(0, at)) <= stopExitWindow
 	}
@@ -117,14 +121,19 @@ func (s *Server) wasRunning(e *entry, now time.Time) bool {
 }
 
 func (s *Server) lastSessionOf(e *entry, now time.Time) LastSession {
-	sp := e.sess.Spec()
-	name := e.sess.Name()
+	sp := e.spec()
+	name := e.name()
 	l := LastSession{Name: name, Cmd: sp.Cmd, Cwd: sp.Cwd, Profile: e.profile.Name, Labels: e.labelsCopy(), StoppedAt: now}
 	if e.baseCols != uint16(e.profile.Cols) || e.baseRows != uint16(e.profile.Rows) {
 		l.Cols, l.Rows = e.baseCols, e.baseRows
 	}
 	if j := s.teamJoinOf(name); j != nil {
 		l.Team = &proto.TeamJoinSpec{Team: j.Team, Channels: j.Channels, Caps: j.Caps, Delivery: j.Delivery, Outbound: j.Outbound, Group: j.Group}
+	}
+	if e.isACP() {
+		l.Mode = proto.RunModeACP
+		l.ConversationID = e.acp.info().SessionID
+		return l
 	}
 	if f := chatFormat(e); f != "" {
 		l.Harness = string(f)
@@ -317,6 +326,14 @@ func (s *Server) restoreOp(ctx context.Context, who caller, a proto.RestoreArgs)
 			continue
 		}
 		cmd, resumed := ResumeCommand(l.Cmd, l.Harness, l.ConversationID)
+		var al acpLaunch
+		if l.Mode == proto.RunModeACP {
+			// The ACP command as saved; the conversation is resumed through
+			// the protocol (session/resume, else session/load) when the agent
+			// offers it, else a new ACP session starts.
+			cmd, resumed = l.Cmd, l.ConversationID != ""
+			al = acpLaunch{cmd: l.Cmd, resume: l.ConversationID}
+		}
 		ent := proto.RestoreEntry{Name: l.Name, Cmd: cmd, Cwd: l.Cwd, Resumed: resumed}
 		if a.DryRun {
 			if _, err := s.lookup(l.Name); err == nil {
@@ -328,7 +345,10 @@ func (s *Server) restoreOp(ctx context.Context, who caller, a proto.RestoreArgs)
 		}
 		run := proto.RunArgs{Name: l.Name, Cwd: l.Cwd, Cmd: cmd, EnvBase: a.EnvBase, Profile: l.Profile,
 			Cols: l.Cols, Rows: l.Rows, Labels: l.Labels}
-		if _, err := s.run(ctx, run); err != nil {
+		if al.cmd != nil {
+			run.Cmd, run.Cols, run.Rows = nil, 0, 0
+		}
+		if _, err := s.runWith(ctx, run, al); err != nil {
 			ent.Resumed, ent.Error, ent.Code = false, err.Error(), proto.CodeOf(err)
 			left = append(left, l)
 		} else {

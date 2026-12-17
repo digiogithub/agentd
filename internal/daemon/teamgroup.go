@@ -592,7 +592,7 @@ func (s *Server) teamGroupNotice(ctx context.Context, l *teamLink, user, sess, g
 		return
 	}
 	s.publishMail(proto.EvMailQueued, msg.ID, msg.Sender, msg.Recipient)
-	if e, err := s.lookup(sess); err == nil && e.sess.State() != session.StateExited {
+	if e, err := s.lookup(sess); err == nil && e.state() != session.StateExited {
 		s.kick(sess)
 	}
 }

@@ -43,6 +43,9 @@ func (s *Server) handleAttach(conn net.Conn, codec *proto.Codec, req proto.Reque
 	if err == nil {
 		e, err = s.lookup(a.Name)
 	}
+	if err == nil && e.isACP() {
+		err = errNoTerminal("attach", a.Name)
+	}
 	if err != nil {
 		_ = codec.WriteResponse(proto.ErrorResponse(err))
 		return false

@@ -180,6 +180,30 @@ screen shows beyond the file (text being written, a command still running) is ap
 entries. Every other harness, or a session whose file cannot be found, gets entries built from the
 screen. Nothing to configure.
 
+### ACP sessions (no terminal)
+
+`agentd run webapp --acp` (or `--mode acp`) starts the harness as an
+[Agent Client Protocol](https://agentclientprotocol.com) agent instead of a TUI: agentd talks to it over
+pipes, so the chat is structured data, not text read back from a screen. Each harness has an ACP
+command (claude and codex through their ACP adapters, `claude-agent-acp` / `codex-acp` or `npx`;
+`pando acp`, `opencode acp`, `gemini --acp`, ...; profile keys `acp_cmd`, `acp_fallback`).
+Set `run_mode = "acp"` in a profile to make it the default.
+
+```sh
+agentd run webapp --acp            # claude@webapp, ACP mode
+agentd ls                          # MODE column: terminal | acp
+agentd act claude@webapp prompt "run the tests"
+agentd chat claude@webapp          # prompts, prose, tool calls with output
+agentd view claude@webapp          # permission requests show as options
+agentd act claude@webapp choose <option-id> --revision N --epoch E
+agentd act claude@webapp interrupt # cancels the turn
+```
+
+There is no terminal: `attach`, `type` and `act keys` refuse ACP sessions. Mailbox messages are sent
+as prompts when the agent is idle, the agent gets agentd's MCP server (mailbox, tasks, team tools),
+its plan becomes the session's task list, and `agentd restore` / `agentd daemon upgrade` keep the
+conversation.
+
 ### Suggested prompts (ghost text)
 
 Claude Code, Codex and others draw a placeholder or a *suggested next prompt* in their input line

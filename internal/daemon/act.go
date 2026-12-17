@@ -225,6 +225,9 @@ func (s *Server) actOp(ctx context.Context, who caller, a proto.ActArgs) (res an
 		return nil, s.conflict(e, who, "act: epoch %q is not this daemon's (%q): the daemon restarted; take a fresh view", a.Epoch, s.epoch)
 	}
 
+	if e.isACP() {
+		return s.actACP(ctx, e, who, a) // acpact.go
+	}
 	stop := a.Action == proto.ActInterrupt || a.Action == proto.ActCancel ||
 		slices.Contains(a.Keys, "ctrl-c") || slices.Contains(a.Keys, "esc")
 	e.noteInput(OriginAct, stop)
@@ -263,8 +266,8 @@ func (s *Server) checkInteraction(e *entry, who caller, a proto.ActArgs) error {
 
 // aliveErr maps a session that cannot take input to its coded error.
 func aliveErr(e *entry) error {
-	if e.sess.State() != session.StateRunning {
-		return proto.Errorf(proto.CodeExited, "session %q has exited", e.sess.Name())
+	if e.state() != session.StateRunning {
+		return proto.Errorf(proto.CodeExited, "session %q has exited", e.name())
 	}
 	return nil
 }
@@ -307,7 +310,7 @@ func busyErr(reason, format string, args ...any) error {
 // draftBusy is the busy error for a pending human draft.
 func draftBusy(e *entry, now time.Time) error {
 	if inject.DraftPending(e.sess, now) {
-		return busyErr(proto.BusyDraft, "session %q has a pending draft in its input line (typed by a human or pasted and not submitted); not acting", e.sess.Name())
+		return busyErr(proto.BusyDraft, "session %q has a pending draft in its input line (typed by a human or pasted and not submitted); not acting", e.name())
 	}
 	return nil
 }
@@ -317,7 +320,7 @@ func lockInput(ctx context.Context, e *entry) (func(), error) {
 	defer cancel()
 	unlock, err := inject.Lock(lctx, e.sess)
 	if err != nil {
-		return nil, busyErr(proto.BusyLock, "session %q is busy with another input operation", e.sess.Name())
+		return nil, busyErr(proto.BusyLock, "session %q is busy with another input operation", e.name())
 	}
 	return unlock, nil
 }
@@ -411,14 +414,14 @@ func (s *Server) actPrompt(ctx context.Context, e *entry, who caller, a proto.Ac
 				return err
 			}
 			if !a.Force && humanRecent(e, now) {
-				return busyErr(proto.BusyHuman, "session %q: a human typed within the last %s; not acting (force overrides)", e.sess.Name(), e.profile.HumanGrace())
+				return busyErr(proto.BusyHuman, "session %q: a human typed within the last %s; not acting (force overrides)", e.name(), e.profile.HumanGrace())
 			}
 			st := e.current()
 			guardOptions = st.options
 			// Never paste over text that is already in the input line (force
 			// does not override: it would be submitted together with ours).
 			if strings.TrimSpace(st.inputText) != "" {
-				return busyErr(proto.BusyInput, "session %q: the input line already holds text (typed in a terminal or left by an earlier paste); send or clear it in the terminal first", e.sess.Name())
+				return busyErr(proto.BusyInput, "session %q: the input line already holds text (typed in a terminal or left by an earlier paste); send or clear it in the terminal first", e.name())
 			}
 			if a.Force {
 				return nil
@@ -427,9 +430,9 @@ func (s *Server) actPrompt(ctx context.Context, e *entry, who caller, a proto.Ac
 			case st.status == string(screen.StatusIdle):
 			case st.status == string(screen.StatusWaiting) && st.options == 0:
 			case st.status == string(screen.StatusStarting):
-				return proto.Errorf(proto.CodeNotReady, "session %q is still starting", e.sess.Name())
+				return proto.Errorf(proto.CodeNotReady, "session %q is still starting", e.name())
 			default:
-				return proto.Errorf(proto.CodeNotReady, "session %q is %s (a prompt needs idle or a free-text question; force overrides)", e.sess.Name(), st.status)
+				return proto.Errorf(proto.CodeNotReady, "session %q is %s (a prompt needs idle or a free-text question; force overrides)", e.name(), st.status)
 			}
 			return nil
 		},
@@ -452,7 +455,7 @@ func (s *Server) actPrompt(ctx context.Context, e *entry, who caller, a proto.Ac
 				return s.conflict(e, who, "act prompt: a menu appeared before the submit; Enter not sent (the text stays pasted)")
 			}
 			if st.status == string(screen.StatusExited) {
-				return proto.Errorf(proto.CodeExited, "session %q has exited", e.sess.Name())
+				return proto.Errorf(proto.CodeExited, "session %q has exited", e.name())
 			}
 			return nil
 		},
@@ -523,7 +526,7 @@ func (s *Server) actKeys(ctx context.Context, e *entry, who caller, a proto.ActA
 	stopKey := a.Action == proto.ActKeys && (slices.Contains(names, "ctrl-c") || slices.Contains(names, "ctrl-d"))
 	if (a.Action == proto.ActInterrupt || stopKey) && !a.Force {
 		if st.status != string(screen.StatusWorking) && st.status != string(screen.StatusWaiting) {
-			return nil, proto.Errorf(proto.CodeNotReady, "session %q is %s: an interrupt (ctrl-c/ctrl-d) is for a working or waiting session (it could quit the harness otherwise; force overrides)", e.sess.Name(), st.status)
+			return nil, proto.Errorf(proto.CodeNotReady, "session %q is %s: an interrupt (ctrl-c/ctrl-d) is for a working or waiting session (it could quit the harness otherwise; force overrides)", e.name(), st.status)
 		}
 	}
 	// Enter on an empty input line while the harness shows a suggested prompt
@@ -534,7 +537,7 @@ func (s *Server) actKeys(ctx context.Context, e *entry, who caller, a proto.ActA
 				break // typed text erases the suggestion
 			}
 			if n == "enter" {
-				return nil, proto.Errorf(proto.CodeNotReady, "session %q: Enter on an empty input line would submit the suggested prompt; not sent", e.sess.Name())
+				return nil, proto.Errorf(proto.CodeNotReady, "session %q: Enter on an empty input line would submit the suggested prompt; not sent", e.name())
 			}
 		}
 	}
@@ -579,7 +582,7 @@ func screenKey(snap *screen.Snapshot) [20]byte {
 // would see it: a caller that may not view the session gets no view.
 func (s *Server) conflict(e *entry, who caller, format string, args ...any) error {
 	err := proto.Errorf(proto.CodeConflict, format, args...)
-	if v, verr := s.viewOp(who, proto.ViewArgs{Name: e.sess.Name(), LinesLimit: 100}); verr == nil {
+	if v, verr := s.viewOp(who, proto.ViewArgs{Name: e.name(), LinesLimit: 100}); verr == nil {
 		if view, ok := v.(proto.View); ok {
 			var ce *proto.CodedError
 			if errors.As(err, &ce) {
@@ -642,7 +645,7 @@ func (s *Server) actChoose(ctx context.Context, e *entry, who caller, a proto.Ac
 		return nil, err
 	}
 	if !a.Force && humanRecent(e, time.Now()) {
-		return nil, busyErr(proto.BusyHuman, "session %q: a human typed within the last %s; not acting (force overrides)", e.sess.Name(), e.profile.HumanGrace())
+		return nil, busyErr(proto.BusyHuman, "session %q: a human typed within the last %s; not acting (force overrides)", e.name(), e.profile.HumanGrace())
 	}
 	v := e.view
 
@@ -677,7 +680,7 @@ func (s *Server) actChoose(ctx context.Context, e *entry, who caller, a proto.Ac
 		return nil, s.conflict(e, who, "act choose: revision %d is stale and the menu was replaced since (current %d)", a.Revision, rev)
 	}
 	if !a.Force && status != string(screen.StatusWaiting) && status != string(screen.StatusIdle) {
-		return nil, proto.Errorf(proto.CodeNotReady, "session %q is %s (choose needs a waiting or idle session with options; force overrides)", e.sess.Name(), status)
+		return nil, proto.Errorf(proto.CodeNotReady, "session %q is %s (choose needs a waiting or idle session with options; force overrides)", e.name(), status)
 	}
 	plan := screen.PlanChooseKeys(opts, *target, appCursor, chooseKeys(e.profile))
 	if len(plan) == 0 {
@@ -739,7 +742,7 @@ func (s *Server) actChoose(ctx context.Context, e *entry, who caller, a proto.Ac
 				ch := e.sess.Changed()
 				select {
 				case <-ch:
-				case <-e.sess.Done():
+				case <-e.done():
 				case <-time.After(25 * time.Millisecond):
 				case <-ctx.Done():
 					return nil, ctx.Err()

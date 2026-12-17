@@ -72,6 +72,9 @@ type handoffSession struct {
 	Turns     []proto.TurnRecord `json:"turns,omitempty"`
 	Turn      uint64             `json:"turn,omitempty"`
 	Attention screen.Attention   `json:"attention"`
+	// ACP is set for an ACP session (acpupgrade.go); State then only names
+	// it and FD is -1.
+	ACP *handoffACP `json:"acp,omitempty"`
 }
 
 // upgradeOp answers op upgrade and schedules the handoff once the answer is
@@ -166,13 +169,13 @@ func (s *Server) upgrade(bin string) error {
 		}
 	}
 	for _, e := range entries {
-		if e.sess.State() != session.StateRunning {
-			continue
+		if e.state() != session.StateRunning || e.isACP() {
+			continue // an ACP session has no input lock: its prompts are requests
 		}
 		u, err := inject.Lock(ctx, e.sess)
 		if err != nil {
 			release()
-			return fmt.Errorf("session %s is busy (input lock): %w", e.sess.Name(), err)
+			return fmt.Errorf("session %s is busy (input lock): %w", e.name(), err)
 		}
 		unlocks = append(unlocks, u)
 	}
@@ -221,9 +224,18 @@ func (s *Server) upgrade(bin string) error {
 		if e.view != nil {
 			e.view.shutdown()
 		}
+		if e.isACP() {
+			hs, err := s.acpHandoffEntry(e)
+			if err != nil {
+				s.Log.Error("upgrade: detach failed; the session will be lost", "session", e.name(), "err", err)
+				continue
+			}
+			h.Sessions = append(h.Sessions, hs)
+			continue
+		}
 		st, fd, err := e.sess.Detach()
 		if err != nil {
-			s.Log.Error("upgrade: detach failed; the session will be lost", "session", e.sess.Name(), "err", err)
+			s.Log.Error("upgrade: detach failed; the session will be lost", "session", e.name(), "err", err)
 			continue
 		}
 		h.Sessions = append(h.Sessions, s.handoffEntry(e, st, fd))
@@ -458,6 +470,12 @@ func (s *Server) adoptListener(h *handoff) error {
 // adopted is logged and its descriptor closed (that agent gets SIGHUP).
 func (s *Server) restoreSessions(h *handoff) {
 	for _, hs := range h.Sessions {
+		if hs.ACP != nil {
+			if err := s.adoptACP(hs); err != nil {
+				s.Log.Error("upgrade: adopt failed; session lost", "session", hs.ACP.Spec.Name, "err", err)
+			}
+			continue
+		}
 		name := hs.State.Spec.Name
 		if hs.FD >= 0 {
 			syscall.CloseOnExec(hs.FD)
@@ -492,8 +510,8 @@ func (s *Server) restoreSessions(h *handoff) {
 
 // watchExit publishes session.exited when the session ends.
 func (s *Server) watchExit(e *entry, name string) {
-	<-e.sess.Done()
-	code, _ := e.sess.ExitCode()
+	<-e.done()
+	code, _ := e.exitCode()
 	e.exitedAt.Store(time.Now().UnixNano())
 	s.Log.Info("session exited", "name", name, "code", code)
 	s.publish(proto.EvSessionExited, name, proto.ExitedData{ExitCode: code})

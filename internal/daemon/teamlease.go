@@ -462,7 +462,7 @@ func (s *Server) teamLeaseRespondByOwner(ctx context.Context, who caller, a prot
 	if err != nil {
 		return proto.TeamLeaseStateResult{}, err
 	}
-	if e.sess.State() == session.StateExited {
+	if e.state() == session.StateExited {
 		return proto.TeamLeaseStateResult{}, proto.Errorf(proto.CodeExited, "%s: session %s has exited", op, a.Name)
 	}
 	j := s.teamJoinOf(a.Name)
@@ -754,7 +754,7 @@ func (s *Server) teamLeaseNotice(ctx context.Context, l *teamLink, sess, gid, re
 		return
 	}
 	s.publishMail(proto.EvMailQueued, m.ID, m.Sender, m.Recipient)
-	if e, err := s.lookup(sess); err == nil && e.sess.State() != session.StateExited {
+	if e, err := s.lookup(sess); err == nil && e.state() != session.StateExited {
 		s.kick(sess)
 	}
 }
