@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/digiogithub/agentd/internal/acp"
+	"github.com/digiogithub/agentd/internal/acpinstall"
 	"github.com/digiogithub/agentd/internal/config"
 	"github.com/digiogithub/agentd/internal/proto"
 	"github.com/digiogithub/agentd/internal/screen"
@@ -64,22 +65,46 @@ func (s *Server) runMode(a proto.RunArgs, al acpLaunch) (string, error) {
 }
 
 // acpCommand resolves the ACP argv of a resolved run (its profile = the
-// harness): acp_cmd, else acp_fallback, programs looked up like a run command.
+// harness): resolveACP's order, programs looked up like a run command.
 func (s *Server) acpCommand(a proto.RunArgs, al acpLaunch) ([]string, error) {
 	if len(al.cmd) > 0 {
 		return al.cmd, nil
 	}
-	argv, err := config.ResolveACP(s.Cfg.ACP(a.Profile), func(name string) (string, bool) {
+	r, err := resolveACP(s.Cfg, s.ACPDir, a.Profile, a.EnvBase)
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeInvalid, "run: harness %q cannot start in acp mode: %v", a.Profile, err)
+	}
+	return r.Argv, nil
+}
+
+// resolveACP resolves a harness's ACP command (config.ResolveACPFrom): the
+// managed adapter installed under acpDir (`agentd acp install`) when acp_cmd
+// names its bin, else acp_cmd on the host, else acp_fallback (npx).
+func resolveACP(cfg *config.Config, acpDir, harness string, envBase []string) (config.ACPResolved, error) {
+	var managed config.ManagedACP
+	if acpDir != "" {
+		managed = func(program string) ([]string, string, bool) {
+			in, ok := acpinstall.ForProgram(acpDir, program)
+			if !ok {
+				return nil, "", false
+			}
+			return in.Command(), in.Version, true
+		}
+	}
+	return config.ResolveACPFrom(cfg.ACP(harness), managed, func(name string) (string, bool) {
 		if filepath.IsAbs(name) {
 			fi, err := os.Stat(name)
 			return name, err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0
 		}
-		return findHarness(name, a.EnvBase)
+		return findHarness(name, envBase)
 	})
-	if err != nil {
-		return nil, proto.Errorf(proto.CodeInvalid, "run: harness %q cannot start in acp mode: %v", a.Profile, err)
-	}
-	return argv, nil
+}
+
+// acpAdapterVersion is the managed adapter version an ACP argv runs ("" =
+// not a managed install).
+func (s *Server) acpAdapterVersion(argv []string) string {
+	_, v, _ := acpinstall.Owner(s.ACPDir, argv)
+	return v
 }
 
 // acpMCPServers is agentd's own MCP server for the agent (mailbox, tasks,
@@ -187,6 +212,7 @@ func (s *Server) acpInfo(ctx context.Context, e *entry) proto.SessionInfo {
 		StartedAt: a.startedAt, LastOutput: a.LastOutput(), Labels: e.labelsCopy(), Tasks: e.taskSummary(),
 		Team: s.teamSessionInfo(a.Name()), Mode: proto.RunModeACP, ACP: a.info(),
 	}
+	info.ACP.AdapterVersion = s.acpAdapterVersion(spec.Cmd)
 	if code, ok := a.ExitCode(); ok {
 		info.ExitCode = &code
 	} else {

@@ -204,6 +204,26 @@ as prompts when the agent is idle, the agent gets agentd's MCP server (mailbox, 
 its plan becomes the session's task list, and `agentd restore` / `agentd daemon upgrade` keep the
 conversation.
 
+**Managed adapters (claude, codex).** `agentd acp install` installs the official adapters
+(`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`) at the version pinned by
+your agentd build, checked against the npm registry's sha512 integrity, under
+`~/.local/share/agentd/acp` (`$XDG_DATA_HOME/agentd/acp`). The daemon then prefers that install to a
+`claude-agent-acp` / `codex-acp` on PATH and to `npx` (which downloads the adapter on every cold start).
+Needs node (>= 22) and npm.
+
+```sh
+agentd acp install                 # claude and codex, pinned versions
+agentd acp ls                      # installed, current, pinned; node/npm found
+agentd acp update                  # after upgrading agentd: install the new pins
+agentd acp install codex --version 2.17.0   # another version (still integrity checked)
+agentd acp use claude 0.118.1      # roll back to a kept version
+agentd acp rm claude 0.117.0       # delete one version (--force for the current one)
+```
+
+The daemon's `info` op reports per harness `acp_source` (`managed`, `path`, `npx`) and `acp_version`; an
+ACP session records the adapter version it runs, and `agentd restore` starts that same version while it
+is installed.
+
 ### Suggested prompts (ghost text)
 
 Claude Code, Codex and others draw a placeholder or a *suggested next prompt* in their input line

@@ -133,6 +133,10 @@ Only the subset above is typed; unknown fields are ignored.
   `config.ResolveACP` prefers the managed install, then `acp_cmd` on PATH, then `acp_fallback` (npx, with a warning in
   `harness_bins`). The adapter version is recorded in the session's ACP info and in `last-sessions.json` so `restore`
   uses the same one while it is installed.
+  Status 2026-12-18: implemented in `internal/acpinstall` + `cmd/agentd/acp.go` (`agentd acp install|update|ls|rm|use`),
+  pins claude-agent-acp 0.118.1 and codex-acp 2.16.1 (ACP registry), `config.ResolveACPFrom` + `daemon.resolveACP`,
+  `harness_bins` `acp_source`/`acp_version`/`acp_warning`, `SessionInfo.acp.adapter_version`, `last-sessions.json`
+  `acp_adapter_version`. Change note [[agentd/features/acp-managed-adapters]].
 - **C, AGED-US-0087 (prototype, opt-in)**: `agentd acp bridge claude`, an ACP agent written in Go inside agentd that
   drives the user's own `claude` CLI only through documented interfaces: `claude -p --input-format stream-json
   --output-format stream-json --verbose --include-partial-messages`, `--resume <id>` for load/resume, permissions through

@@ -112,3 +112,50 @@ func TestResolveACP(t *testing.T) {
 		t.Fatalf("grok: %v %v", got, err)
 	}
 }
+
+func TestResolveACPFromManaged(t *testing.T) {
+	look := func(n string) (string, bool) {
+		if n == "npx" || n == "claude-agent-acp" {
+			return "/bin/" + n, true
+		}
+		return "", false
+	}
+	managed := func(program string) ([]string, string, bool) {
+		if program == "claude-agent-acp" {
+			return []string{"/usr/bin/node", "/data/claude/1.2.3/x/index.js"}, "1.2.3", true
+		}
+		return nil, "", false
+	}
+	a := Default().ACP("claude")
+	a.Cmd = append(a.Cmd, "--flag")
+	r, err := ResolveACPFrom(a, managed, look)
+	if err != nil || r.Source != ACPSourceManaged || r.Version != "1.2.3" ||
+		!slices.Equal(r.Argv, []string{"/usr/bin/node", "/data/claude/1.2.3/x/index.js", "--flag"}) {
+		t.Fatalf("managed: %+v %v", r, err)
+	}
+	r, err = ResolveACPFrom(Default().ACP("claude"), nil, look)
+	if err != nil || r.Source != ACPSourcePath || r.Version != "" {
+		t.Fatalf("path: %+v %v", r, err)
+	}
+	r, err = ResolveACPFrom(Default().ACP("codex"), managed, look)
+	if err != nil || r.Source != ACPSourceNPX || r.Argv[0] != "/bin/npx" {
+		t.Fatalf("npx: %+v %v", r, err)
+	}
+	// A custom acp_cmd (the bridge) is never replaced by a managed install.
+	r, err = ResolveACPFrom(ACPProfile{Cmd: []string{"claude-agent-acp-bridge"}, Fallback: []string{"npx"}}, managed, look)
+	if err != nil || r.Source != ACPSourceNPX {
+		t.Fatalf("custom: %+v %v", r, err)
+	}
+}
+
+func TestACPAdaptersDir(t *testing.T) {
+	t.Setenv(EnvACPDir, "")
+	t.Setenv("XDG_DATA_HOME", "/xdg")
+	if d, _ := ACPAdaptersDir(); d != "/xdg/agentd/acp" {
+		t.Fatalf("xdg: %s", d)
+	}
+	t.Setenv(EnvACPDir, "/o")
+	if d, _ := ACPAdaptersDir(); d != "/o" {
+		t.Fatalf("override: %s", d)
+	}
+}

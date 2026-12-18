@@ -397,6 +397,14 @@ type HarnessBin struct {
 	// for relay devices like Path). Both empty on daemons without FeatureACP.
 	ACPAvailable bool   `json:"acp_available,omitempty"`
 	ACPPath      string `json:"acp_path,omitempty"`
+	// ACPSource says where the ACP command comes from: "managed" (installed
+	// by `agentd acp install`, ACPVersion = its version), "path" (acp_cmd
+	// found on the host), "npx" (acp_fallback through npx: downloads the
+	// adapter on use, ACPWarning suggests `agentd acp install`) or
+	// "fallback" (another acp_fallback). Empty on older daemons.
+	ACPSource  string `json:"acp_source,omitempty"`
+	ACPVersion string `json:"acp_version,omitempty"`
+	ACPWarning string `json:"acp_warning,omitempty"`
 }
 
 // ProfileInfo describes a harness profile (element of InfoResult.Profiles).

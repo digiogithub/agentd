@@ -33,6 +33,10 @@ type ACPInfo struct {
 	Mode  string    `json:"mode,omitempty"`
 	// Commands are the agent's slash commands (available_commands_update).
 	Commands []ACPCommand `json:"commands,omitempty"`
+	// AdapterVersion is the version of the managed adapter (`agentd acp
+	// install`) the session runs; empty when its command is not a managed
+	// install.
+	AdapterVersion string `json:"adapter_version,omitempty"`
 }
 
 // ACPAgent is an agent's name and version (initialize agentInfo).

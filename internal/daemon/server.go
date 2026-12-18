@@ -78,7 +78,10 @@ type Server struct {
 	// LastSessionsFile is where Shutdown saves the running sessions for op
 	// restore ("" = feature off; the daemon binary sets config.LastSessionsPath()).
 	LastSessionsFile string
-	restoreMu        sync.Mutex
+	// ACPDir is the managed ACP adapters directory (internal/acpinstall; ""
+	// = managed adapters off; the daemon binary sets config.ACPAdaptersDir()).
+	ACPDir    string
+	restoreMu sync.Mutex
 	// ConfigFile is the config.toml ops config_get / config_set read and
 	// rewrite ("" = Cfg.Path, else config.ConfigPath()); tests point it at a
 	// temp file.

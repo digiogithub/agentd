@@ -79,6 +79,26 @@ func ConfigPath() (string, error) {
 	return filepath.Join(home, ".config", appDirName, configName), nil
 }
 
+// EnvACPDir overrides the managed ACP adapters directory.
+const EnvACPDir = "AGENTD_ACP_DIR"
+
+// ACPAdaptersDir returns the managed ACP adapters directory
+// (internal/acpinstall): $AGENTD_ACP_DIR if set, else
+// $XDG_DATA_HOME/agentd/acp, else ~/.local/share/agentd/acp.
+func ACPAdaptersDir() (string, error) {
+	if p := os.Getenv(EnvACPDir); p != "" {
+		return p, nil
+	}
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, appDirName, "acp"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("config: resolve data dir: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", appDirName, "acp"), nil
+}
+
 func inStateDir(elem ...string) (string, error) {
 	d, err := StateDir()
 	if err != nil {

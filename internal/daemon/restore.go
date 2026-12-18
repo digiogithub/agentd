@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,8 +53,12 @@ type LastSession struct {
 	// Mode is proto.RunModeACP for an ACP session: Cmd is its resolved ACP
 	// command and ConversationID its ACP session id (session/resume or
 	// session/load on restore).
-	Mode      string    `json:"mode,omitempty"`
-	StoppedAt time.Time `json:"stopped_at"`
+	Mode string `json:"mode,omitempty"`
+	// ACPAdapterVersion is the managed adapter version (`agentd acp
+	// install`) an ACP session ran: restore starts the saved command while
+	// that version is installed, else the current managed install (warning).
+	ACPAdapterVersion string    `json:"acp_adapter_version,omitempty"`
+	StoppedAt         time.Time `json:"stopped_at"`
 }
 
 // LastSessionsFile is the content of last-sessions.json.
@@ -133,6 +138,7 @@ func (s *Server) lastSessionOf(e *entry, now time.Time) LastSession {
 	if e.isACP() {
 		l.Mode = proto.RunModeACP
 		l.ConversationID = e.acp.info().SessionID
+		l.ACPAdapterVersion = s.acpAdapterVersion(sp.Cmd)
 		return l
 	}
 	if f := chatFormat(e); f != "" {
@@ -334,7 +340,20 @@ func (s *Server) restoreOp(ctx context.Context, who caller, a proto.RestoreArgs)
 			cmd, resumed = l.Cmd, l.ConversationID != ""
 			al = acpLaunch{cmd: l.Cmd, resume: l.ConversationID}
 		}
-		ent := proto.RestoreEntry{Name: l.Name, Cmd: cmd, Cwd: l.Cwd, Resumed: resumed}
+		var warn string
+		if al.cmd != nil && l.ACPAdapterVersion != "" && !argvPresent(l.Cmd) {
+			// The managed adapter version it ran was removed: start the
+			// harness's current ACP command instead.
+			if r, err := resolveACP(s.Cfg, s.ACPDir, l.Profile, a.EnvBase); err == nil {
+				cmd, al.cmd = r.Argv, r.Argv
+				now := r.Source
+				if r.Version != "" {
+					now = "managed " + r.Version
+				}
+				warn = fmt.Sprintf("acp adapter %s is no longer installed; started with %s", l.ACPAdapterVersion, now)
+			}
+		}
+		ent := proto.RestoreEntry{Name: l.Name, Cmd: cmd, Cwd: l.Cwd, Resumed: resumed, Warning: warn}
 		if a.DryRun {
 			if _, err := s.lookup(l.Name); err == nil {
 				ent.Resumed, ent.Error, ent.Code = false, "session "+l.Name+" already exists", proto.CodeExists
@@ -355,7 +374,7 @@ func (s *Server) restoreOp(ctx context.Context, who caller, a proto.RestoreArgs)
 			ent.Started = true
 			if l.Team != nil {
 				if _, err := s.teamJoinOp(ctx, proto.TeamJoinArgs{Name: l.Name, TeamJoinSpec: *l.Team}); err != nil {
-					ent.Warning = "started, but rejoining team " + l.Team.Team + " failed: " + err.Error()
+					ent.Warning = joinWarn(ent.Warning, "started, but rejoining team "+l.Team.Team+" failed: "+err.Error())
 				}
 			}
 		}
@@ -386,4 +405,27 @@ func countStarted(es []proto.RestoreEntry) int {
 		}
 	}
 	return n
+}
+
+// argvPresent: every absolute path among the first two elements of a saved
+// ACP command (program, script) still exists.
+func argvPresent(argv []string) bool {
+	for i, a := range argv {
+		if i > 1 {
+			break
+		}
+		if filepath.IsAbs(a) {
+			if _, err := os.Stat(a); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func joinWarn(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
 }

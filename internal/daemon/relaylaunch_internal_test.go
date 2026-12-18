@@ -81,7 +81,7 @@ func TestHarnessBinsAndLoginShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "PATH=/nonexistent", "SHELL=/bin/sh"}
-	bins := harnessBins(config.Default(), []string{fake, "shell", fake}, env)
+	bins := harnessBins(config.Default(), "", []string{fake, "shell", fake}, env)
 	var found *proto.HarnessBin
 	for i := range bins {
 		if bins[i].Name == fake {
@@ -127,19 +127,19 @@ acp_fallback = ["agentd-test-npx-xyz", "-y", "pkg"]
 		}
 		return bins[i]
 	}
-	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); hb.ACPAvailable || hb.ACPPath != "" {
+	if hb := acpBin(harnessBins(cfg, "", []string{"acph"}, env), "acph"); hb.ACPAvailable || hb.ACPPath != "" {
 		t.Errorf("nothing installed: %+v", hb)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "agentd-test-npx-xyz"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-npx-xyz") {
+	if hb := acpBin(harnessBins(cfg, "", []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-npx-xyz") {
 		t.Errorf("fallback: %+v", hb)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "agentd-test-acp-xyz"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if hb := acpBin(harnessBins(cfg, []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-acp-xyz") {
+	if hb := acpBin(harnessBins(cfg, "", []string{"acph"}, env), "acph"); !hb.ACPAvailable || hb.ACPPath != filepath.Join(bin, "agentd-test-acp-xyz") {
 		t.Errorf("adapter binary: %+v", hb)
 	}
 

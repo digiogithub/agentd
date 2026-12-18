@@ -29,3 +29,19 @@ func TestACPBridgeCmdArgs(t *testing.T) {
 		t.Errorf("bridge-mcp without --session: %v", err)
 	}
 }
+
+func TestACPCommandTree(t *testing.T) {
+	root := newRootCmd()
+	for _, path := range [][]string{{"acp", "bridge"}, {"acp", "bridge-mcp"}, {"acp", "install"}, {"acp", "update"}, {"acp", "ls"}, {"acp", "rm"}, {"acp", "use"}} {
+		c, _, err := root.Find(path)
+		if err != nil || c.Name() != path[1] {
+			t.Errorf("%v: %v %v", path, c, err)
+		}
+	}
+	root.SetArgs([]string{"acp", "install", "pando"})
+	root.SetOut(new(strings.Builder))
+	root.SetErr(new(strings.Builder))
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "no managed acp adapter") {
+		t.Fatalf("install pando: %v", err)
+	}
+}

@@ -77,6 +77,9 @@ func Main(ctx context.Context, opts Options) error {
 	if p, err := config.LastSessionsPath(); err == nil {
 		srv.LastSessionsFile = p
 	}
+	if p, err := config.ACPAdaptersDir(); err == nil {
+		srv.ACPDir = p
+	}
 	h, raw, herr := readHandoff()
 	if herr == nil && h != nil {
 		herr = srv.adoptListener(h)

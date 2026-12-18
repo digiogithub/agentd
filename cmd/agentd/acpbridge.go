@@ -14,34 +14,8 @@ import (
 	"github.com/digiogithub/agentd/internal/version"
 )
 
-// The ACP Claude bridge (prototype, AGED-US-0087) lives in its own file and
-// does not touch newRootCmd: init() serves `agentd acp bridge ...` and
-// `agentd acp bridge-mcp ...` before the main command tree runs, so any
-// other `agentd acp` subcommand still reaches it. When the `acp` parent
-// command exists in newRootCmd, add acpBridgeCmd() and acpBridgeMCPCmd() to
-// it and drop this hook.
-func init() {
-	if len(os.Args) < 3 || os.Args[1] != "acp" {
-		return
-	}
-	var cmd *cobra.Command
-	switch os.Args[2] {
-	case "bridge":
-		cmd = acpBridgeCmd()
-	case "bridge-mcp":
-		cmd = acpBridgeMCPCmd()
-	default:
-		return
-	}
-	parent := &cobra.Command{Use: "agentd acp", SilenceUsage: true, SilenceErrors: true}
-	parent.AddCommand(cmd)
-	parent.SetArgs(os.Args[2:])
-	if err := parent.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "agentd:", err)
-		os.Exit(1)
-	}
-	os.Exit(0)
-}
+// The ACP Claude bridge (prototype, AGED-US-0087): `agentd acp bridge claude`
+// and the hidden `agentd acp bridge-mcp`, children of acpCmd (acp.go).
 
 func acpBridgeCmd() *cobra.Command {
 	var claudeBin string

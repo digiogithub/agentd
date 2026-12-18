@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -177,25 +178,69 @@ func (c *Config) acpWithoutProfile(harness string) ACPProfile {
 // ErrNoACP: the harness has no ACP command, or none of its commands resolve.
 var ErrNoACP = errors.New("no acp command")
 
+// ACP command sources (ACPResolved.Source, proto.HarnessBin.ACPSource).
+const (
+	// ACPSourceManaged: an adapter installed by `agentd acp install`.
+	ACPSourceManaged = "managed"
+	// ACPSourcePath: acp_cmd's program found on the host (PATH or the user
+	// bin directories).
+	ACPSourcePath = "path"
+	// ACPSourceNPX: acp_fallback through npx (downloads the package on use).
+	ACPSourceNPX = "npx"
+	// ACPSourceFallback: another acp_fallback program.
+	ACPSourceFallback = "fallback"
+)
+
+// ACPResolved is a resolved ACP command.
+type ACPResolved struct {
+	Argv   []string
+	Source string
+	// Version is the managed adapter's version (Source managed only).
+	Version string
+}
+
+// ManagedACP returns the argv and version of a managed adapter serving
+// program (an acp_cmd program name), ok false when none is installed.
+type ManagedACP func(program string) (argv []string, version string, ok bool)
+
 // ResolveACP returns the argv that starts the agent in ACP mode, with its
 // program resolved by lookPath (a bare name → absolute path; the daemon
 // passes the same lookup as for a run command): acp_cmd when its program
 // resolves, else acp_fallback when its program (npx) resolves. The error
 // wraps ErrNoACP and names what was tried.
 func ResolveACP(a ACPProfile, lookPath func(name string) (string, bool)) ([]string, error) {
+	r, err := ResolveACPFrom(a, nil, lookPath)
+	return r.Argv, err
+}
+
+// ResolveACPFrom is ResolveACP with managed adapters first: when acp_cmd's
+// program is served by a managed install (managed != nil), its argv plus
+// acp_cmd's arguments; then acp_cmd on the host; then acp_fallback.
+func ResolveACPFrom(a ACPProfile, managed ManagedACP, lookPath func(name string) (string, bool)) (ACPResolved, error) {
 	if !a.HasACP() {
-		return nil, fmt.Errorf("%w: profile has no acp_cmd", ErrNoACP)
+		return ACPResolved{}, fmt.Errorf("%w: profile has no acp_cmd", ErrNoACP)
+	}
+	if managed != nil && len(a.Cmd) > 0 {
+		if argv, v, ok := managed(a.Cmd[0]); ok && len(argv) > 0 {
+			return ACPResolved{Argv: append(cloneStrs(argv), a.Cmd[1:]...), Source: ACPSourceManaged, Version: v}, nil
+		}
 	}
 	var tried []string
-	for _, argv := range [][]string{a.Cmd, a.Fallback} {
+	for i, argv := range [][]string{a.Cmd, a.Fallback} {
 		if len(argv) == 0 {
 			continue
 		}
 		tried = append(tried, argv[0])
 		if p, ok := lookPath(argv[0]); ok {
-			out := append([]string{p}, argv[1:]...)
-			return out, nil
+			src := ACPSourcePath
+			if i == 1 {
+				src = ACPSourceFallback
+				if filepath.Base(argv[0]) == "npx" {
+					src = ACPSourceNPX
+				}
+			}
+			return ACPResolved{Argv: append([]string{p}, argv[1:]...), Source: src}, nil
 		}
 	}
-	return nil, fmt.Errorf("%w: %s not found", ErrNoACP, strings.Join(tried, ", "))
+	return ACPResolved{}, fmt.Errorf("%w: %s not found", ErrNoACP, strings.Join(tried, ", "))
 }

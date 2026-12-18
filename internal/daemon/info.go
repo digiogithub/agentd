@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/digiogithub/agentd/internal/acpinstall"
 	"github.com/digiogithub/agentd/internal/config"
 	"github.com/digiogithub/agentd/internal/proto"
 )
@@ -69,7 +70,7 @@ func (s *Server) infoOp(a proto.InfoArgs) proto.InfoResult {
 			res.Harnesses = append(res.Harnesses, n)
 		}
 	}
-	res.HarnessBins = harnessBins(s.Cfg, res.Harnesses, a.EnvBase)
+	res.HarnessBins = harnessBins(s.Cfg, s.ACPDir, res.Harnesses, a.EnvBase)
 	aliases, err := s.currentAliases(a.EnvBase)
 	if err != nil {
 		s.Log.Warn("load aliases", "err", err)
@@ -88,9 +89,10 @@ var KnownAgentCLIs = []string{"claude", "codex", "pando", "opencode", "gemini", 
 // harnessBins resolves every profile harness and known agent CLI the way run
 // does (resolveCmd: the daemon's PATH, then envBase's PATH and the user bin
 // directories), so "available" means a launch would find the binary.
-// ACPAvailable/ACPPath resolve the harness's ACP command the same way
-// (config.ResolveACP: acp_cmd, else its fallback, e.g. npx).
-func harnessBins(cfg *config.Config, profiles, envBase []string) []proto.HarnessBin {
+// ACPAvailable/ACPPath/ACPSource/ACPVersion resolve the harness's ACP command
+// the same way (resolveACP: managed adapter under acpDir, acp_cmd, then its
+// fallback, e.g. npx, with ACPWarning).
+func harnessBins(cfg *config.Config, acpDir string, profiles, envBase []string) []proto.HarnessBin {
 	names := append(slices.Clone(KnownAgentCLIs), profiles...)
 	out := []proto.HarnessBin{}
 	seen := map[string]bool{}
@@ -103,10 +105,14 @@ func harnessBins(cfg *config.Config, profiles, envBase []string) []proto.Harness
 		if p, ok := findHarness(n, envBase); ok {
 			hb.Available, hb.Path = true, p
 		}
-		if argv, err := config.ResolveACP(cfg.ACP(n), func(name string) (string, bool) {
-			return findHarness(name, envBase)
-		}); err == nil {
-			hb.ACPAvailable, hb.ACPPath = true, argv[0]
+		if r, err := resolveACP(cfg, acpDir, n, envBase); err == nil {
+			hb.ACPAvailable, hb.ACPPath, hb.ACPSource, hb.ACPVersion = true, r.Argv[0], r.Source, r.Version
+			if r.Source == config.ACPSourceNPX {
+				hb.ACPWarning = "acp adapter runs through npx (downloaded on use)"
+				if _, err := acpinstall.Lookup(n); err == nil {
+					hb.ACPWarning += "; install it with: agentd acp install " + n
+				}
+			}
 		}
 		out = append(out, hb)
 	}
