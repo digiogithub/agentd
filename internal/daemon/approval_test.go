@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,9 +39,6 @@ func TestApprovalLifecycle(t *testing.T) {
 	expectHello(t, sub, e)
 	as := dialAs(t, e, "ag")
 
-	if _, err := c.ApprovalSubmit(proto.ApprovalSubmitArgs{ID: "x1", Envelope: "{}", ExpiresAt: inMinutes(5)}); client.ErrorCode(err) != proto.CodeForbidden {
-		t.Fatalf("human submit: %v", err)
-	}
 	for _, bad := range []proto.ApprovalSubmitArgs{
 		{ID: "bad id", Envelope: "{}", ExpiresAt: inMinutes(5)},
 		{ID: "x1", Envelope: "[1]", ExpiresAt: inMinutes(5)},
@@ -56,10 +54,10 @@ func TestApprovalLifecycle(t *testing.T) {
 
 	exp := inMinutes(5)
 	ap, err := as.ApprovalSubmit(proto.ApprovalSubmitArgs{ID: "a1b2", Envelope: testEnvelope, ExpiresAt: exp})
-	if err != nil || ap.State != proto.ApprovalPending || ap.Session != "ag" || ap.ExpiresAt != exp || ap.Envelope != "" {
+	if err != nil || ap.State != proto.ApprovalPending || ap.Session != "ag" || ap.Requester != "ag" || ap.ExpiresAt != exp || ap.Envelope != "" {
 		t.Fatalf("submit = %+v %v", ap, err)
 	}
-	if ev, d := approvalEvent(t, sub); ev.Session != "ag" || d.ID != "a1b2" || d.State != proto.ApprovalPending {
+	if ev, d := approvalEvent(t, sub); ev.Session != "ag" || d.ID != "a1b2" || d.Requester != "ag" || d.State != proto.ApprovalPending {
 		t.Fatalf("event = %+v %+v", ev, d)
 	}
 	// Idempotent resubmit; another envelope under the same id is exists.
@@ -233,5 +231,50 @@ func TestApprovalOverRelay(t *testing.T) {
 	}
 	if w, err := dialAs(t, e, "codex@web").ApprovalWait("id-codex", 0); err != nil || w.Response != `{"v":2,"decision":"deny"}` {
 		t.Fatalf("requester sees = %+v %v", w, err)
+	}
+}
+
+// A local human (socket or SSH, outside any session) may request too; the
+// record has no session, sessions do not see it, limited relay devices do
+// not either, and a relay device can never request.
+func TestApprovalHumanRequester(t *testing.T) {
+	e, _ := relayEnv(t)
+	c := e.dial(t)
+	mustRun(t, c, "codex@web", "cat")
+	sub := subscribe(t, e.sock, proto.SubscribeArgs{Kinds: []string{"approval"}})
+	expectHello(t, sub, e)
+	ap, err := c.ApprovalSubmit(proto.ApprovalSubmitArgs{ID: "h1", Envelope: testEnvelope, ExpiresAt: inMinutes(5)})
+	if err != nil || ap.Session != "" || ap.Requester == "" || ap.Requester[:6] != "human:" {
+		t.Fatalf("human submit = %+v %v", ap, err)
+	}
+	if ev, d := approvalEvent(t, sub); ev.Session != "" || d.Requester != ap.Requester {
+		t.Fatalf("event = %+v %+v", ev, d)
+	}
+	if _, err := dialAs(t, e, "codex@web").ApprovalWait("h1", 0); client.ErrorCode(err) != proto.CodeNotFound {
+		t.Errorf("session waits on a human record: %v", err)
+	}
+	if b, _ := c.Board(""); len(b.Approvals) != 1 || b.Approvals[0].Session != "" || b.Approvals[0].Requester != ap.Requester {
+		t.Errorf("board = %+v", b.Approvals)
+	}
+	remote := func(a proto.RelayArgs) *client.Client {
+		tg, _ := pairDevice(t, c, a, true)
+		d := &relayclient.Dialer{Target: tg}
+		t.Cleanup(func() { _ = d.Close() })
+		return remoteClient(t, d)
+	}
+	limited := remote(proto.RelayArgs{Scope: "operate", Sessions: []string{"codex@*"}})
+	if l, err := limited.Approvals(proto.ApprovalsArgs{}); err != nil || len(l.Approvals) != 0 {
+		t.Errorf("limited device list = %+v %v", l, err)
+	}
+	owner := remote(proto.RelayArgs{Scope: "operate"})
+	if _, err := owner.ApprovalSubmit(proto.ApprovalSubmitArgs{ID: "d1", Envelope: "{}", ExpiresAt: inMinutes(5)}); client.ErrorCode(err) != proto.CodeForbidden {
+		t.Errorf("relay device submit: %v", err)
+	}
+	big := `{"x":"` + strings.Repeat("a", 30*1024) + `"}`
+	if _, err := owner.ApprovalAnswer("h1", big); err != nil {
+		t.Fatalf("32 KiB-class answer: %v", err)
+	}
+	if w, err := c.ApprovalWait("h1", 0); err != nil || w.Response != big || w.State != proto.ApprovalAnswered {
+		t.Fatalf("human requester wait = %v", err)
 	}
 }

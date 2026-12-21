@@ -64,9 +64,13 @@ func approvalExpiry(exp, now time.Time) string {
 // approvalCard is the read-only card of one pending approval.
 func (v *View) approvalCard(c *ui.Context, t *kit.Tokens, it ApprovalItem, now time.Time) {
 	session := it.Appr.Session
-	questionBox(c, t, "Aprobación pendiente de "+session, func() {
+	who, text := session, session+" pide una aprobación. Apruébala o recházala en tu móvil."
+	if session == "" { // a local human requester (a terminal outside agentd)
+		who, text = "tu usuario", "Pedida desde tu usuario, fuera de un agente. Apruébala o recházala en tu móvil."
+	}
+	questionBox(c, t, "Aprobación pendiente de "+who, func() {
 		ui.Text(c, "Aprobación pendiente").FontSize(13.5).FontWeight(600)
-		ui.Text(c, session+" pide una aprobación. Apruébala o recházala en tu móvil.").FontSize(13).LineHeight(1.4).Selectable()
+		ui.Text(c, text).FontSize(13).LineHeight(1.4).Selectable()
 		if exp := approvalExpiry(it.Expires(), now); exp != "" {
 			ui.Text(c, exp).FontSize(12).TextColor(t.Muted)
 		}

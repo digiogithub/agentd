@@ -53,8 +53,8 @@ func jsonObject(b string) bool {
 }
 
 func (s *Server) approvalSubmit(ctx context.Context, who caller, a proto.ApprovalSubmitArgs) (proto.Approval, error) {
-	if !who.session {
-		return proto.Approval{}, proto.Errorf(proto.CodeForbidden, "approval_submit: only an agent session can request an approval")
+	if who.dev != nil {
+		return proto.Approval{}, proto.Errorf(proto.CodeForbidden, "approval_submit: relay devices cannot request approvals")
 	}
 	if !approvalIDRe.MatchString(a.ID) {
 		return proto.Approval{}, proto.Errorf(proto.CodeInvalid, "approval_submit: id must match [A-Za-z0-9._-]{1,64}")
@@ -81,7 +81,7 @@ func (s *Server) approvalSubmit(ctx context.Context, who caller, a proto.Approva
 		st.submits = map[string][]time.Time{}
 	}
 	if r, ok := st.recs[a.ID]; ok {
-		same := r.a.Session == who.id && r.a.Envelope == a.Envelope && r.expires.Equal(exp)
+		same := r.a.Requester == who.id && r.a.Envelope == a.Envelope && r.expires.Equal(exp)
 		st.mu.Unlock()
 		if !same {
 			return proto.Approval{}, proto.Errorf(proto.CodeExists, "approval_submit: id %q is already in use", a.ID)
@@ -90,7 +90,7 @@ func (s *Server) approvalSubmit(ctx context.Context, who caller, a proto.Approva
 	}
 	pending := 0
 	for _, r := range st.recs {
-		if r.a.Session == who.id && r.a.State == proto.ApprovalPending {
+		if r.a.Requester == who.id && r.a.State == proto.ApprovalPending {
 			pending++
 		}
 	}
@@ -109,7 +109,7 @@ func (s *Server) approvalSubmit(ctx context.Context, who caller, a proto.Approva
 	}
 	st.submits[who.id] = append(sub, now)
 	r := &approvalRec{
-		a: proto.Approval{ID: a.ID, Session: who.id, State: proto.ApprovalPending, Envelope: a.Envelope,
+		a: proto.Approval{ID: a.ID, Requester: who.id, Session: sessionOf(who), State: proto.ApprovalPending, Envelope: a.Envelope,
 			CreatedAt: approvalTime(now), ExpiresAt: approvalTime(exp)},
 		created: now, expires: exp, done: make(chan struct{}),
 	}
@@ -118,9 +118,9 @@ func (s *Server) approvalSubmit(ctx context.Context, who caller, a proto.Approva
 	st.recs[id] = r
 	st.mu.Unlock()
 
-	s.Log.Info("approval", "id", id, "session", who.id, "state", proto.ApprovalPending, "envelope_bytes", len(a.Envelope),
+	s.Log.Info("approval", "id", id, "requester", who.id, "state", proto.ApprovalPending, "envelope_bytes", len(a.Envelope),
 		"expires", r.a.ExpiresAt)
-	s.publish(proto.EvApprovalChanged, who.id, proto.ApprovalChangedData{ID: id, State: proto.ApprovalPending})
+	s.publish(proto.EvApprovalChanged, sessionOf(who), proto.ApprovalChangedData{ID: id, Requester: who.id, State: proto.ApprovalPending})
 	return s.approvalWaitRec(ctx, id, a.WaitMs)
 }
 
@@ -146,12 +146,12 @@ func (s *Server) approvalClose(id string, r *approvalRec, state, reason, by, res
 		}
 		st.mu.Unlock()
 	})
-	session := r.a.Session
+	session, requester := r.a.Session, r.a.Requester
 	st.mu.Unlock()
 
-	s.Log.Info("approval", "id", id, "session", session, "state", state, "reason", reason, "by", by, "response_bytes", len(response))
-	s.publish(proto.EvApprovalChanged, session, proto.ApprovalChangedData{ID: id, State: state, Reason: reason})
-	s.pushd.resolveApproval(session, id)
+	s.Log.Info("approval", "id", id, "requester", requester, "state", state, "reason", reason, "by", by, "response_bytes", len(response))
+	s.publish(proto.EvApprovalChanged, session, proto.ApprovalChangedData{ID: id, Requester: requester, State: state, Reason: reason})
+	s.pushd.resolveApproval(requester, id)
 	return true
 }
 
@@ -218,7 +218,7 @@ func (s *Server) approvalOwned(who caller, id string) error {
 	if who.dev != nil {
 		return proto.Errorf(proto.CodeForbidden, "approvals: relay devices only list and answer")
 	}
-	if who.session && r.a.Session != who.id {
+	if who.session && r.a.Requester != who.id {
 		return proto.Errorf(proto.CodeNotFound, "no approval %q", id)
 	}
 	return nil
@@ -279,7 +279,7 @@ func (s *Server) approvalsList(who caller, a proto.ApprovalsArgs) (proto.Approva
 	st.mu.Lock()
 	recs := make([]*approvalRec, 0, len(st.recs))
 	for _, r := range st.recs {
-		if slices.Contains(states, r.a.State) && (who.dev == nil || who.dev.allows(r.a.Session)) {
+		if slices.Contains(states, r.a.State) && approvalVisible(who, r) {
 			recs = append(recs, r)
 		}
 	}
@@ -318,9 +318,9 @@ func (s *Server) approvalAnswer(who caller, a proto.ApprovalAnswerArgs) (proto.A
 	}
 	st := &s.approvals
 	st.mu.Lock()
-	session, expires := r.a.Session, r.expires
+	visible, expires := approvalVisible(who, r), r.expires
 	st.mu.Unlock()
-	if who.dev != nil && !who.dev.allows(session) {
+	if !visible {
 		return proto.Approval{}, proto.Errorf(proto.CodeNotFound, "no approval %q", a.ID)
 	}
 	if !time.Now().Before(expires) {
@@ -364,7 +364,7 @@ func (s *Server) boardApprovals(who caller) []proto.BoardApproval {
 	defer st.mu.Unlock()
 	var recs []*approvalRec
 	for _, r := range st.recs {
-		if r.a.State == proto.ApprovalPending && (who.dev == nil || who.dev.allows(r.a.Session)) {
+		if r.a.State == proto.ApprovalPending && approvalVisible(who, r) {
 			recs = append(recs, r)
 		}
 	}
@@ -376,7 +376,7 @@ func (s *Server) boardApprovals(who caller) []proto.BoardApproval {
 	})
 	out := make([]proto.BoardApproval, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, proto.BoardApproval{ID: r.a.ID, Session: r.a.Session, CreatedAt: r.a.CreatedAt, ExpiresAt: r.a.ExpiresAt})
+		out = append(out, proto.BoardApproval{ID: r.a.ID, Requester: r.a.Requester, Session: r.a.Session, CreatedAt: r.a.CreatedAt, ExpiresAt: r.a.ExpiresAt})
 	}
 	return out
 }
@@ -415,4 +415,26 @@ func (s *Server) approvalOp(ctx context.Context, who caller, req proto.Request) 
 		}
 		return s.approvalAnswer(who, a)
 	}
+}
+
+// sessionOf is the caller's session name, "" for a human.
+func sessionOf(who caller) string {
+	if who.session {
+		return who.id
+	}
+	return ""
+}
+
+// approvalVisible reports whether a reader may see r: humans on the socket
+// any record; a relay device the records of sessions inside its globs, and
+// those of a human requester only when it is not limited to some sessions.
+// Callers hold the store lock.
+func approvalVisible(who caller, r *approvalRec) bool {
+	if who.dev == nil {
+		return true
+	}
+	if r.a.Session == "" {
+		return len(who.dev.Sessions) == 0
+	}
+	return who.dev.allows(r.a.Session)
 }

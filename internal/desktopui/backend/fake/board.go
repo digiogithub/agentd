@@ -238,7 +238,8 @@ func replyState(notify bool) string {
 	return "delivered"
 }
 
-// SeedApproval adds a pending typed approval of session to a host's board
+// SeedApproval adds a pending typed approval of session ("" = a local human
+// requester) to a host's board
 // (tests; the desktop only shows it, nothing here answers it).
 func (f *Fake) SeedApproval(hostID, session, id string, expires time.Time) {
 	f.mu.Lock()
@@ -246,7 +247,11 @@ func (f *Fake) SeedApproval(hostID, session, id string, expires time.Time) {
 	if f.approvals == nil {
 		f.approvals = map[string][]proto.BoardApproval{}
 	}
-	f.approvals[hostID] = append(f.approvals[hostID], proto.BoardApproval{ID: id, Session: session,
+	requester := session
+	if session == "" {
+		requester = "human:me"
+	}
+	f.approvals[hostID] = append(f.approvals[hostID], proto.BoardApproval{ID: id, Requester: requester, Session: session,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339)})
 	f.publishLocked()
 }

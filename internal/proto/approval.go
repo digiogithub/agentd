@@ -46,7 +46,7 @@ const PushApproval = "approval"
 // Approval limits.
 const (
 	MaxApprovalEnvelope   = 128 * 1024 // bytes
-	MaxApprovalResponse   = 16 * 1024  // bytes
+	MaxApprovalResponse   = 32 * 1024  // bytes
 	MaxApprovalWaitMs     = 300000
 	MaxApprovalTTLHours   = 24
 	MaxApprovalPending    = 4  // pending records per session
@@ -58,8 +58,11 @@ const (
 // Approval is one record. Envelope and Response are JSON object texts carried
 // as strings so their bytes are never re-encoded.
 type Approval struct {
-	ID        string `json:"id"`
-	Session   string `json:"session"`
+	ID string `json:"id"`
+	// Requester is the session name or human:<user> (a local human: socket
+	// or SSH, never a relay device). Session is set only for a session.
+	Requester string `json:"requester"`
+	Session   string `json:"session,omitempty"`
 	State     string `json:"state"`
 	Envelope  string `json:"envelope,omitempty"`
 	Response  string `json:"response,omitempty"`
@@ -70,7 +73,8 @@ type Approval struct {
 	By        string `json:"by,omitempty"`
 }
 
-// ApprovalSubmitArgs creates a record (sessions only). WaitMs (0..300000)
+// ApprovalSubmitArgs creates a record (sessions and local humans; never relay
+// devices). WaitMs (0..300000)
 // blocks until it closes or the wait ends.
 type ApprovalSubmitArgs struct {
 	ID        string `json:"id"`
@@ -112,15 +116,17 @@ type ApprovalAnswerArgs struct {
 
 // ApprovalChangedData is the data of EvApprovalChanged.
 type ApprovalChangedData struct {
-	ID     string `json:"id"`
-	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"`
+	ID        string `json:"id"`
+	Requester string `json:"requester"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // BoardApproval is a pending approval in BoardResult.Approvals (no envelope).
 type BoardApproval struct {
 	ID        string `json:"id"`
-	Session   string `json:"session"`
+	Requester string `json:"requester"`
+	Session   string `json:"session,omitempty"`
 	CreatedAt string `json:"created_at"`
 	ExpiresAt string `json:"expires_at"`
 }

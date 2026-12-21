@@ -19,8 +19,8 @@ func TestPushApproval(t *testing.T) {
 	}
 	register(t, s, "NOTIF")
 
-	s.bus.publish(proto.EvApprovalChanged, "a@x", "", "", proto.ApprovalChangedData{ID: "r1", State: proto.ApprovalPending})
-	s.bus.publish(proto.EvApprovalChanged, "a@x", "", "", proto.ApprovalChangedData{ID: "r2", State: proto.ApprovalPending})
+	s.bus.publish(proto.EvApprovalChanged, "a@x", "", "", proto.ApprovalChangedData{ID: "r1", Requester: "a@x", State: proto.ApprovalPending})
+	s.bus.publish(proto.EvApprovalChanged, "a@x", "", "", proto.ApprovalChangedData{ID: "r2", Requester: "a@x", State: proto.ApprovalPending})
 	ms := f.wait(t, 4)
 	bt := byToken(ms)
 	n := bt["NOTIF"]
@@ -32,8 +32,8 @@ func TestPushApproval(t *testing.T) {
 	if nt["title"] != "a@x pide aprobación" || nt["body"] != "hst" {
 		t.Fatalf("notification %v", nt)
 	}
-	if d["reason"] != "approval" || d["approval_id"] != "r1" || d["session"] != "a@x" || d["host"] != "hst" ||
-		d["link"] != "agentd://open?h=hst&s=a%40x&approval=r1" || len(d) != 7 {
+	if d["reason"] != "approval" || d["approval_id"] != "r1" || d["session"] != "a@x" || d["requester"] != "a@x" || d["host"] != "hst" ||
+		d["link"] != "agentd://open?h=hst&s=a%40x&approval=r1" || len(d) != 8 {
 		t.Fatalf("data %v", d)
 	}
 	if tag := n[0]["android"].(map[string]any)["notification"].(map[string]any)["tag"]; tag != "hst/a@x/approval/r1" {
@@ -52,5 +52,19 @@ func TestPushApproval(t *testing.T) {
 	if ms[4]["token"] != "DATA" || rd["reason"] != "resolved" || rd["resolves"] != "approval" || rd["approval_id"] != "r1" ||
 		rd["tag"] != "hst/a@x/approval/r1" {
 		t.Fatalf("resolved %v", ms[4])
+	}
+}
+
+// A human requester's push names no session and has a neutral title.
+func TestPushApprovalHumanRequester(t *testing.T) {
+	f := newFakeFCM(t)
+	s := pushServer(t, f, func(c *config.PushConfig) { c.On = config.DefaultPushOn })
+	register(t, s, "NOTIF")
+	s.bus.publish(proto.EvApprovalChanged, "", "", "", proto.ApprovalChangedData{ID: "h1", Requester: "human:me", State: proto.ApprovalPending})
+	m := f.wait(t, 1)[0]
+	d := m["data"].(map[string]any)
+	if m["notification"].(map[string]any)["title"] != "Aprobación pendiente" || d["session"] != nil || d["requester"] != "human:me" ||
+		d["link"] != "agentd://open?h=hst&approval=h1" {
+		t.Fatalf("message %v", m)
 	}
 }

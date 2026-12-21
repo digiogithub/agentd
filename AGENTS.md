@@ -721,18 +721,19 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   response beyond "one JSON object", never logs them, never types anything into a terminal and holds no secret. Records
   (`approvalStore`, memory only: lost on stop and on `daemon upgrade`, `not_found` = treat as cancelled) `{id
   [A-Za-z0-9._-]{1,64} chosen by the requester, session, state pending|answered|expired|cancelled, envelope (<= 128 KiB,
-  a JSON string carried byte for byte), response (<= 16 KiB, byte for byte), created_at, expires_at (<= 24 h), closed_at,
-  reason requester|session_exited|session_removed|expires, by human:<user>|device:<id>}`. Ops: `approval_submit {id,
-  envelope, expires_at, wait_ms?}` (running sessions only; identical resubmit is idempotent, other content `exists`; 4
+  a JSON string carried byte for byte), response (<= 32 KiB, byte for byte), created_at, expires_at (<= 24 h), closed_at,
+  reason requester|session_exited|session_removed|expires, by human:<user>|device:<id>, requester = session or
+  human:<user>, session only for a session}`. Ops: `approval_submit {id,
+  envelope, expires_at, wait_ms?}` (running sessions and local humans on the socket/SSH, never relay devices; limits per requester; identical resubmit is idempotent, other content `exists`; 4
   pending and 20 submits / 10 min per session, else `busy` data `{reason: pending|rate}`), `approval_wait {id, wait_ms <=
   300000}` (requester or a human on the socket; long poll, the request timeout grows by 300 s for both waiting ops),
   `approval_cancel {id}`, `approvals {states?, since_digest?}` (humans and owner relay devices scope >= operate, not
-  guests, session globs; envelope included, response never; digest `a`+16 hex), `approval_answer {id, response}` (same
+  guests, session globs, human-requested records only for devices not limited to sessions; envelope included, response never; digest `a`+16 hex), `approval_answer {id, response}` (same
   callers; sessions always `forbidden`, even with `agent_type`; first answer wins, closed or expired = `conflict` data
   `{state}`; relay audit). Expiry by a per-record timer; an exited or removed session cancels its pending records; closed
-  records are dropped 10 min later. Event `approval.changed`; `board.approvals[{id, session, created_at, expires_at}]`
-  (owner callers, digest covers ids). Push reason `approval` (in the default `on`): title `<session> pide aprobación`,
-  body = host label only (never content, whatever `include_preview`), data `{v, host, host_ref, session, reason,
+  records are dropped 10 min later. Event `approval.changed {id, requester, state, reason?}`; `board.approvals[{id, requester, session?, created_at, expires_at}]`
+  (owner callers, digest covers ids). Push reason `approval` (in the default `on`): title `<session> pide aprobación` (`Aprobación pendiente` for a human requester),
+  body = host label only (never content, whatever `include_preview`), data `{v, host, host_ref, requester, session?, reason,
   approval_id, link}` (`link` adds `&approval=<id>`), tag `<host>/<session>/approval/<id>`, one push per id (debounce key
   includes the id), data tokens get `resolved` when the record closes. CLI `agentd approval request --id ID (--expires
   T|--ttl D) [--wait D] < envelope` (stdin, one trailing newline stripped), `wait ID [--wait D]`, `cancel`, `ls [--all]

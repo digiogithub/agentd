@@ -136,7 +136,7 @@ func (n *Notifier) onApprovals(p, b backend.HostBoard, host string) {
 	}
 	for _, a := range b.Board.Approvals {
 		if !was[a.ID] {
-			n.sendPanel("approval:"+b.HostID+"/"+a.ID, withHost("Aprobación pendiente", host), a.Session+" · apruébala en tu móvil")
+			n.sendPanel("approval:"+b.HostID+"/"+a.ID, withHost("Aprobación pendiente", host), approvalWho(a)+" · apruébala en tu móvil")
 		}
 	}
 }
@@ -354,4 +354,13 @@ func (n *Notifier) send(s backend.Session, title, body string) {
 	sh.Notify("agentd:"+s.Key(), title, body, func() {
 		n.a.Update(func() { n.a.Navigate(path) })
 	})
+}
+
+// approvalWho names the requester of a pending approval: its session, or
+// "tu usuario" for a local human requester.
+func approvalWho(a proto.BoardApproval) string {
+	if a.Session == "" {
+		return "tu usuario"
+	}
+	return a.Session
 }
