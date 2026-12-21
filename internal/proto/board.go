@@ -39,6 +39,9 @@ type BoardResult struct {
 	// TeamMessages: unread team messages of the caller's human mailbox
 	// (owner callers only), oldest first, at most MaxBoardTeamMessages.
 	TeamMessages []BoardTeamMessage `json:"team_messages,omitempty"`
-	Digest       string             `json:"digest"`
-	NotModified  bool               `json:"not_modified,omitempty"`
+	// Approvals: pending typed approvals (owner callers only), oldest first,
+	// without their envelopes (op approvals has them). See approval.go.
+	Approvals   []BoardApproval `json:"approvals,omitempty"`
+	Digest      string          `json:"digest"`
+	NotModified bool            `json:"not_modified,omitempty"`
 }

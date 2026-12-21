@@ -88,6 +88,9 @@ func (s *Server) serveConn(conn net.Conn, peer peerInfo) {
 		if req.Op == proto.OpTeamLeaseAcquire || req.Op == proto.OpTeamLeaseAcquireAll {
 			timeout += proto.MaxLeaseWait * time.Second // it may wait for a grant (bounded by its own wait)
 		}
+		if req.Op == proto.OpApprovalSubmit || req.Op == proto.OpApprovalWait {
+			timeout += proto.MaxApprovalWaitMs * time.Millisecond // long poll, bounded by wait_ms
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		stop := func() {}
 		if req.Op == proto.OpAct || timeout != requestTimeout {
@@ -471,6 +474,12 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.pushUnregister(who, a)
+	case proto.OpApprovalSubmit, proto.OpApprovalWait, proto.OpApprovalCancel, proto.OpApprovals, proto.OpApprovalAnswer:
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.approvalOp(ctx, who, req)
 	case proto.OpPushLs:
 		who, err := s.resolveCaller(peer, req.Auth)
 		if err != nil {
@@ -941,6 +950,7 @@ func (s *Server) rm(name string) error {
 	s.publish(proto.EvSessionRemoved, name, nil)
 	s.removeUploads(name)
 	s.teamSessionGone(name)
+	s.approvalsSessionGone(name, proto.ApprovalReasonSessionRemoved)
 	return nil
 }
 

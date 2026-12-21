@@ -72,6 +72,7 @@ func (n *Notifier) onBoards(prev, next []backend.HostBoard) {
 		host := n.a.Live.HostName(b.HostID)
 		if set.NotifyQuestion {
 			n.onTeamMessages(p, b, host)
+			n.onApprovals(p, b, host)
 		}
 		for _, s := range b.Board.Sessions {
 			key := BoardSessionKey(b.HostID, s.Name)
@@ -123,6 +124,20 @@ func (n *Notifier) onTeamMessages(p, b backend.HostBoard, host string) {
 		}
 		n.sendPanel(fmt.Sprintf("team-msg:%s/%d", b.HostID, m.ID), withHost("Mensaje de equipo", host),
 			m.FromUser+" te escribe en "+m.Team)
+	}
+}
+
+// onApprovals notifies the approvals that were not on the host's board
+// before; they are answered on the phone, so a click only opens the Panel.
+func (n *Notifier) onApprovals(p, b backend.HostBoard, host string) {
+	was := map[string]bool{}
+	for _, a := range p.Board.Approvals {
+		was[a.ID] = true
+	}
+	for _, a := range b.Board.Approvals {
+		if !was[a.ID] {
+			n.sendPanel("approval:"+b.HostID+"/"+a.ID, withHost("Aprobación pendiente", host), a.Session+" · apruébala en tu móvil")
+		}
 	}
 }
 

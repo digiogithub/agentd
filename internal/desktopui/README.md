@@ -114,6 +114,10 @@ shows four columns from every task list (Pendiente, En curso, Bloqueada, Hecha h
 never adds or edits tasks. Notifications: a new open question ("<sesión> pregunta") and a task newly
 blocked, behind Ajustes toggles "Preguntas" / "Tareas bloqueadas" (default on); a click opens the Panel.
 
+Pending typed approvals (`BoardResult.Approvals`, `app/panel/approvals.go`) appear as read-only cards ("Aprobación
+pendiente", answered on the phone; no approve/deny here), counted in the badge and the tile, not in the Preguntas
+window; the notifier says `Aprobación pendiente`.
+
 Routes: panel `/panel`, agents `/agents` (+ `/agents/s/{host}/{source}/{name}`), hosts `/hosts`, addhost `/hosts/add`,
 provision `/hosts/provision/{host}`, newsession `/new` (+ `/new/{host}`), mailbox `/mailbox`
 (+ `/mailbox/{host}`), settings `/settings`. UI copy is Spanish, as in the mockups.

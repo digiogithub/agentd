@@ -1066,7 +1066,7 @@ func ExpandHome(p string) (string, error) { return expandHomePath(p) }
 // PushReasons lists the accepted reasons of [push] on.
 func PushReasons() []string {
 	return []string{"question", "permission", "waiting", "blocked", "exited", "turn_done",
-		"team_ask", "team_confirm", "team_group_request", "team_lease", "team_direct"}
+		"team_ask", "team_confirm", "team_group_request", "team_lease", "team_direct", "approval"}
 }
 
 // WithDefaults returns t with the defaults Load applies.

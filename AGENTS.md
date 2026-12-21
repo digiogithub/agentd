@@ -265,7 +265,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
 | `internal/delivery` | Decide when a session is idle and inject queued messages (via `inject`); a target that is a `Prompter` (ACP session: `PromptReady`/`Prompt`) gets the notice as a prompt instead; team notices (`format.go`: `FormatTeamNotice`, `TeamAskNoticePrefix`, `TeamNoticePrefix`, chosen by message kind) | session, mailbox, config, inject |
 | `internal/proto` | Wire protocol: JSON request/response + binary framed attach stream | stdlib |
-| `internal/daemon` | Socket server, registry (entries hold a PTY session or an ACP session, `entrykind.go`), op handlers, lifecycle, autostart helpers; ACP sessions (`acpsession.go`, `acprun.go`, `acpview.go`, `acpact.go`, `acpupgrade.go`, see "ACP sessions"); per-session view state + watcher (`view.go`, `view_rules.go`: profile → `screen.Rules`) behind ops `view`/`view_ack` and the `ls` summary; event bus + op `subscribe` (`events.go`); per-session task lists + ops `tasks_set`/`task_update`/`tasks` (`tasks.go`); the opt-in hc socket listener + op `hc_listener` (`hclisten.go`, peer admission); the relay host link, devices, invites, op `relay` (`relay.go`) and the device op gate (`relaygate.go`); team channels: the hub link, roster chain, outbox and ops (`team.go`, `teamops.go`), joins, channel messaging and the team audit (`teamchan.go`), cross asks (`teamask.go`, `teamask_push.go`), team board (`teamboard.go`), leases (`teamlease.go`), groups: ledger fold, ops, prune (`teamgroup.go`) and push `team_group_request` (`teamgroup_push.go`) | all above (incl. hcompat and, through it, client: the listener's translator dials this daemon; relaywire) |
+| `internal/daemon` | Socket server, registry (entries hold a PTY session or an ACP session, `entrykind.go`), op handlers, lifecycle, autostart helpers; ACP sessions (`acpsession.go`, `acprun.go`, `acpview.go`, `acpact.go`, `acpupgrade.go`, see "ACP sessions"); per-session view state + watcher (`view.go`, `view_rules.go`: profile → `screen.Rules`) behind ops `view`/`view_ack` and the `ls` summary; event bus + op `subscribe` (`events.go`); per-session task lists + ops `tasks_set`/`task_update`/`tasks` (`tasks.go`); the opt-in hc socket listener + op `hc_listener` (`hclisten.go`, peer admission); the relay host link, devices, invites, op `relay` (`relay.go`) and the device op gate (`relaygate.go`); team channels: the hub link, roster chain, outbox and ops (`team.go`, `teamops.go`), joins, channel messaging and the team audit (`teamchan.go`), typed approvals (`approval.go`, `approval_push.go`); cross asks (`teamask.go`, `teamask_push.go`), team board (`teamboard.go`), leases (`teamlease.go`), groups: ledger fold, ops, prune (`teamgroup.go`) and push `team_group_request` (`teamgroup_push.go`) | all above (incl. hcompat and, through it, client: the listener's translator dials this daemon; relaywire) |
 | `internal/client` | Go client for the socket API (used by CLI, MCP and agentd-desktop); `Subscribe` returns a `Subscription` (event channel + `Close`); `NewConn(conn, auth)` wraps an already open connection (agentd-desktop: a unix socket reached through an SSH `direct-streamlocal` channel; `auth` nil = none, the remote daemon resolves the SSH user's human identity); team, group and lease calls (`client.go`, `teamask.go`, `teamboard.go`, `teamgroup.go`, `teamlease.go`) | proto |
 | `internal/attach` | Client-side terminal: raw mode, SIGWINCH, detach key, redraw | client, x/term |
 | `internal/mcpserver` | MCP stdio server exposing mailbox + peers tools, team tools (`agentd_team_send`, `agentd_team_roster`, `agentd_team_agents`, `agentd_team_ask`) and lease tools (`agentd_lease_*`, `agentd_leases`) | client (+ proto types), go-sdk |
@@ -456,7 +456,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   daemon and the daemon sends straight to FCM HTTP v1 with a Google service account key stored on that host (no relay
   involvement). `[push]` (off by default): `enabled`, `credentials_file` (`~/.config/agentd/fcm-service-account.json`; push
   stays off, cause logged and shown by `push_ls`, unless it is a regular file owned by the user with no group/other bits and
-  a valid service account JSON), `on` (default `["question","permission","team_direct"]`; also `waiting`, `blocked`, `exited`,
+  a valid service account JSON), `on` (default `["question","permission","team_direct","approval"]`; also `waiting`, `blocked`, `exited`,
   `turn_done`; unknown = config error), `include_preview` (default false: the question / dialog text goes through Google
   only when true), `debounce` (30s per session+reason), `host_label`, `android_mode` (`notification` default | `data`).
   **Data mode** (Android only; a token's own `mode` from `push_register` wins over `android_mode`; other platforms always
@@ -506,7 +506,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   turns tasks dump attach` (view: attach forced `observe`; `tasks_set`/`task_update` are denied: session-only writes; a device
   never sends `kind: "question"`, it resolves as a human; `board` filters sessions by the device's globs and gives
   `questions`/`unread_human` only to owner devices); `operate` + `act view_ack upload`, and owners `send inbox read reply`;
-  owner devices not limited to sessions also `notes note_add note_update note_rm note_assign`; owner devices (never
+  owner devices not limited to sessions also `notes note_add note_update note_rm note_assign`; owner devices (never guests) with `operate` also `approvals approval_answer` (session globs filter the records; `approval_answer` audited); owner devices (never
   guests) with `operate` also `run` (no `cmd`/`env`/`env_base`: a harness/target/profile only, or `harness: "shell"` =
   the login shell; a session-limited device must give a matching `name`), `kill rm` (session globs; plan
   `docs/plans/agentd/relay-launch_plan.md`: operate already types into agents, so starting/stopping them adds no power);
@@ -714,6 +714,30 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   (`daemon.UploadRetention`) are removed at daemon start and by an upload at most once an hour; `rm` removes the session's
   directory. Logs carry session, ext, size and caller, never the content. Clients detect it with `info.features`
   containing `upload` (an older daemon answers `invalid` "unknown op" on the socket and `forbidden` over the relay).
+- **Typed approvals** (contract `docs/design/api/approvals.md` = normative; story SEN-US-0099 of alchemai-sentinel;
+  `internal/daemon/approval.go`, `approval_push.go`, wire `internal/proto/approval.go`, client `internal/client/approval.go`,
+  CLI `cmd/agentd/approval.go`; feature `approval`): a transport for an external approver (a secrets broker that runs as
+  another user and verifies a device signature itself). agentd is a courier only: it never parses the envelope or the
+  response beyond "one JSON object", never logs them, never types anything into a terminal and holds no secret. Records
+  (`approvalStore`, memory only: lost on stop and on `daemon upgrade`, `not_found` = treat as cancelled) `{id
+  [A-Za-z0-9._-]{1,64} chosen by the requester, session, state pending|answered|expired|cancelled, envelope (<= 128 KiB,
+  a JSON string carried byte for byte), response (<= 16 KiB, byte for byte), created_at, expires_at (<= 24 h), closed_at,
+  reason requester|session_exited|session_removed|expires, by human:<user>|device:<id>}`. Ops: `approval_submit {id,
+  envelope, expires_at, wait_ms?}` (running sessions only; identical resubmit is idempotent, other content `exists`; 4
+  pending and 20 submits / 10 min per session, else `busy` data `{reason: pending|rate}`), `approval_wait {id, wait_ms <=
+  300000}` (requester or a human on the socket; long poll, the request timeout grows by 300 s for both waiting ops),
+  `approval_cancel {id}`, `approvals {states?, since_digest?}` (humans and owner relay devices scope >= operate, not
+  guests, session globs; envelope included, response never; digest `a`+16 hex), `approval_answer {id, response}` (same
+  callers; sessions always `forbidden`, even with `agent_type`; first answer wins, closed or expired = `conflict` data
+  `{state}`; relay audit). Expiry by a per-record timer; an exited or removed session cancels its pending records; closed
+  records are dropped 10 min later. Event `approval.changed`; `board.approvals[{id, session, created_at, expires_at}]`
+  (owner callers, digest covers ids). Push reason `approval` (in the default `on`): title `<session> pide aprobación`,
+  body = host label only (never content, whatever `include_preview`), data `{v, host, host_ref, session, reason,
+  approval_id, link}` (`link` adds `&approval=<id>`), tag `<host>/<session>/approval/<id>`, one push per id (debounce key
+  includes the id), data tokens get `resolved` when the record closes. CLI `agentd approval request --id ID (--expires
+  T|--ttl D) [--wait D] < envelope` (stdin, one trailing newline stripped), `wait ID [--wait D]`, `cancel`, `ls [--all]
+  [--json]`, `answer ID < response`; `request`/`wait` print the record as one JSON line, exit 0 answered, 3 expired, 4
+  cancelled (or `not_found`), 5 pending, 2 usage/invalid, 1 other. No MCP tool.
 - **Chat entries** (op `chat {name, limit?, since_digest?, after?, output_max?, id?}` → `{name, source, format?, status, epoch, revision, items[], more?, digest, not_modified?, partial?}`,
   `internal/daemon/chat.go`, wire `internal/proto/chat.go`, CLI `agentd chat [NAME] [--json] [-n N]`; plan
   `docs/plans/agentd/chat-transcript_plan.md`): same visibility as `view` (relay devices: any scope, session globs). Sessions
@@ -1120,7 +1144,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`, `team_projects`, `team_assign`, `acp`; absent on older daemons; `harness_bins[{name, available, path?, acp_available?, acp_path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME); `acp_*` = the harness's ACP command resolved the same way through `config.ResolveACP` (`acp_cmd`, else `acp_fallback`, e.g. npx); `path` and `acp_path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`, `team_projects`, `team_assign`, `acp`, `approval`; absent on older daemons; `harness_bins[{name, available, path?, acp_available?, acp_path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME); `acp_*` = the harness's ACP command resolved the same way through `config.ResolveACP` (`acp_cmd`, else `acp_fallback`, e.g. npx); `path` and `acp_path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows, mode?}` (`mode` `terminal|acp`, see "ACP sessions") (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -1167,7 +1191,7 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`, `team_project_set`, `team_project_forget`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`, `team_project_set`, `team_project_forget`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `approval_submit` / `approval_wait` / `approval_cancel` / `approvals` / `approval_answer` (see "Typed approvals"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,
@@ -1298,7 +1322,7 @@ session; a work-queue post is `mail.queued` with `to: "queue:<name>"`, `queue` a
 `mail.claimed` `{id, from, to, queue, by}` (`session` = `by` = the claimer; followed by `mail.delivered` unless
 `inject`), `session.labels` `{labels}`, `doc.changed` `{name, version}` (no `session`), `status.reported`
 `{status, records, reported}` (OSC 7501), `turn.completed` (a turn record), `task.changed` `{revision, counts,
-current?, changed[]}` (session = owner, see "Task lists"), `note.changed` `{id, state?, removed?}` (no `session`, see "Backlog notes"), `resync` `{reason: overflow|since_seq_too_old|epoch_mismatch}`, `heartbeat` (every 15 s,
+current?, changed[]}` (session = owner, see "Task lists"), `note.changed` `{id, state?, removed?}` (no `session`, see "Backlog notes"), `approval.changed` `{id, state, reason?}` (session = requester; a session sees only its own, whatever `agent_view` says; see "Typed approvals"), `resync` `{reason: overflow|since_seq_too_old|epoch_mismatch}`, `heartbeat` (every 15 s,
 `Server.HeartbeatInterval`; `heartbeat_ms` min 1000) and `bye` (daemon shutdown, sent before connections
 are closed). `kinds` filters by exact kind or prefix (`session`, `status`, `view`, `input`, `attention`,
 `mail`, `doc`, `turn`, `task`, `note`); control kinds always pass.
@@ -1474,6 +1498,7 @@ settings. It is a client only: it never changes daemon behaviour, and the daemon
   (`<session> · tarea bloqueada`, body = title · note), `Settings.NotifyQuestion` / `NotifyBlocked` (Ajustes
   "Preguntas" / "Tareas bloqueadas", default on), mutes respected, a host's first board is only the baseline, a click
   opens the asking agent's questions screen (questions) or the Panel (blocked tasks).
+- **Pending approvals in the Panel** (`app/panel/approvals.go`, client only; contract `docs/design/api/approvals.md`): `BoardResult.Approvals` of each host board (`panel.ApprovalItems`) shows one read-only card per pending typed approval under "Necesita tu atención" (`Aprobación pendiente`, "<session> pide una aprobación. Apruébala o recházala en tu móvil.", expiry as local time, `Abrir agente`). The desktop never answers, lists envelopes or calls approval ops (approvals are answered on the phone with a biometric-bound key). Counted by `panel.AttentionCount` and the "Esperan tu respuesta" tile; not in the Preguntas window or the orb. Notifier: `Aprobación pendiente` / `<session> · apruébala en tu móvil` for a new id (a host's first board = baseline, `Settings.NotifyQuestion`), click opens the Panel. Fake: `SeedApproval(host, session, id, expires)`.
 - **Panel agent detail and Backlog** (`app/panel/detail.go`, `backlog.go`; plan `docs/plans/agentd/backlog-notes_plan.md`):
   a click on an agent card (Por agente) or a task card (Tablero) opens `/panel/agent/{host}/{session}`
   (`panel.AgentPath`): Volver, Abrir agente (chat), progress, open questions (same card as in the Panel), tasks grouped En

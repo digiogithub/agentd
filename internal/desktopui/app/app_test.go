@@ -425,3 +425,31 @@ func TestNotifierTeamMessages(t *testing.T) {
 		t.Errorf("silenced notification sent: %q", sh.sent)
 	}
 }
+
+func TestNotifierApprovals(t *testing.T) {
+	a := NewContext(context.Background(), nil, nil)
+	sh := &fakeShell{}
+	a.SetShell(sh)
+	n := StartNotifier(a)
+	n.Now = time.Now
+	board := func(as ...proto.BoardApproval) []backend.HostBoard {
+		return []backend.HostBoard{{HostID: "h", Board: proto.BoardResult{Sessions: []proto.BoardSession{}, Approvals: as}}}
+	}
+	var prev []backend.HostBoard
+	emit := func(next []backend.HostBoard) {
+		for _, fn := range a.Live.OnBoards {
+			fn(prev, next)
+		}
+		prev = next
+	}
+	ap := func(id string) proto.BoardApproval { return proto.BoardApproval{ID: id, Session: "claude@x"} }
+	emit(board(ap("a1"))) // baseline
+	emit(board(ap("a1")))
+	if len(sh.sent) != 0 {
+		t.Fatalf("baseline notified: %q", sh.sent)
+	}
+	emit(board(ap("a1"), ap("a2")))
+	if len(sh.sent) != 1 || sh.sent[0] != "Aprobación pendiente|claude@x · apruébala en tu móvil" {
+		t.Fatalf("sent %q", sh.sent)
+	}
+}

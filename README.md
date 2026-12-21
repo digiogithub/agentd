@@ -275,6 +275,23 @@ Assigning adds the task to the agent's task list (it survives the agent rewritin
 cancelled) and sends the agent a mailbox message with the text (`--no-notify` skips the message). When the agent marks
 the task done, the note is done too. The desktop and mobile apps show the backlog in the Panel.
 
+### Typed approvals (for an external approver)
+
+A program running inside an agent session (for example a secrets broker's client) can ask the owner to approve
+something on the phone. agentd only carries the request and the answer: both are opaque JSON objects it never
+interprets, the answer is never typed into the agent's terminal, and records live in daemon memory only
+(contract: `docs/design/api/approvals.md`).
+
+```sh
+agentd approval request --id 3f2a... --ttl 5m --wait 5m < request.json   # inside a session; prints the record
+agentd approval wait 3f2a... --wait 5m      # exit 0 answered, 3 expired, 4 cancelled, 5 still pending
+agentd approval ls [--all] [--json]         # humans: pending requests (--json includes the request bodies)
+agentd approval cancel 3f2a...
+```
+
+The mobile app shows the request and answers it; the desktop Panel only says that one is pending. Push reason
+`approval` (on by default) carries ids only.
+
 ### Push notifications (Firebase)
 
 The phone can get a system notification when an agent asks you a question or shows a permission dialog, even when
@@ -288,7 +305,7 @@ that host; no relay is involved, and it works for hosts reached over SSH or rela
    ```toml
    [push]
    enabled = true
-   # on = ["question", "permission", "team_direct"]   # default; also waiting, blocked, exited, turn_done, team_ask, ... (see below)
+   # on = ["question", "permission", "team_direct", "approval"]   # default; also waiting, blocked, exited, turn_done, team_ask, ... (see below)
    # include_preview = false           # true sends the question text through Google
    # android_mode = "notification"     # or "data": the app draws its own notification (Android Auto)
    ```

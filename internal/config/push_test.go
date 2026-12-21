@@ -10,7 +10,7 @@ import (
 
 func TestPushDefaultsAndLoad(t *testing.T) {
 	p := Default().Push
-	if p.Enabled || strings.Join(p.On, ",") != "question,permission,team_direct" || time.Duration(p.Debounce) != 30*time.Second ||
+	if p.Enabled || strings.Join(p.On, ",") != "question,permission,team_direct,approval" || time.Duration(p.Debounce) != 30*time.Second ||
 		p.CredentialsFile != DefaultPushCredentials || p.IncludePreview {
 		t.Fatalf("defaults = %+v", p)
 	}

@@ -517,6 +517,7 @@ func (s *Server) watchExit(e *entry, name string) {
 	s.publish(proto.EvSessionExited, name, proto.ExitedData{ExitCode: code})
 	// An exited session leaves every team channel.
 	s.teamSessionGone(name)
+	s.approvalsSessionGone(name, proto.ApprovalReasonSessionExited)
 	close(e.exitPub) // rm waits for this before it publishes session.removed
 }
 

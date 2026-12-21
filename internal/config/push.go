@@ -44,10 +44,10 @@ const (
 const DefaultPushCredentials = "~/.config/agentd/fcm-service-account.json"
 
 // DefaultPushOn is the default `on` of [push].
-var DefaultPushOn = []string{"question", "permission", "team_direct"}
+var DefaultPushOn = []string{"question", "permission", "team_direct", "approval"}
 
 var pushReasons = map[string]bool{"question": true, "permission": true, "waiting": true, "blocked": true, "exited": true, "turn_done": true,
-	"team_ask": true, "team_confirm": true, "team_group_request": true, "team_lease": true, "team_direct": true}
+	"team_ask": true, "team_confirm": true, "team_group_request": true, "team_lease": true, "team_direct": true, "approval": true}
 
 func (p *PushConfig) applyDefaults() {
 	if p.CredentialsFile == "" {

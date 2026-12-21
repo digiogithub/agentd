@@ -22,7 +22,8 @@ var relayAudited = []string{proto.OpRun, proto.OpAct, proto.OpKill, proto.OpRm, 
 	proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink, proto.OpTeamJoin, proto.OpTeamLeave, proto.OpTeamOutboxReview,
 	proto.OpTeamAskAnswer, proto.OpTeamAskConfirm, proto.OpTeamAskForward, proto.OpTeamLeaseForce,
 	proto.OpTeamLeaseRespond, proto.OpTeamGroupStatement, proto.OpConfigSet,
-	proto.OpTeamProjectSet, proto.OpTeamProjectForget, proto.OpTeamMessageAssign, proto.OpTeamMessageDismiss}
+	proto.OpTeamProjectSet, proto.OpTeamProjectForget, proto.OpTeamMessageAssign, proto.OpTeamMessageDismiss,
+	proto.OpApprovalAnswer}
 
 // relayGate checks (and may rewrite) a request from device d. It returns the
 // session the request names ("" if none) for the audit log.
@@ -139,6 +140,13 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", forbid("guests cannot use push notifications")
 		}
 		return "", nil
+	case proto.OpApprovals, proto.OpApprovalAnswer:
+		// The owner's app reads and answers typed approvals: owner devices
+		// with the operate scope; session globs filter the records.
+		if d.Kind != relayDeviceKindOwner {
+			return "", forbid("guests cannot see or answer approvals")
+		}
+		return "", need(config.RelayScopeOperate)
 	case proto.OpTeamStatus, proto.OpTeamJoinLink, proto.OpTeamMembers, proto.OpTeamInvite, proto.OpTeamPending,
 		proto.OpTeamRosterPropose, proto.OpTeamDeviceAdd, proto.OpTeamPause, proto.OpTeamResume, proto.OpTeamUnlink,
 		proto.OpTeamProjects, proto.OpTeamProjectSet, proto.OpTeamProjectForget:

@@ -116,6 +116,12 @@ func (f *Fake) boardSnapshot() []backend.HostBoard {
 				fmt.Fprintf(&sig, "m%d;", m.ID)
 			}
 		}
+		if owner {
+			b.Approvals = slices.Clone(f.approvals[h.st.Host.ID])
+			for _, a := range b.Approvals {
+				fmt.Fprintf(&sig, "a%s;", a.ID)
+			}
+		}
 		b.Digest = fmt.Sprintf("d%x", len(sig.String()))
 		hb := backend.HostBoard{HostID: h.st.Host.ID, Board: b, Updated: now}
 		hb.Notes, hb.NotesErr = f.notesBoard(h.st.Host)
@@ -230,4 +236,17 @@ func replyState(notify bool) string {
 		return "queued"
 	}
 	return "delivered"
+}
+
+// SeedApproval adds a pending typed approval of session to a host's board
+// (tests; the desktop only shows it, nothing here answers it).
+func (f *Fake) SeedApproval(hostID, session, id string, expires time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.approvals == nil {
+		f.approvals = map[string][]proto.BoardApproval{}
+	}
+	f.approvals[hostID] = append(f.approvals[hostID], proto.BoardApproval{ID: id, Session: session,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339)})
+	f.publishLocked()
 }

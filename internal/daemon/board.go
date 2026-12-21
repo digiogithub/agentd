@@ -67,6 +67,12 @@ func (s *Server) board(ctx context.Context, who caller, a proto.BoardArgs) (prot
 		res.Sessions = append(res.Sessions, bs)
 	}
 	h.Write([]byte("unread:" + strconv.Itoa(unread)))
+	if mail {
+		res.Approvals = s.boardApprovals(who)
+		for _, ap := range res.Approvals {
+			h.Write([]byte(";ap" + ap.ID))
+		}
+	}
 	for _, m := range teamMsgs {
 		h.Write(strconv.AppendInt([]byte(";tm"), m.ID, 10))
 	}

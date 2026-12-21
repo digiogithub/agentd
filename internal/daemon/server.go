@@ -99,19 +99,20 @@ type Server struct {
 	sessions map[string]*entry
 	// starting reserves names of sessions whose session.Start is in progress
 	// (see run); they are listed with state "starting" but not looked up.
-	starting map[string]proto.SessionInfo
-	conns    map[net.Conn]struct{}
-	ln       net.Listener
-	closing  bool
-	epoch    string
-	bus      *bus
-	docs     *docStore    // ops doc_get/doc_set (meta.go)
-	started  time.Time    // daemon start (hc server.status uptime)
-	hc       hcListen     // [herdr] listen: the hc socket listener (hclisten.go)
-	relay    relayState   // [relay]: link to agentd-relay, devices, invites (relay.go)
-	ntf      daemonNotify // [notify]: ntfy/webhook tap on the bus (notify.go)
-	pushd    daemonPush   // [push]: FCM tap on the bus (push.go)
-	team     teamState    // team links to agentd-hub (team.go)
+	starting  map[string]proto.SessionInfo
+	conns     map[net.Conn]struct{}
+	ln        net.Listener
+	closing   bool
+	epoch     string
+	bus       *bus
+	docs      *docStore     // ops doc_get/doc_set (meta.go)
+	started   time.Time     // daemon start (hc server.status uptime)
+	hc        hcListen      // [herdr] listen: the hc socket listener (hclisten.go)
+	relay     relayState    // [relay]: link to agentd-relay, devices, invites (relay.go)
+	ntf       daemonNotify  // [notify]: ntfy/webhook tap on the bus (notify.go)
+	pushd     daemonPush    // [push]: FCM tap on the bus (push.go)
+	approvals approvalStore // typed approval records (approval.go)
+	team      teamState     // team links to agentd-hub (team.go)
 	// TeamMinBackoff / TeamMaxBackoff bound the team link reconnect backoff
 	// (0 = 1 s / 60 s; tests set them short). Set before Serve.
 	TeamMinBackoff, TeamMaxBackoff time.Duration

@@ -48,6 +48,7 @@ type Fake struct {
 	hosts         []*hostRec
 	sessions      []*sessRec
 	messages      []proto.Message
+	approvals     map[string][]proto.BoardApproval // pending typed approvals per host (SeedApproval)
 	nextMsg       int64
 	acts          []ActCall
 	uploads       []UploadCall
