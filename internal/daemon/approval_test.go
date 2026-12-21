@@ -270,7 +270,7 @@ func TestApprovalHumanRequester(t *testing.T) {
 	if _, err := owner.ApprovalSubmit(proto.ApprovalSubmitArgs{ID: "d1", Envelope: "{}", ExpiresAt: inMinutes(5)}); client.ErrorCode(err) != proto.CodeForbidden {
 		t.Errorf("relay device submit: %v", err)
 	}
-	big := `{"x":"` + strings.Repeat("a", 30*1024) + `"}`
+	big := `{"x":"` + strings.Repeat("a", proto.MaxApprovalResponse-8) + `"}` // exactly the limit, through the relay
 	if _, err := owner.ApprovalAnswer("h1", big); err != nil {
 		t.Fatalf("32 KiB-class answer: %v", err)
 	}
