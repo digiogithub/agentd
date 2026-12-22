@@ -27,11 +27,17 @@ import (
 
 // Tap timing.
 const (
-	chatScanUnbound = 2 * time.Second  // binding attempts while unbound
-	chatScanBound   = 10 * time.Second // looking for a newer file (/clear) while bound
-	chatViewLines   = 600              // view lines used for the screen side
+	chatScanUnbound = 2 * time.Second // binding attempts while unbound
+	chatViewLines   = 600             // view lines used for the screen side
 	chatDefaultLim  = 500
+	chatRootsEvery  = time.Minute // re-reading the harness's config dirs from its processes
+	chatStaleScans  = 3           // bound scans in a row where the file holds no prompt of the screen
+	chatMaxProcs    = 64          // session processes whose environment is read
 )
+
+// chatScanBound: looking for a newer file (/clear) while bound (a variable
+// for tests).
+var chatScanBound = 10 * time.Second
 
 // chatTap is one session's link to its transcript file.
 type chatTap struct {
@@ -43,6 +49,10 @@ type chatTap struct {
 	failed   bool // logged once that the bound file stopped being readable
 	bound    atomic.Bool
 	keys     map[string]fileKeys // candidate prompt keys by path, while unbound
+	roots    []string            // transcript roots of the harness (see harnessRoots)
+	rootsAt  time.Time
+	misses   int             // bound scans in a row the file matched none of the screen's prompts
+	rejected map[string]bool // files dropped as stale: bound again only on a prompt match
 }
 
 type fileKeys struct {
@@ -242,19 +252,26 @@ func (t *chatTap) items(s *Server, e *entry, name string, scr []chat.Item) ([]ch
 // candidate and no other session of the same harness in the same directory
 // is unbound.
 func (t *chatTap) bind(s *Server, e *entry, name string, scr []chat.Item) {
-	sp := e.spec()
-	cands := chatCandidates(t.format, sp, e.startedAt())
+	now := time.Now()
+	if t.roots == nil || now.Sub(t.rootsAt) >= chatRootsEvery {
+		t.roots, t.rootsAt = harnessRoots(t.format, e.spec(), e.pid()), now
+	}
+	cands := chatCandidates(t.format, e.spec().Cwd, e.startedAt(), t.roots)
 	screenKeys := chat.UserKeys(scr)
 	var latest string
 	if len(screenKeys) > 0 {
 		latest = screenKeys[len(screenKeys)-1]
 	}
 	cur := ""
+	stale := false
 	if t.tail != nil {
 		cur = t.tail.Path()
-		if latest == "" || containsKey(chat.UserKeys(t.doc.Items()), latest) {
+		docKeys := chat.UserKeys(t.doc.Items())
+		if latest == "" || containsKey(docKeys, latest) {
+			t.misses = 0
 			return // still the right file
 		}
+		stale = !anyKey(docKeys, screenKeys)
 	}
 	var pick string
 	var free []string
@@ -262,7 +279,9 @@ func (t *chatTap) bind(s *Server, e *entry, name string, scr []chat.Item) {
 		if c == cur || s.chatBoundElsewhere(c, name) {
 			continue
 		}
-		free = append(free, c)
+		if !t.rejected[c] {
+			free = append(free, c)
+		}
 		keys := t.fileKeys(c)
 		if latest != "" && containsKey(keys, latest) {
 			pick = c
@@ -276,6 +295,22 @@ func (t *chatTap) bind(s *Server, e *entry, name string, scr []chat.Item) {
 		pick = free[0]
 	}
 	if pick == "" {
+		if !stale {
+			t.misses = 0
+			return
+		}
+		// The bound file holds none of the prompts on the screen: it is not
+		// (or no longer) this session's transcript. Back to the screen.
+		if t.misses++; t.misses >= chatStaleScans {
+			s.chatUnbind(cur, name)
+			if t.rejected == nil {
+				t.rejected = map[string]bool{}
+			}
+			t.rejected[cur] = true
+			t.tail, t.doc, t.misses = nil, nil, 0
+			t.bound.Store(false)
+			slog.Warn("chat: transcript does not match the screen, back to the screen", "session", name, "file", filepath.Base(cur))
+		}
 		return
 	}
 	if !s.chatBind(pick, name) {
@@ -286,7 +321,7 @@ func (t *chatTap) bind(s *Server, e *entry, name string, scr []chat.Item) {
 	}
 	t.tail, t.doc = transcript.NewTail(pick), transcript.NewDoc(t.format)
 	t.bound.Store(true)
-	t.keys = nil
+	t.keys, t.misses = nil, 0
 	slog.Info("chat: transcript bound", "session", name, "format", string(t.format), "file", filepath.Base(pick))
 }
 
@@ -334,37 +369,81 @@ func (t *chatTap) fileKeys(path string) []string {
 	return keys
 }
 
-// chatCandidates lists the transcript files a session may have written,
-// newest first: modified after the session started, in the harness's
-// directory for the session's working directory.
-func chatCandidates(f transcript.Format, sp session.Spec, started time.Time) []string {
+// harnessRoots lists the directories the harness keeps its transcripts in:
+// <CLAUDE_CONFIG_DIR>/projects (Claude Code) or <CODEX_HOME>/sessions (Codex)
+// as the session's processes see them. A wrapper (e.g. a profile switcher
+// that runs "claude" with its own CLAUDE_CONFIG_DIR) sets the variable only
+// in its child, so the environments of the session's process tree win over
+// the session's spec; with none, the spec's value, else the default under
+// HOME. Symlinks are resolved so one file has one path.
+func harnessRoots(f transcript.Format, sp session.Spec, pid int) []string {
+	var key, sub, def string
+	switch f {
+	case transcript.Claude:
+		key, sub, def = "CLAUDE_CONFIG_DIR", "projects", ".claude"
+	case transcript.Codex:
+		key, sub, def = "CODEX_HOME", "sessions", ".codex"
+	default:
+		return nil
+	}
+	var roots []string
+	add := func(dir string) {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = r
+		}
+		for _, x := range roots {
+			if x == dir {
+				return
+			}
+		}
+		roots = append(roots, dir)
+	}
+	if pid > 0 {
+		for _, p := range descendants(pid, chatMaxProcs) {
+			if d := procEnvValue(p, key); filepath.IsAbs(d) {
+				add(filepath.Join(d, sub))
+			}
+		}
+	}
+	if len(roots) > 0 {
+		return roots
+	}
 	env := envMap(sp)
+	if d := env[key]; filepath.IsAbs(d) {
+		add(filepath.Join(d, sub))
+		return roots
+	}
 	home := env["HOME"]
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
-	if home == "" || sp.Cwd == "" {
+	if home == "" {
+		return []string{}
+	}
+	add(filepath.Join(home, def, sub))
+	return roots
+}
+
+// chatCandidates lists the transcript files a session may have written,
+// newest first: modified after the session started, in the harness's
+// transcript roots for the session's working directory.
+func chatCandidates(f transcript.Format, cwd string, started time.Time, roots []string) []string {
+	if cwd == "" {
 		return nil
 	}
 	since := started.Add(-2 * time.Second)
 	var files []string
-	switch f {
-	case transcript.Claude:
-		root := filepath.Join(home, ".claude", "projects")
-		if d := env["CLAUDE_CONFIG_DIR"]; filepath.IsAbs(d) {
-			root = filepath.Join(d, "projects")
-		}
-		files = recentFiles(filepath.Join(root, claudeProjectDir(sp.Cwd)), "*.jsonl", since)
-	case transcript.Codex:
-		root := filepath.Join(home, ".codex", "sessions")
-		if d := env["CODEX_HOME"]; filepath.IsAbs(d) {
-			root = filepath.Join(d, "sessions")
-		}
-		for day := started.Add(-24 * time.Hour); !day.After(time.Now().Add(24 * time.Hour)); day = day.Add(24 * time.Hour) {
-			dir := filepath.Join(root, day.Format("2006"), day.Format("01"), day.Format("02"))
-			for _, p := range recentFiles(dir, "rollout-*.jsonl", since) {
-				if codexCwd(p) == sp.Cwd {
-					files = append(files, p)
+	for _, root := range roots {
+		switch f {
+		case transcript.Claude:
+			files = append(files, recentFiles(filepath.Join(root, claudeProjectDir(cwd)), "*.jsonl", since)...)
+		case transcript.Codex:
+			for day := started.Add(-24 * time.Hour); !day.After(time.Now().Add(24 * time.Hour)); day = day.Add(24 * time.Hour) {
+				dir := filepath.Join(root, day.Format("2006"), day.Format("01"), day.Format("02"))
+				for _, p := range recentFiles(dir, "rollout-*.jsonl", since) {
+					if codexCwd(p) == cwd {
+						files = append(files, p)
+					}
 				}
 			}
 		}

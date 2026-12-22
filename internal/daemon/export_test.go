@@ -1,6 +1,10 @@
 package daemon
 
-import "github.com/digiogithub/agentd/internal/session"
+import (
+	"time"
+
+	"github.com/digiogithub/agentd/internal/session"
+)
 
 // SessionTokenForTest returns session name's AGENTD_TOKEN, so external tests
 // can authenticate as a session without running inside it.
@@ -50,4 +54,12 @@ func (s *Server) SessionForTest(name string) *session.Session {
 		return nil
 	}
 	return e.sess
+}
+
+// SetChatScanBoundForTest shortens the bound transcript rescan interval and
+// returns the restore function. Not for parallel tests.
+func SetChatScanBoundForTest(d time.Duration) func() {
+	old := chatScanBound
+	chatScanBound = d
+	return func() { chatScanBound = old }
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/digiogithub/agentd/internal/daemon"
 	"github.com/digiogithub/agentd/internal/proto"
 	"github.com/digiogithub/agentd/internal/testutil"
 )
@@ -117,5 +118,91 @@ func TestChatScreenForOtherHarness(t *testing.T) {
 	}, "screen chat", func() string { return fmt.Sprintf("%+v", r) })
 	if r.Source != proto.ChatSourceScreen || r.Items[0].Text != "a.go\nb.go" {
 		t.Fatalf("chat %+v", r)
+	}
+}
+
+// writeClaudeTranscript writes a one-turn Claude Code transcript file.
+func writeClaudeTranscript(t *testing.T, dir, file, prompt, answer string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lines := fmt.Sprintf(`{"type":"user","uuid":"u1","message":{"role":"user","content":%q}}
+{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":%q}]}}
+`, prompt, answer)
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A wrapper (a profile switcher) sets CLAUDE_CONFIG_DIR only for the claude
+// it starts: the transcript is looked up where that process writes it, not in
+// $HOME/.claude, where another session's file must not be taken.
+func TestChatTranscriptUnderWrapperConfigDir(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	_ = os.Unsetenv("CLAUDE_CONFIG_DIR")
+	e := startViewServer(t, "")
+	c := e.dial(t)
+	home, cwd, cfg := t.TempDir(), t.TempDir(), t.TempDir()
+	// Another account's session in the same directory, under the default root.
+	writeClaudeTranscript(t, filepath.Join(home, ".claude", "projects", encodeClaudeDir(cwd)), "other.jsonl",
+		"otra sesión", "Respuesta ajena.")
+	writeClaudeTranscript(t, filepath.Join(cfg, "projects", encodeClaudeDir(cwd)), "mine.jsonl",
+		"corre los tests", "Lanzo los tests.")
+	inner := `printf '❯ corre los tests\n\n● Lanzo los tests.\n\n────────────────────\n❯ \n────────────────────\n'; sleep 60`
+	script := fmt.Sprintf("CLAUDE_CONFIG_DIR=%s sh -c %q; true", cfg, inner)
+	if _, err := c.Run(proto.RunArgs{Name: "claude@w", Cmd: []string{"sh", "-c", script}, Profile: "claude", Cwd: cwd,
+		Env: map[string]string{"HOME": home}}); err != nil {
+		t.Fatal(err)
+	}
+	var r proto.ChatResult
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		var err error
+		r, err = c.Chat(proto.ChatArgs{Name: "claude@w"})
+		return err == nil && r.Source == proto.ChatSourceTranscript
+	}, "transcript chat", func() string { return fmt.Sprintf("%+v", r) })
+	if len(r.Items) < 2 || r.Items[0].Text != "corre los tests" || r.Items[1].Text != "Lanzo los tests." {
+		t.Fatalf("chat from the wrong transcript: %+v", r.Items)
+	}
+}
+
+// A bound file that holds none of the prompts on the screen is not the
+// session's transcript: after a few scans the chat goes back to the screen
+// and that file is not taken again by the lone-candidate rule.
+func TestChatDropsTranscriptThatMatchesNoPrompt(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	_ = os.Unsetenv("CLAUDE_CONFIG_DIR")
+	t.Cleanup(daemon.SetChatScanBoundForTest(50 * time.Millisecond))
+	e := startViewServer(t, "")
+	c := e.dial(t)
+	home, cwd := t.TempDir(), t.TempDir()
+	script := `printf '❯ revisa el canario\n\n● Lo reviso.\n\n────────────────────\n❯ \n────────────────────\n'; sleep 60`
+	if _, err := c.Run(proto.RunArgs{Name: "claude@s", Cmd: []string{"sh", "-c", script}, Profile: "claude", Cwd: cwd,
+		Env: map[string]string{"HOME": home}}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		r, err := c.Chat(proto.ChatArgs{Name: "claude@s"})
+		return err == nil && len(r.Items) >= 2
+	}, "screen chat", nil)
+	// The only candidate, with no other session around: bound by the
+	// lone-candidate rule although it is someone else's.
+	writeClaudeTranscript(t, filepath.Join(home, ".claude", "projects", encodeClaudeDir(cwd)), "other.jsonl",
+		"otra sesión", "Respuesta ajena.")
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		r, err := c.Chat(proto.ChatArgs{Name: "claude@s"})
+		return err == nil && r.Source == proto.ChatSourceTranscript
+	}, "bound", nil)
+	var r proto.ChatResult
+	testutil.WaitFor(t, 10*time.Second, func() bool {
+		var err error
+		r, err = c.Chat(proto.ChatArgs{Name: "claude@s"})
+		time.Sleep(60 * time.Millisecond)
+		return err == nil && r.Source == proto.ChatSourceScreen
+	}, "back to the screen", func() string { return fmt.Sprintf("%+v", r) })
+	// Stays on the screen.
+	time.Sleep(2500 * time.Millisecond)
+	if r, _ := c.Chat(proto.ChatArgs{Name: "claude@s"}); r.Source != proto.ChatSourceScreen || r.Items[0].Text != "revisa el canario" {
+		t.Fatalf("rebound to the stale file: %+v", r)
 	}
 }

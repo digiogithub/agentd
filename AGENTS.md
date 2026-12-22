@@ -745,10 +745,15 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   whose profile or command is `claude` or `codex` read the harness's own transcript file when agentd can bind it (read-only,
   optional; source `transcript`, `format` `claude|codex`): candidates = `$HOME/.claude/projects/<cwd, non-alphanumerics → '-'>/*.jsonl`
   (`CLAUDE_CONFIG_DIR`) or `$HOME/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` whose `session_meta.cwd` is the session's cwd
-  (`CODEX_HOME`), modified since the session started (HOME etc. from the session's env), not bound to another session; one is
-  taken when the screen shows one of its user prompts, or when it is the only one and no other unbound session of that harness
-  shares the cwd; rechecked every 2 s while unbound and every 10 s while bound (a newer file holding the screen's latest prompt
-  replaces it: `/clear`, `--resume`). Lazy: the file is read only when op `chat` is asked, no goroutine. The screen's live tail
+  (`CODEX_HOME`), modified since the session started (HOME etc. from the session's env), not bound to another session. The
+  roots (`harnessRoots`, re-read every minute) come first from `CLAUDE_CONFIG_DIR`/`CODEX_HOME` in the environment of the
+  session's process tree (`/proc/<pid>/environ` of the child and up to 64 descendants, Linux): a wrapper such as `cma claude
+  --profile p` sets it only for the claude it starts; else from the session's env, else the default under HOME; symlinks
+  resolved. One is taken when the screen shows one of its user prompts, or when it is the only one and no other unbound
+  session of that harness shares the cwd; rechecked every 2 s while unbound and every 10 s while bound (a newer file holding
+  the screen's latest prompt replaces it: `/clear`, `--resume`). A bound file that holds none of the screen's prompts for 3
+  bound scans in a row is dropped (back to the screen, warning `chat: transcript does not match the screen`) and is taken
+  again only on a prompt match, never by the lone-candidate rule. Lazy: the file is read only when op `chat` is asked, no goroutine. The screen's live tail
   (entries after the screen's copy of the transcript's last user prompt that the transcript does not have yet) is appended with
   `live: true`; a running tool call takes the screen's output. Anything else (other harnesses, no file, unreadable file) = source
   `screen`: `chat.FromLines` over the view's last 600 lines with markup. `info.features` lists `chat`. Bandwidth (relay clients): `digest` =
