@@ -716,3 +716,44 @@ func TestProjectsSectionHiddenOnOlderDaemon(t *testing.T) {
 		t.Error("projects section shown without the op")
 	}
 }
+
+// TestHostKeyRotation: a prepared next host key is added under this host's
+// member (roster v2); after the daemon commits it the previous key is offered
+// for removal (roster v3).
+func TestHostKeyRotation(t *testing.T) {
+	next := fake.FakeHostKey(7)
+	e := open(t, func(e *apptest.Env, info devicekey.Info) {
+		adminSeed(e, info)
+		e.F.SetTeamHostKeys("estudio", "acme", fake.FakeHostKey(1), next)
+	})
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Añadir la clave nueva") }) {
+		t.Fatalf("no add-key button; texts %q", e.UI.Texts())
+	}
+	e.Click("Añadir la clave nueva del host a acme")
+	e.Click("Confirmar Añadir la clave nueva del host")
+	if !e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 1 }) {
+		t.Fatal("no proposal")
+	}
+	if p := e.F.TeamProposals()[0]; !p.Accepted || p.Statement.Version != 2 {
+		t.Fatalf("proposal %+v", p)
+	}
+	if m, ok := e.F.TeamChain("estudio", "acme").Head().Body.MemberByHostKey(next); !ok || m.User != "jose" {
+		t.Fatal("next key not under jose in v2")
+	}
+
+	// The daemon committed: the previous key is another host of jose.
+	e.F.SetTeamHostKeys("estudio", "acme", next, "")
+	e.Click("Actualizar")
+	if !e.Eventually(3*time.Second, func() bool { return e.UI.HasText("Quitar del roster") }) {
+		t.Fatalf("no remove button; texts %q", e.UI.Texts())
+	}
+	e.Click("Quitar el host estudio del roster")
+	e.Click("Confirmar Quitar el host «estudio»")
+	if !e.Eventually(3*time.Second, func() bool { return len(e.F.TeamProposals()) == 2 }) {
+		t.Fatal("no second proposal")
+	}
+	m, _ := e.F.TeamChain("estudio", "acme").Head().Body.MemberByUser("jose")
+	if len(m.Hosts) != 1 || m.Hosts[0].Key != next {
+		t.Fatalf("hosts in v3 %+v", m.Hosts)
+	}
+}

@@ -683,8 +683,10 @@ func (s *Server) relayOp(ctx context.Context, who caller, a proto.RelayArgs) (pr
 		return s.relayListDevices(nil), nil
 	case proto.RelayRevoke:
 		return s.relayRevoke(a.Device, "", false)
+	case proto.RelayRekeyPrepare, proto.RelayRekeyStatus, proto.RelayRekeyCommit, proto.RelayRekeyCancel:
+		return s.relayRekey(a)
 	}
-	return proto.RelayResult{}, proto.Errorf(proto.CodeInvalid, "relay: unknown action %q (status, invite, pending, approve, cancel, devices, revoke)", a.Action)
+	return proto.RelayResult{}, proto.Errorf(proto.CodeInvalid, "relay: unknown action %q (status, invite, pending, approve, cancel, devices, revoke, rekey_prepare, rekey_status, rekey_commit, rekey_cancel)", a.Action)
 }
 
 // relayDeviceAdmin reports whether d may manage the host's devices: an owner

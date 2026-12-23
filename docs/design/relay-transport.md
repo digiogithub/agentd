@@ -183,7 +183,7 @@ an explicit allow-list per scope, plus a session filter.
 | Stolen device | `relay devices revoke` closes live tunnels; guests expire; optional inactivity expiry (90 d) |
 | Agent tries to grant itself remote access | `relay invite` / op `relay` refused from sessions (ancestry + token) |
 | Relay peer reaching ops never meant for remote | deny-by-default op gate, `type`/`shutdown`/`purge`/`hc_listener` never allowed |
-| Host key loss / rotation | re-pair (clients show "host key changed" like SSH, never silent re-trust) |
+| Host key loss / rotation | re-pair (clients show "host key changed" like SSH, never silent re-trust); planned rotation: `agentd relay rekey` (prepare, add to team rosters, commit) keeps team membership |
 | DoS through the relay | relay rate limits; the daemon caps tunnels per device (4) and streams per tunnel (64) |
 
 ## 10. Relation to other work

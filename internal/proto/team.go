@@ -97,6 +97,10 @@ type TeamStatus struct {
 	// the hostname). Both always present (pinned by implementation).
 	HostKey   string `json:"host_key"`
 	HostLabel string `json:"host_label"`
+	// NextHostKey is the key prepared by a host key rotation (op relay
+	// rekey_prepare), absent when none: an admin app adds it to this
+	// member's hosts before the rotation is committed.
+	NextHostKey string `json:"next_host_key,omitempty"`
 }
 
 // TeamUnlinkArgs: Team is required (a destructive op never picks one). Force

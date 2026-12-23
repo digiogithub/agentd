@@ -173,7 +173,7 @@ func (s *Server) teamStatusOf(l *teamLink) proto.TeamStatus {
 	defer l.mu.Unlock()
 	st := proto.TeamStatus{Team: l.name, User: l.link.User, State: l.state, HubRoute: l.link.Route,
 		RelayURL: l.link.RelayURL, LastError: l.lastErr,
-		HostKey: hk, HostLabel: s.Cfg.Relay.HostLabel()}
+		HostKey: hk, HostLabel: s.Cfg.Relay.HostLabel(), NextHostKey: s.teamNextHostKey()}
 	if !l.since.IsZero() {
 		st.Since = l.since.UTC().Format(time.RFC3339)
 	}

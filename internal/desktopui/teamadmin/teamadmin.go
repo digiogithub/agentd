@@ -300,6 +300,108 @@ func AddDevice(head *team.Roster, d proto.TeamPendingDevice) (Update, error) {
 	})
 }
 
+// AddHost returns head's body with one more host key under member user as
+// version+1: a host key rotation (agentd relay rekey) adds the prepared key
+// while the current one still links. A key listed under any member is
+// refused. Unknown fields of the head body, the member and its hosts are
+// kept.
+func AddHost(head *team.Roster, user, key, label string) (Update, error) {
+	m, ok := head.Body.MemberByUser(user)
+	if !ok {
+		return Update{}, fmt.Errorf("%s no está en el roster", user)
+	}
+	if raw, err := team.DecodeB64(key); err != nil || len(raw) != 32 {
+		return Update{}, fmt.Errorf("la clave de host no es válida")
+	}
+	if owner, dup := head.Body.MemberByHostKey(key); dup {
+		return Update{}, fmt.Errorf("la clave ya está en el roster (host de %s)", owner.User)
+	}
+	if len(m.Hosts) >= team.MaxHosts {
+		return Update{}, fmt.Errorf("%s ya tiene %d hosts", user, team.MaxHosts)
+	}
+	hr, err := json.Marshal(team.Host{Key: key, Label: label})
+	if err != nil {
+		return Update{}, err
+	}
+	return patchHosts(head, user, func(hosts []json.RawMessage) ([]json.RawMessage, error) {
+		return append(hosts, hr), nil
+	})
+}
+
+// RemoveHost returns head's body without host key under member user as
+// version+1 (the previous key after a rotation, or a host that is gone). A
+// member's last host is refused: remove the member instead.
+func RemoveHost(head *team.Roster, user, key string) (Update, error) {
+	m, ok := head.Body.MemberByUser(user)
+	if !ok {
+		return Update{}, fmt.Errorf("%s no está en el roster", user)
+	}
+	found := false
+	for _, h := range m.Hosts {
+		found = found || h.Key == key
+	}
+	if !found {
+		return Update{}, fmt.Errorf("ese host no es de %s", user)
+	}
+	if len(m.Hosts) == 1 {
+		return Update{}, fmt.Errorf("es el único host de %s: no se puede quitar", user)
+	}
+	return patchHosts(head, user, func(hosts []json.RawMessage) ([]json.RawMessage, error) {
+		out := hosts[:0:0]
+		for _, hr := range hosts {
+			ho, err := decodeObj(hr)
+			if err != nil {
+				return nil, err
+			}
+			var k string
+			_ = json.Unmarshal(ho["key"], &k)
+			if k != key {
+				out = append(out, hr)
+			}
+		}
+		return out, nil
+	})
+}
+
+// patchHosts applies fn to the raw hosts list of member user.
+func patchHosts(head *team.Roster, user string, fn func([]json.RawMessage) ([]json.RawMessage, error)) (Update, error) {
+	return patch(head, func(o rawObj) error {
+		var members []json.RawMessage
+		if err := json.Unmarshal(o["members"], &members); err != nil {
+			return err
+		}
+		for i, mr := range members {
+			mo, err := decodeObj(mr)
+			if err != nil {
+				return err
+			}
+			var u string
+			_ = json.Unmarshal(mo["user"], &u)
+			if u != user {
+				continue
+			}
+			var hosts []json.RawMessage
+			if raw, ok := mo["hosts"]; ok {
+				if err := json.Unmarshal(raw, &hosts); err != nil {
+					return err
+				}
+			}
+			if hosts, err = fn(hosts); err != nil {
+				return err
+			}
+			if mo["hosts"], err = json.Marshal(hosts); err != nil {
+				return err
+			}
+			if members[i], err = json.Marshal(mo); err != nil {
+				return err
+			}
+			o["members"], err = json.Marshal(members)
+			return err
+		}
+		return fmt.Errorf("%s no está en el roster", user)
+	})
+}
+
 // PromoteDevice returns head's body with device kid of an admin member
 // marked admin as version+1 (a device approved by the mobile app is never an
 // admin one). Unknown fields of the head body, the member and its devices

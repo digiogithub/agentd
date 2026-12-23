@@ -272,6 +272,9 @@ device key (`teamadmin.KeyState`: no key, not registered, pending approval, memb
 `Registrar este equipo` shows only when it helps. `Aprobar` and `Añadir canal` run `teamadmin.CheckAdminPending` before
 signing and explain the fix (register, ask an admin device to approve, or `Hacer administrador`: an admin promotes a
 non-admin device of an admin member with `teamadmin.PromoteDevice`; the mobile app approves every device as non-admin).
+Host key rotation (`app/teams/rekey.go`): when `team_status.next_host_key` is set and the roster does not list it under
+this daemon's user, the card offers `Añadir la clave nueva` (`teamadmin.AddHost`, roster N+1); once the daemon uses the
+new key, the member's other hosts get `Quitar del roster` (`teamadmin.RemoveHost`, never the last host).
 Approvals carry `since` = N+1 and optional areas. Pending members/devices come with `HostTeam.Pending` (daemon event
 `team.pending`), and the page reloads on a teams fingerprint change and every 15 s while open (`PollInterval`). The
 Canales section lists group channels (implicit `#<group>` and roster channels with `group`) under each group. Errors use

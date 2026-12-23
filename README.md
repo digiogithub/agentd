@@ -594,6 +594,21 @@ agentd relay status | devices | revoke <id|name>
 Access can also be revoked from the apps (Ajustes > Dispositivos). A device connected through the relay can always
 revoke itself; revoking other devices from there needs an owner device with the `admin` scope.
 
+**Rotating the host key** (`relay/host_key.json`, e.g. after it leaked). The key is also this daemon's identity on every
+team hub, so rotate it in steps and the host never leaves its teams:
+
+```sh
+agentd relay rekey prepare   # next key in relay/host_key.next.json
+# agentd-desktop > Equipo, on each team: "Añadir la clave nueva" (an admin device signs roster N+1)
+agentd relay rekey status    # every team: next key listed
+agentd relay rekey commit    # swap in place: relay and teams relink, sessions untouched
+agentd relay revoke <device> # then pair each device again: the relay route changed
+# agentd-desktop > Equipo: "Quitar del roster" on the previous key; then delete relay/host_key.prev.json
+```
+
+`commit` refuses while a team roster does not list the next key (`--force` overrides; that team then refuses the host).
+`rekey cancel` drops a prepared key.
+
 Scopes: `view` (list, read, watch terminals), `operate` (+ prompts, menus, interactive terminal, mailbox, image uploads;
 owner devices also start sessions from a harness profile or a login shell, kill and remove them), `admin` (+ labels,
 documents, host config, other devices). `operate` can type into agents that run

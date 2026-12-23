@@ -335,3 +335,57 @@ func TestKeyStateAndPromote(t *testing.T) {
 }
 
 func jsonMembers(ms []team.Member) ([]byte, error) { return json.Marshal(ms) }
+
+// TestAddAndRemoveHost: a host key rotation adds the next key under the
+// member (the chain accepts it), then removes the previous one; duplicates,
+// bad keys and the last host are refused; unknown host fields are kept.
+func TestAddAndRemoveHost(t *testing.T) {
+	c, _, store := genesis(t)
+	if _, err := AddHost(c.Head(), "jose", hostKey(1), "estudio"); err == nil {
+		t.Fatal("a key already in the roster accepted")
+	}
+	if _, err := AddHost(c.Head(), "jose", "nope", "estudio"); err == nil {
+		t.Fatal("a bad key accepted")
+	}
+	if _, err := AddHost(c.Head(), "nadie", hostKey(5), "x"); err == nil {
+		t.Fatal("an unknown member accepted")
+	}
+	if _, err := RemoveHost(c.Head(), "jose", hostKey(1)); err == nil {
+		t.Fatal("the last host removed")
+	}
+	u, err := AddHost(c.Head(), "jose", hostKey(5), "estudio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept(t, c, store, u)
+	m, _ := c.Head().Body.MemberByUser("jose")
+	if len(m.Hosts) != 2 || m.Hosts[1].Key != hostKey(5) {
+		t.Fatalf("hosts %+v", m.Hosts)
+	}
+	if owner, ok := c.Head().Body.MemberByHostKey(hostKey(5)); !ok || owner.User != "jose" {
+		t.Fatal("next key not resolved to the member")
+	}
+	if _, err := RemoveHost(c.Head(), "jose", hostKey(9)); err == nil {
+		t.Fatal("a key of nobody removed")
+	}
+	u, err = RemoveHost(c.Head(), "jose", hostKey(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept(t, c, store, u)
+	m, _ = c.Head().Body.MemberByUser("jose")
+	if len(m.Hosts) != 1 || m.Hosts[0].Key != hostKey(5) {
+		t.Fatalf("hosts after remove %+v", m.Hosts)
+	}
+
+	// Unknown fields of a host entry survive a rotation of another key.
+	raw := strings.Replace(string(c.Head().Raw), `"label":"estudio"`, `"label":"estudio","future":1`, 1)
+	head := &team.Roster{Statement: c.Head().Statement, Body: c.Head().Body, Raw: []byte(raw)}
+	u, err = AddHost(head, "jose", hostKey(7), "otro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(u.Raw), `"future":1`) {
+		t.Fatalf("unknown host field dropped: %s", u.Raw)
+	}
+}

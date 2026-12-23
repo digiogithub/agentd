@@ -37,7 +37,7 @@ operate (+ prompts, menus, interactive terminal, mailbox), admin (+ start, kill,
 remove sessions). operate can type into agents that run shell commands: it is
 as powerful as a shell on this host.`,
 	}
-	cmd.AddCommand(relayStatusCmd(), relayInviteCmd(), relayDevicesCmd(), relayRevokeCmd())
+	cmd.AddCommand(relayStatusCmd(), relayInviteCmd(), relayDevicesCmd(), relayRevokeCmd(), relayRekeyCmd())
 	return cmd
 }
 
@@ -265,5 +265,92 @@ func relayRevokeCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "Revoked %s (%s).\n", res.Device.ID, res.Device.Name)
 			return nil
 		},
+	}
+}
+
+func relayRekeyCmd() *cobra.Command {
+	var asJSON, force bool
+	cmd := &cobra.Command{
+		Use:   "rekey [prepare|status|commit|cancel]",
+		Short: "Rotate this host's relay key without leaving its teams",
+		Long: `The relay host key (state dir relay/host_key.json) is also this daemon's
+identity on every team hub. Rotate it in steps:
+
+  agentd relay rekey prepare   # create the next key (host_key.next.json)
+  # in agentd-desktop, Equipo: "Añadir la clave nueva" on each team (an admin
+  # device signs the roster that lists the next key under this host's member)
+  agentd relay rekey status    # every team must say next key listed
+  agentd relay rekey commit    # swap keys in place: relay and teams relink
+  # then revoke and pair your devices again (the relay route changes), and
+  # remove the previous key from each roster ("Quitar clave anterior")
+
+The replaced key stays in relay/host_key.prev.json for a manual rollback:
+delete it once the rotation is done. cancel drops a prepared key.
+Sessions are not touched.`,
+		Args:      cobra.MaximumNArgs(1),
+		ValidArgs: []string{"prepare", "status", "commit", "cancel"},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			step := "status"
+			if len(args) == 1 {
+				step = args[0]
+			}
+			action := map[string]string{"prepare": proto.RelayRekeyPrepare, "status": proto.RelayRekeyStatus,
+				"commit": proto.RelayRekeyCommit, "cancel": proto.RelayRekeyCancel}[step]
+			if action == "" {
+				return fmt.Errorf("unknown step %q (prepare, status, commit, cancel)", step)
+			}
+			c, err := connect()
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			res, err := c.Relay(proto.RelayArgs{Action: action, Force: force})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return printJSON(cmd.OutOrStdout(), res.Rekey)
+			}
+			printRekey(cmd.OutOrStdout(), res.Rekey)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	cmd.Flags().BoolVar(&force, "force", false, "commit even when a team roster does not list the next key")
+	return cmd
+}
+
+func printRekey(out io.Writer, k *proto.RelayRekeyInfo) {
+	if k == nil {
+		return
+	}
+	if k.Committed {
+		fmt.Fprintln(out, "Host key rotated. The relay and the teams relink with the new key.")
+	}
+	fmt.Fprintf(out, "host key:  %s (route %s)\n", k.HostKey, k.Route)
+	if k.NextHostKey != "" {
+		fmt.Fprintf(out, "next key:  %s (route %s, prepared %s)\n", k.NextHostKey, k.NextRoute,
+			k.PreparedAt.Local().Format("2006-01-02 15:04"))
+	} else {
+		fmt.Fprintln(out, "next key:  -")
+	}
+	for _, t := range k.Teams {
+		var notes []string
+		switch {
+		case k.NextHostKey != "" && t.NextListed:
+			notes = append(notes, "next key listed")
+		case k.NextHostKey != "":
+			notes = append(notes, "next key NOT listed yet: add it in agentd-desktop (Equipo)")
+		}
+		if t.PrevListed {
+			notes = append(notes, "previous key still listed: remove it in agentd-desktop (Equipo)")
+		}
+		fmt.Fprintf(out, "team %s (@%s, %s): %s\n", t.Team, t.User, t.State, orDash(strings.Join(notes, "; ")))
+	}
+	if k.Committed && k.Devices > 0 {
+		fmt.Fprintf(out, "%d paired device(s) still point at the old route: revoke them (agentd relay revoke) and pair again (agentd relay invite).\n", k.Devices)
+	}
+	if k.PrevKept {
+		fmt.Fprintln(out, "The previous key is kept in relay/host_key.prev.json (rollback): delete it once the rotation is done.")
 	}
 }

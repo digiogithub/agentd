@@ -590,3 +590,15 @@ func (f *Fake) syncRosterChannelsLocked(t *fakeTeam) {
 }
 
 func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }
+
+// SetTeamHostKeys sets the daemon's host key in use and the one prepared by a
+// host key rotation (team_status host_key / next_host_key) of a team.
+func (f *Fake) SetTeamHostKeys(hostID, name, cur, next string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, err := f.teamLocked(hostID, name)
+	if err != nil {
+		return
+	}
+	t.hostKey, t.st.HostKey, t.st.NextHostKey = cur, cur, next
+}

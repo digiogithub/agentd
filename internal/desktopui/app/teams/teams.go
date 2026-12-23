@@ -92,6 +92,8 @@ const (
 	dPromote
 	dUnlink
 	dForget
+	dAddHost
+	dRemoveHost
 )
 
 // dialogState is the one open dialog.
@@ -110,6 +112,7 @@ type dialogState struct {
 	chName string // dChannel: the new channel's name
 	areas  string // dApproveMember: the member's areas (comma or space separated)
 	kid    string // dPromote: the device to make an admin device
+	hkey   string // dAddHost / dRemoveHost: the host key
 	force  bool   // dUnlink: the daemon refused once, the next click forces it
 	busy   bool
 	err    string
@@ -518,6 +521,7 @@ func (v *View) teamCard(c *ui.Context, t *kit.Tokens, h backend.Host, tv *teamVi
 					col = t.Waiting
 				}
 				ui.Text(c, txt).FontSize(12).TextColor(col).LineHeight(1.4).Label("Clave de este ordenador: " + txt)
+				v.rekeySection(c, t, h, tv)
 			}
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				v.teamButtons(c, h, tv, isAdmin)
@@ -852,6 +856,8 @@ func (v *View) dialogs(c *ui.Context, t *kit.Tokens) {
 		v.unlinkDialog(c, t, d, &open)
 	case dForget:
 		v.forgetDialog(c, t, d, &open)
+	case dAddHost, dRemoveHost:
+		v.hostKeyDialog(c, t, d, &open)
 	}
 	if !open && !d.busy {
 		v.dlg = nil
