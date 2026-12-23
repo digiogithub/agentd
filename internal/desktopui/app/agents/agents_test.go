@@ -61,7 +61,7 @@ func TestFilterChips(t *testing.T) {
 	stateMode(e)
 	e.Click("Trabajando · 2")
 	e.Has("pando@agentd", "zellij · main")
-	if e.UI.HasText("claude@docs") || e.UI.HasText("claude@webapp") {
+	if e.UI.HasText("claude@docs") || e.UI.HasText("Permiso") { // the review card names claude@webapp
 		t.Errorf("filter Trabajando shows other groups: %q", e.UI.Texts())
 	}
 	e.Click("Listos · 4")

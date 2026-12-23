@@ -286,6 +286,7 @@ func (v *View) inbox(c *ui.Context, t *kit.Tokens, open string) {
 		if v.sel.on {
 			v.pickBar(c, t, shown)
 		}
+		v.reviewCard(c, t)
 	})
 	if len(shown) == 0 {
 		msg := "No hay sesiones en este filtro. Lanza una con «Nueva sesión»."

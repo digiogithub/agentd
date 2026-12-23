@@ -127,6 +127,12 @@ func (r *Root) shortcuts(c *ui.Context, all []Area) {
 		}
 	}
 	c.OnShortcut(ui.Cmd, ui.KeyN, func() { r.App.Navigate("/new") })
+	path := r.App.Router.Path()
+	for _, v := range r.views {
+		if ws, ok := v.(WindowShortcutter); ok {
+			ws.WindowShortcuts(c, path)
+		}
+	}
 }
 
 // NeedsAnswer counts the sessions waiting for the user.

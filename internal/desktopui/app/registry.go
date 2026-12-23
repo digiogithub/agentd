@@ -31,6 +31,15 @@ type Closer interface {
 	Close()
 }
 
+// WindowShortcutter is implemented by views with window-wide shortcuts:
+// the root calls it every frame, before building the route, with the
+// current path (the view registers its keys only while path is its own).
+// Shortcuts registered inside Build act only while the focus is inside the
+// area. Keys a focused text field takes (letters, arrows) never reach them.
+type WindowShortcutter interface {
+	WindowShortcuts(c *ui.Context, path string)
+}
+
 // Area is a destination of the app: a sidebar entry or a hidden page.
 type Area struct {
 	// ID is unique and stable ("agents").

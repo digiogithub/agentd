@@ -97,6 +97,30 @@ agents list tags ACP rows `ACP`. Fake: `estudio` serves `acp` (claude and codex 
 `SeedACPSession` adds `claude@agentd` with chat items and an open permission (the fake desktop seeds it;
 `fake.New` does not, the tests pin its session counts), `SetACP` toggles the feature.
 
+## Revisar novedades (`app/agents/review.go`, `/agents/revisar`)
+
+Same feature as agentd-app 1.34.0's review screen, with keyboard and mouse
+instead of swipes. Client only.
+
+- The Agentes list shows `Revisar novedades · N` under the filter chips when
+  N > 0 (first two names, "a, b y N más"; hidden in selection mode).
+- Queue (`agents.ReviewQueue`, `HasNews`): agentd sessions not exited with
+  `Attention` or status `waiting`; waiting ones first, then newest `Updated`.
+  While the screen is open the queue only grows: new sessions with news are
+  appended at the end, indexes never change, a reviewed one is not moved.
+- One agent at a time with its live chat (`session.View`, composer and
+  pending question/permission included); showing it acks it exactly as
+  opening the session does. Header: Cerrar, "i de N · host · proyecto · hace
+  X", status, key hint, Anterior / Abrir sesión / Siguiente, a progress bar
+  with one segment per agent. Wide windows (>= `WideWidth`) add a queue
+  column (current, seen = check); a click jumps there. After the last agent:
+  `Al día` and `Volver a Agentes`.
+- Keys (window-wide through `app.WindowShortcutter`): J / → next, K / ←
+  previous, Enter = open the full session, Esc = close; Alt+←/→ also while
+  typing (not on macOS, where Alt+arrows move by words). A focused text
+  field keeps letters, arrows and Enter.
+- Each card of the Agentes list starts a new review (route query `n`).
+
 ## Panel
 
 `app/panel` (first sidebar entry, badge = items needing attention on every host): one screen built from
