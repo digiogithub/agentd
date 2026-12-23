@@ -9,9 +9,10 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M66 186V122a54 54 0 0 1 108 0v64z" />
-  <path d="M94 128l18 15-18 15" />
-  <path d="M122 160h26" />
-  <path d="M196 176V74" />
-  <path d="M196 74h28v22h-28z" />
+  <path d="M48 186V116a56 56 0 0 1 112 0v70a8 8 0 0 1-8 8H56a8 8 0 0 1-8-8z" />
+  <path d="M80 120l18 15-18 15" />
+  <path d="M112 152h22" />
+  <path d="M104 196v22" />
+  <path d="M180 176V80" />
+  <path d="M180 80h26v30h-26z" />
 </svg>
