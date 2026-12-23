@@ -295,6 +295,15 @@ section { padding: 84px 0; }
 .cta-final .postcard { max-width: 760px; margin: 0 auto; --tilt: -1deg; padding: 40px 36px; }
 .cta-final .hero-cta { justify-content: center; margin-bottom: 0; }
 
+/* Legal pages (privacy/): plain reading column. */
+.legal { padding: 56px 0 72px; }
+.legal .wrap { max-width: 760px; }
+.legal h1 { font-size: clamp(2.6rem, 6vw, 4rem); }
+.legal h2 { font-size: clamp(1.8rem, 3.4vw, 2.3rem); margin-top: 1.4em; }
+.legal p, .legal li { font-size: 1.15rem; line-height: 1.6; }
+.legal ul { padding-left: 1.3em; }
+.legal-meta { color: var(--ink-soft); }
+
 footer { border-top: 2px dashed rgb(39 38 74 / .3); padding: 30px 0 44px; color: var(--ink-soft); font-size: 1.05rem; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
 footer .brand { font-size: 1.7rem; }

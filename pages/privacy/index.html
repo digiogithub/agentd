@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · agentd app</title>
+<meta name="description" content="Privacy policy of the agentd mobile app (agentd-app): what it stores, where your data goes and what it never collects.">
+<meta name="theme-color" content="#f3ead6">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="alternate" hreflang="es" href="../es/privacy/">
+<link rel="alternate" hreflang="x-default" href="./">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="wobble" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <symbol id="envelope" viewBox="0 0 64 64">
+      <g filter="url(#wobble)" stroke="#27264a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="6" y="14" width="52" height="38" rx="3" fill="#fbf6ea"/>
+        <path d="M6 16l26 20 26-20" fill="none"/>
+        <circle cx="47" cy="44" r="9" fill="#d5473e"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="../"><svg aria-hidden="true"><use href="#envelope"/></svg>agentd</a>
+    <div class="nav-right">
+      <div class="lang" aria-label="Language"><span>EN</span><a href="../es/privacy/" hreflang="es" lang="es">ES</a></div>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+<section class="legal">
+  <div class="wrap">
+    <h1>Privacy policy</h1>
+    <p class="legal-meta">agentd mobile app (agentd-app) · Effective date: 23 December 2026</p>
+
+    <h2>Who we are</h2>
+    <p>The agentd app is published by DIGIO, the publisher of agentd and agentd-app. DIGIO is responsible for this policy.</p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li>DIGIO runs no servers that receive data from the app.</li>
+      <li>The app talks only to the hosts you configure.</li>
+      <li>No accounts, no analytics, no advertising. We do not sell or share your data.</li>
+    </ul>
+
+    <h2>Where your data goes</h2>
+    <p>The app connects directly to the hosts you configure, over SSH, or through an agentd-relay that you host yourself. Connections through the relay are encrypted end to end (Noise protocol); the relay only forwards bytes it cannot read. What you send from the app (prompts, answers, photos, dictated text) goes only to those hosts.</p>
+
+    <h2>Keys stored on your device</h2>
+    <p>SSH keys, pairing keys and approval keys are kept in your device's secure storage (Android Keystore / iOS Secure Enclave) and never leave the device.</p>
+
+    <h2>Notifications</h2>
+    <p>Push notifications use Firebase Cloud Messaging, a Google service. The app sends its device token only to your own hosts, which are the ones that send the notifications. Google processes the token under its own policy: see <a href="https://firebase.google.com/support/privacy">Privacy and Security in Firebase</a>. You can turn notifications off in the app's Settings.</p>
+
+    <h2>Microphone</h2>
+    <p>The app uses the microphone only when you ask for it (voice mode, dictation). Speech recognition is done by the speech service of your Android or iOS system; the resulting text goes only to your hosts.</p>
+
+    <h2>Camera</h2>
+    <p>The app uses the camera only to scan pairing QR codes and to attach photos to a chat. Photos go only to your hosts.</p>
+
+    <h2>Deleting your data</h2>
+    <p>DIGIO holds no data about you on any server. Uninstalling the app deletes everything it stored on the device. Whatever you sent to your hosts stays under your control there.</p>
+
+    <h2>Children</h2>
+    <p>The app is a tool for software developers and is not directed at anyone under 18.</p>
+
+    <h2>Changes to this policy</h2>
+    <p>Changes are published on this page with a new effective date.</p>
+
+    <h2>Contact</h2>
+    <p>Write to <a href="mailto:movil@digio.es">movil@digio.es</a>, or open an issue at <a href="https://github.com/digiogithub/agentd-app/issues">github.com/digiogithub/agentd-app/issues</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="../"><svg aria-hidden="true"><use href="#envelope"/></svg>agentd</a>
+    <span>Open source under the MIT license · Linux &amp; macOS</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/digiogithub/agentd">GitHub</a>
+      <a href="https://github.com/digiogithub/agentd-app">agentd-app</a>
+      <a href="../es/privacy/" hreflang="es" lang="es">Español</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

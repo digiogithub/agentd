@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de privacidad · app agentd</title>
+<meta name="description" content="Política de privacidad de la app móvil de agentd (agentd-app): qué guarda, adónde van tus datos y qué no recoge nunca.">
+<meta name="theme-color" content="#f3ead6">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="../../privacy/">
+<link rel="alternate" hreflang="es" href="./">
+<link rel="alternate" hreflang="x-default" href="../../privacy/">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="wobble" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <symbol id="envelope" viewBox="0 0 64 64">
+      <g filter="url(#wobble)" stroke="#27264a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="6" y="14" width="52" height="38" rx="3" fill="#fbf6ea"/>
+        <path d="M6 16l26 20 26-20" fill="none"/>
+        <circle cx="47" cy="44" r="9" fill="#d5473e"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="../"><svg aria-hidden="true"><use href="#envelope"/></svg>agentd</a>
+    <div class="nav-right">
+      <div class="lang" aria-label="Idioma"><a href="../../privacy/" hreflang="en" lang="en">EN</a><span>ES</span></div>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+<section class="legal">
+  <div class="wrap">
+    <h1>Política de privacidad</h1>
+    <p class="legal-meta">App móvil de agentd (agentd-app) · En vigor desde el 23 de diciembre de 2026</p>
+
+    <h2>Quiénes somos</h2>
+    <p>La app de agentd la publica DIGIO, editor de agentd y de agentd-app. DIGIO es el responsable de esta política.</p>
+
+    <h2>En pocas palabras</h2>
+    <ul>
+      <li>DIGIO no opera ningún servidor que reciba datos de la app.</li>
+      <li>La app solo habla con los hosts que tú configuras.</li>
+      <li>Sin cuentas, sin analítica, sin publicidad. No vendemos ni cedemos tus datos.</li>
+    </ul>
+
+    <h2>Adónde van tus datos</h2>
+    <p>La app se conecta directamente con los hosts que configuras, por SSH, o a través de un agentd-relay que alojas tú. Las conexiones por el relay van cifradas de extremo a extremo (protocolo Noise); el relay solo reenvía bytes que no puede leer. Lo que envías desde la app (prompts, respuestas, fotos, texto dictado) va solo a esos hosts.</p>
+
+    <h2>Claves guardadas en tu dispositivo</h2>
+    <p>Las claves SSH, de emparejamiento y de aprobación se guardan en el almacenamiento seguro del dispositivo (Android Keystore / Secure Enclave de iOS) y no salen de él.</p>
+
+    <h2>Notificaciones</h2>
+    <p>Las notificaciones push usan Firebase Cloud Messaging, un servicio de Google. La app envía su token de dispositivo solo a tus propios hosts, que son los que mandan los avisos. Google trata el token según su propia política: consulta <a href="https://firebase.google.com/support/privacy">Privacidad y seguridad en Firebase</a>. Puedes desactivar las notificaciones en los Ajustes de la app.</p>
+
+    <h2>Micrófono</h2>
+    <p>La app usa el micrófono solo cuando tú lo pides (modo voz, dictado). El reconocimiento de voz lo hace el servicio de voz de tu sistema Android o iOS; el texto resultante va solo a tus hosts.</p>
+
+    <h2>Cámara</h2>
+    <p>La app usa la cámara solo para escanear códigos QR de emparejamiento y para adjuntar fotos a un chat. Las fotos van solo a tus hosts.</p>
+
+    <h2>Borrado de datos</h2>
+    <p>DIGIO no guarda datos tuyos en ningún servidor. Al desinstalar la app se borra todo lo que guardó en el dispositivo. Lo que hayas enviado a tus hosts queda allí bajo tu control.</p>
+
+    <h2>Menores</h2>
+    <p>La app es una herramienta para desarrolladores de software y no está dirigida a menores de 18 años.</p>
+
+    <h2>Cambios en esta política</h2>
+    <p>Los cambios se publican en esta página con una nueva fecha de entrada en vigor.</p>
+
+    <h2>Contacto</h2>
+    <p>Escribe a <a href="mailto:movil@digio.es">movil@digio.es</a> o abre una issue en <a href="https://github.com/digiogithub/agentd-app/issues">github.com/digiogithub/agentd-app/issues</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="../"><svg aria-hidden="true"><use href="#envelope"/></svg>agentd</a>
+    <span>Código abierto con licencia MIT · Linux y macOS</span>
+    <nav aria-label="Pie">
+      <a href="https://github.com/digiogithub/agentd">GitHub</a>
+      <a href="https://github.com/digiogithub/agentd-app">agentd-app</a>
+      <a href="../../privacy/" hreflang="en" lang="en">English</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

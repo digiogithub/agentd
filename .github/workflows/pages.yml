@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _site
-          cp -R pages/index.html pages/es pages/assets _site/
+          cp -R pages/index.html pages/es pages/privacy pages/assets _site/
           # Served as-is: no Jekyll processing.
           touch _site/.nojekyll
           find _site -type f | sort

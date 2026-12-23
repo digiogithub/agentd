@@ -8,6 +8,8 @@ copies this folder as-is.
 pages/
   index.html        English
   es/index.html     Spanish (same markup; keep both in sync when editing)
+  privacy/index.html     privacy policy of the mobile app (agentd-app), linked from both footers;
+                    es/privacy/index.html is the Spanish copy (`.legal` styles in site.css)
   assets/site.css   hand-drawn postcard / wax-crayon look (SVG noise + #wobble filter; the only raster
                     images are the screenshots below)
   assets/site.js    copy buttons, scroll reveal, OS detection, latest-release download links
