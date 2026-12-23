@@ -339,6 +339,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 18px; margin-left: auto; }
 .note.center { text-align: center; }
 .dl-sub { margin: 44px 0 18px; font-size: 1.9rem; }
 .dl-sub:first-of-type { margin-top: 8px; }
+.dl-sub .rec { font: 700 1rem/1 var(--hand); font-style: normal; color: #fff; background: var(--green); padding: 3px 10px; border-radius: 30% 45% 25% 40%; vertical-align: middle; margin-left: 8px; }
+.dl-sub .dl-sub-note { font-size: .55em; color: var(--ink-soft, inherit); opacity: .75; margin-left: 6px; }
 .dl .what em { font-style: normal; color: var(--green); font-weight: 700; }
 .parcel .btn { align-self: flex-start; }
 @media (max-width: 900px) { .app-grid { grid-template-columns: 1fr; } }

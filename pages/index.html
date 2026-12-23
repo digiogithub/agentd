@@ -288,9 +288,9 @@
     <div class="section-head">
       <span class="eyebrow">Work dashboard</span>
       <h2>See what every agent is doing, and what it needs from you</h2>
-      <p>Agents report their plan as a task list and ask you questions with options. You keep a backlog of what comes next and hand it out. One board gathers it all, so you answer in a tap instead of reading six terminals.</p>
+      <p>Agents report their plan as a task list and ask you questions with options. You keep a backlog of what comes next and hand it out. One board gathers it all, so you answer in a tap instead of reading six terminals, and a review queue takes you through what changed.</p>
     </div>
-    <div class="cards four">
+    <div class="cards">
       <article class="card rough reveal">
         <span class="tape" aria-hidden="true"></span>
         <div class="ic crayon" style="--c:#b9e0b9"><svg viewBox="0 0 32 32"><path d="M5 9l2 2 4-4M5 17l2 2 4-4M5 25l2 2 4-4M15 9h12M15 17h12M15 25h8"/></svg></div>
@@ -315,10 +315,23 @@
         <h3>A backlog you hand out</h3>
         <p>Jot down future work with <code>agentd note add</code> or from the apps. When an agent is free, assign a note: it lands in that agent's task list and a message tells it to start. Done there, done in the backlog.</p>
       </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#a9cdf0"><svg viewBox="0 0 32 32"><rect x="5" y="6" width="17" height="21" rx="2"/><path d="M9 12h9M9 17h6"/><path d="M25 11l3 5-3 5"/></svg></div>
+        <h3>Catch up in one pass</h3>
+        <p><b>Review news</b> lines up the agents that changed or wait for you and shows them one at a time, with their live chat. Answer, open the session or move on: <kbd>J</kbd>/<kbd>K</kbd> on the desktop, a swipe on the phone.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#b9e0b9"><svg viewBox="0 0 32 32"><circle cx="12" cy="14" r="6"/><path d="M16.5 18L27 28M22 23l3-3M25 26l2-2"/><path d="M10 13.5h4"/></svg></div>
+        <h3>Secrets approved on your phone</h3>
+        <p>Works with the <b>AlchemAI Sentinel</b> secrets broker: when an agent runs a command that needs a token or a key, you approve it on your phone with your fingerprint. agentd only carries the sealed request; it never sees, logs or stores a secret.</p>
+      </article>
     </div>
 <pre class="snip" id="cmd-board"><button class="copy" type="button" data-copy="cmd-board">copy</button><span class="p">$ </span>agentd ask "Migrate the schema in this change?" --option "This change" --option "A separate one"
 <span class="p">$ </span>agentd board   <span class="c"># everything in one call: tasks, open questions, who is waiting</span>
-<span class="p">$ </span>agentd note add "Add rate limiting to the API" &amp;&amp; agentd note assign 1 codex@api</pre>
+<span class="p">$ </span>agentd note add "Add rate limiting to the API" &amp;&amp; agentd note assign 1 codex@api
+<span class="p">$ </span>agentd approval ls   <span class="c"># Sentinel requests waiting for your phone</span></pre>
     <div class="shots">
       <figure class="shot rough reveal" style="--tilt: -.7deg">
         <span class="tape" aria-hidden="true"></span>
@@ -371,6 +384,8 @@
           <li><b>Terminal</b> tab: a real attach that follows the window size</li>
           <li><b>Panel</b>: every agent's tasks and open questions, by agent or as a board; answer without opening the session</li>
           <li><b>Backlog</b> per host: write notes, assign them to a running agent, take them back</li>
+          <li><b>Review news</b>: the agents with something new, one by one with their live chat; <kbd>J</kbd>/<kbd>K</kbd> to move, Enter to open</li>
+          <li>Pending <b>Sentinel</b> approvals in the Panel, with a notification to approve them on your phone</li>
           <li>Agents grouped by project, with notifications when one asks, waits or gets blocked</li>
           <li>Terminal-only sessions with agentd, zellij, tmux or plain SSH</li>
           <li>Add hosts, browse remote folders, start sessions and force-terminate stuck ones</li>
@@ -387,6 +402,8 @@
         <ul class="app-list">
           <li>The same model: one inbox, chat, terminal, approvals, mailbox and host provisioning</li>
           <li><b>Panel</b> tab: answer a question with its options or your own words, to the agent's mailbox or straight to its prompt</li>
+          <li><b>Review news</b>: swipe through the agents that changed or need you, one card each</li>
+          <li><b>Sentinel approvals</b>: approve a command that needs a secret with your fingerprint; the signing key never leaves the phone</li>
           <li><b>Push notifications</b> when an agent asks you or waits for a permission, even with the app closed (agentd 0.10+)</li>
           <li>Attach images and mark them up with pen, arrows, boxes and text, also on relay hosts (agentd 0.12+)</li>
           <li><b>Voice mode</b> for Bluetooth headphones: hear what agents concluded, pick options and dictate without looking</li>
@@ -549,7 +566,47 @@
       <a href="https://github.com/digiogithub/agentd/releases/latest" data-release-notes>release notes</a>
     </div>
 
-    <h3 class="dl-sub">Command line and daemon</h3>
+    <h3 class="dl-sub" id="download-desktop">agentd + desktop app <em class="rec">recommended</em></h3>
+    <p class="note dl-lead">The daemon and its CLI together with the native desktop app: everything you need on your workstation in one download.</p>
+    <div class="parcels">
+      <article class="parcel rough reveal" data-os="linux">
+        <span class="twine" aria-hidden="true"></span>
+        <svg class="pm-mini" aria-hidden="true"><use href="#postmark"/></svg>
+        <header>
+          <svg class="os-ic" viewBox="0 0 48 48" aria-hidden="true"><g filter="url(#wobble)" fill="none" stroke="#27264a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="30" rx="3" fill="#fbf6ea"/><path d="M12 18l6 5-6 5M22 30h12"/></g></svg>
+          <h3>Linux</h3><span class="hint">your system</span>
+        </header>
+        <ul class="dl-list">
+          <li><a class="dl" data-asset="full-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>amd64 · agentd + desktop app</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="full-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>arm64 · agentd + desktop app</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="desk-tar-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>amd64 · desktop app only, add agentd below</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="desk-tar-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>arm64 · desktop app only, add agentd below</small></span><span class="size" data-size></span></a></li>
+        </ul>
+<pre class="snip" id="cmd-desk-linux"><button class="copy" type="button" data-copy="cmd-desk-linux">copy</button><span class="p">$ </span>sudo apt install ./agentd-full_<span data-ver>&lt;version&gt;</span>_amd64.deb
+<span class="p">$ </span>agentd-desktop</pre>
+        <p class="note" style="margin-top:16px">Needs a display with OpenGL. The Debian package installs agentd and the desktop app together, and replaces the agentd-only package.</p>
+      </article>
+
+      <article class="parcel rough reveal" data-os="macos">
+        <span class="twine" aria-hidden="true"></span>
+        <svg class="pm-mini" aria-hidden="true"><use href="#postmark"/></svg>
+        <header>
+          <svg class="os-ic" viewBox="0 0 48 48" aria-hidden="true"><g filter="url(#wobble)" fill="none" stroke="#27264a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="30" height="21" rx="2" fill="#fbf6ea"/><path d="M4 36h40l-3 4H7z" fill="#e3cfa6"/></g></svg>
+          <h3>macOS</h3><span class="hint">your system</span>
+        </header>
+        <ul class="dl-list">
+          <li><a class="dl" data-asset="pkg" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon green">.pkg</span><span class="what">Installer: agentd<small>universal · signed, notarized, installs /usr/local/bin/agentd</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="desk-zip" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon purple">.zip</span><span class="what">Desktop app<small>universal · signed and notarized</small></span><span class="size" data-size></span></a></li>
+        </ul>
+<pre class="snip" id="cmd-desk-mac"><button class="copy" type="button" data-copy="cmd-desk-mac">copy</button><span class="p">$ </span>sudo installer -pkg agentd_<span data-ver>&lt;version&gt;</span>_darwin_universal.pkg -target /
+<span class="p">$ </span>unzip agentd-desktop_<span data-ver>&lt;version&gt;</span>_darwin_universal.zip
+<span class="p">$ </span>./agentd-desktop</pre>
+        <p class="note" style="margin-top:16px">Install the agentd .pkg, then unzip the desktop app next to it (or anywhere on your PATH).</p>
+      </article>
+    </div>
+
+    <h3 class="dl-sub" id="download-cli">agentd only <small class="dl-sub-note">without the desktop app</small></h3>
+    <p class="note dl-lead">Just the daemon and the CLI: for servers, remote hosts you reach over SSH or the relay, or if you only use the Android app.</p>
     <div class="parcels">
       <article class="parcel rough reveal" data-os="linux">
         <span class="twine" aria-hidden="true"></span>
@@ -585,42 +642,6 @@
 <span class="c"># or double-click the .pkg</span></pre>
         <p class="note" style="margin-top:16px">From source (Go 1.27+, no cgo):</p>
 <pre class="snip" id="cmd-src"><button class="copy" type="button" data-copy="cmd-src">copy</button><span class="p">$ </span>go install github.com/digiogithub/agentd/cmd/agentd@latest</pre>
-      </article>
-    </div>
-
-    <h3 class="dl-sub" id="download-desktop">Desktop app</h3>
-    <div class="parcels">
-      <article class="parcel rough reveal" data-os="linux">
-        <span class="twine" aria-hidden="true"></span>
-        <svg class="pm-mini" aria-hidden="true"><use href="#postmark"/></svg>
-        <header>
-          <svg class="os-ic" viewBox="0 0 48 48" aria-hidden="true"><g filter="url(#wobble)" fill="none" stroke="#27264a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="38" height="30" rx="3" fill="#fbf6ea"/><path d="M12 18l6 5-6 5M22 30h12"/></g></svg>
-          <h3>Linux</h3>
-        </header>
-        <ul class="dl-list">
-          <li><a class="dl" data-asset="full-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>amd64 · agentd + desktop app</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="full-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>arm64 · agentd + desktop app</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="desk-tar-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>amd64 · desktop app only</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="desk-tar-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>arm64 · desktop app only</small></span><span class="size" data-size></span></a></li>
-        </ul>
-<pre class="snip" id="cmd-desk-linux"><button class="copy" type="button" data-copy="cmd-desk-linux">copy</button><span class="p">$ </span>sudo apt install ./agentd-full_<span data-ver>&lt;version&gt;</span>_amd64.deb
-<span class="p">$ </span>agentd-desktop</pre>
-        <p class="note" style="margin-top:16px">Needs a display with OpenGL. The Debian package installs agentd and the desktop app together, and replaces the CLI-only package.</p>
-      </article>
-
-      <article class="parcel rough reveal" data-os="macos">
-        <span class="twine" aria-hidden="true"></span>
-        <svg class="pm-mini" aria-hidden="true"><use href="#postmark"/></svg>
-        <header>
-          <svg class="os-ic" viewBox="0 0 48 48" aria-hidden="true"><g filter="url(#wobble)" fill="none" stroke="#27264a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="30" height="21" rx="2" fill="#fbf6ea"/><path d="M4 36h40l-3 4H7z" fill="#e3cfa6"/></g></svg>
-          <h3>macOS</h3>
-        </header>
-        <ul class="dl-list">
-          <li><a class="dl" data-asset="desk-zip" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon purple">.zip</span><span class="what">Bare binary<small>universal · signed and notarized</small></span><span class="size" data-size></span></a></li>
-        </ul>
-<pre class="snip" id="cmd-desk-mac"><button class="copy" type="button" data-copy="cmd-desk-mac">copy</button><span class="c"># unzip, then run (or move it somewhere on your PATH):</span>
-<span class="p">$ </span>unzip agentd-desktop_<span data-ver>&lt;version&gt;</span>_darwin_universal.zip
-<span class="p">$ </span>./agentd-desktop</pre>
       </article>
     </div>
 
