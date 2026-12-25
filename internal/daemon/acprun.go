@@ -132,6 +132,7 @@ func (s *Server) startACP(ctx context.Context, a proto.RunArgs, profile config.P
 	}
 	spec := session.Spec{Name: a.Name, Cwd: a.Cwd, Cmd: a.Cmd, Env: env, LogPath: logPath}
 	e := &entry{profile: profile, exitPub: make(chan struct{}), labels: labels}
+	e.selfDelivery.Store(a.Delivery == proto.DeliverySelf)
 	as, err := acpStart(spec, mergeEnv(base, env), s.Cfg.Run.LogMaxBytes(), s.acpHooks(e, a.Name), acpMCPServers(env))
 	s.mu.Lock()
 	delete(s.starting, a.Name)
@@ -211,6 +212,7 @@ func (s *Server) acpInfo(ctx context.Context, e *entry) proto.SessionInfo {
 		Name: a.Name(), State: a.State(), Pid: a.pid, Cwd: spec.Cwd, Cmd: spec.Cmd, Profile: e.profile.Name,
 		StartedAt: a.startedAt, LastOutput: a.LastOutput(), Labels: e.labelsCopy(), Tasks: e.taskSummary(),
 		Team: s.teamSessionInfo(a.Name()), Mode: proto.RunModeACP, ACP: a.info(),
+		Delivery: deliveryOf(e),
 	}
 	info.ACP.AdapterVersion = s.acpAdapterVersion(spec.Cmd)
 	if code, ok := a.ExitCode(); ok {

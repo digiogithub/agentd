@@ -458,6 +458,9 @@ type RunArgs struct {
 	// terminal), RunModeTerminal or RunModeACP (needs a profile acp_cmd and
 	// no Cmd; see FeatureACP).
 	Mode string `json:"mode,omitempty"`
+	// Delivery is DeliveryDaemon (default) or DeliverySelf: the session
+	// takes its mail itself and the daemon never delivers it (FeatureExternal).
+	Delivery string `json:"delivery,omitempty"`
 }
 
 // SessionInfo describes a session (result of run, element of ls).
@@ -506,10 +509,13 @@ type SessionInfo struct {
 	Tasks *TaskSummary `json:"tasks,omitempty"`
 	// Team is the session's team membership (nil when not joined).
 	Team *TeamSessionInfo `json:"team,omitempty"`
-	// Mode is RunModeACP for ACP sessions (omitted for terminal ones) and
-	// ACP their ACP details.
+	// Mode is RunModeACP for ACP sessions, RunModeExternal for external
+	// sessions (omitted for terminal ones) and ACP their ACP details.
 	Mode string   `json:"mode,omitempty"`
 	ACP  *ACPInfo `json:"acp,omitempty"`
+	// Delivery is DeliverySelf when the daemon does not deliver mail to the
+	// session (external sessions, session_delivery self); omitted otherwise.
+	Delivery string `json:"delivery,omitempty"`
 }
 
 // TurnRecord is one finished turn of a session (op turns, event

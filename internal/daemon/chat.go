@@ -62,8 +62,8 @@ type fileKeys struct {
 
 // chatFormat is the transcript format of a session's harness ("" = none).
 func chatFormat(e *entry) transcript.Format {
-	if e.isACP() {
-		return "" // its chat is the ACP stream
+	if e.isACP() || e.isExternal() {
+		return "" // its chat is the ACP stream; an external session has none
 	}
 	names := []string{e.profile.Name}
 	if sp := e.spec(); len(sp.Cmd) > 0 {
@@ -99,6 +99,9 @@ func (s *Server) chatOp(who caller, a proto.ChatArgs) (proto.ChatResult, error) 
 	e, err := s.lookup(a.Name)
 	if err != nil {
 		return proto.ChatResult{}, err
+	}
+	if e.isExternal() {
+		return proto.ChatResult{}, errExternalNoTerminal("chat", a.Name)
 	}
 	if e.isACP() {
 		res := proto.ChatResult{Name: a.Name, Source: proto.ChatSourceACP, Status: view.Status, Epoch: view.Epoch, Revision: view.Revision}

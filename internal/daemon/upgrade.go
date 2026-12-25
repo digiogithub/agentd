@@ -75,6 +75,11 @@ type handoffSession struct {
 	// ACP is set for an ACP session (acpupgrade.go); State then only names
 	// it and FD is -1.
 	ACP *handoffACP `json:"acp,omitempty"`
+	// External is set for an external session (external.go); State then
+	// only names it and FD is -1.
+	External *handoffExternal `json:"external,omitempty"`
+	// SelfDelivery: session_delivery self (the session takes its mail).
+	SelfDelivery bool `json:"self_delivery,omitempty"`
 }
 
 // upgradeOp answers op upgrade and schedules the handoff once the answer is
@@ -169,7 +174,7 @@ func (s *Server) upgrade(bin string) error {
 		}
 	}
 	for _, e := range entries {
-		if e.state() != session.StateRunning || e.isACP() {
+		if e.state() != session.StateRunning || e.isACP() || e.isExternal() {
 			continue // an ACP session has no input lock: its prompts are requests
 		}
 		u, err := inject.Lock(ctx, e.sess)
@@ -224,6 +229,10 @@ func (s *Server) upgrade(bin string) error {
 		if e.view != nil {
 			e.view.shutdown()
 		}
+		if e.isExternal() {
+			h.Sessions = append(h.Sessions, s.extHandoffEntry(e))
+			continue
+		}
 		if e.isACP() {
 			hs, err := s.acpHandoffEntry(e)
 			if err != nil {
@@ -262,7 +271,8 @@ func (s *Server) upgrade(bin string) error {
 
 // handoffEntry captures a registry entry.
 func (s *Server) handoffEntry(e *entry, st session.State, fd int) handoffSession {
-	hs := handoffSession{State: st, FD: fd, Profile: e.profile.Name, BaseCols: e.baseCols, BaseRows: e.baseRows, Restore: e.restore}
+	hs := handoffSession{State: st, FD: fd, Profile: e.profile.Name, BaseCols: e.baseCols, BaseRows: e.baseRows, Restore: e.restore,
+		SelfDelivery: e.selfDelivery.Load()}
 	e.mu.Lock()
 	hs.Labels = e.labels
 	hs.Tasks = slices.Clone(e.tasks.tasks)
@@ -470,6 +480,10 @@ func (s *Server) adoptListener(h *handoff) error {
 // adopted is logged and its descriptor closed (that agent gets SIGHUP).
 func (s *Server) restoreSessions(h *handoff) {
 	for _, hs := range h.Sessions {
+		if hs.External != nil {
+			s.adoptExternal(hs)
+			continue
+		}
 		if hs.ACP != nil {
 			if err := s.adoptACP(hs); err != nil {
 				s.Log.Error("upgrade: adopt failed; session lost", "session", hs.ACP.Spec.Name, "err", err)
@@ -493,6 +507,7 @@ func (s *Server) restoreSessions(h *handoff) {
 			exitPub: make(chan struct{}), labels: hs.Labels}
 		e.tasks = taskList{tasks: hs.Tasks, rev: hs.TasksRev}
 		e.turns.records = hs.Turns
+		e.selfDelivery.Store(hs.SelfDelivery)
 		e.view = newViewState(s, e, name)
 		e.view.att, e.view.turn = hs.Attention, hs.Turn
 		s.mu.Lock()

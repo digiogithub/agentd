@@ -152,6 +152,7 @@ func (s *Server) adoptACP(hs handoffSession) error {
 	name := h.Spec.Name
 	profile := s.Cfg.Profile(hs.Profile)
 	e := &entry{profile: profile, exitPub: make(chan struct{}), labels: hs.Labels, agentTasks: h.AgentTasks}
+	e.selfDelivery.Store(hs.SelfDelivery)
 	a, err := acpAdopt(h, s.Cfg.Run.LogMaxBytes(), s.acpHooks(e, name))
 	if err != nil {
 		for _, fd := range []int{h.StdinFD, h.StdoutFD, h.StderrFD} {

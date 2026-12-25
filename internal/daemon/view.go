@@ -122,6 +122,10 @@ func (v *viewState) shutdown() {
 // passes; it ends when the session exits (after a final refresh) or on stop.
 func (v *viewState) watch() {
 	defer close(v.done)
+	if v.e.ext != nil {
+		v.watchExternal()
+		return
+	}
 	if v.e.acp != nil {
 		v.watchACP()
 		return
@@ -165,6 +169,10 @@ func (v *viewState) refresh() time.Duration {
 }
 
 func (v *viewState) refreshLocked(now time.Time) {
+	if v.e.ext != nil {
+		v.refreshExternalLocked(now)
+		return
+	}
 	if v.e.acp != nil {
 		v.refreshACPLocked(now)
 		return
@@ -533,7 +541,7 @@ func (s *Server) viewOp(who caller, a proto.ViewArgs) (any, error) {
 	}
 	out := v.cur
 	var lines []screen.Line
-	if e.isACP() {
+	if e.isACP() || e.isExternal() {
 		all := v.acpLines
 		from := max(0, len(all)-limit)
 		if a.FromLine != nil {

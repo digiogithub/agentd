@@ -86,8 +86,8 @@ func (s *Server) saveLastSessions(entries []*entry) {
 	now := time.Now()
 	var saved []LastSession
 	for _, e := range entries {
-		if !s.wasRunning(e, now) {
-			continue
+		if e.isExternal() || !s.wasRunning(e, now) {
+			continue // agentd cannot start an external session again
 		}
 		saved = append(saved, s.lastSessionOf(e, now))
 	}

@@ -224,6 +224,23 @@ The daemon's `info` op reports per harness `acp_source` (`managed`, `path`, `npx
 ACP session records the adapter version it runs, and `agentd restore` starts that same version while it
 is installed.
 
+### External sessions (agents agentd did not start)
+
+A program you opened yourself (for example Pando in its own window) can join the
+mailbox as a peer: it registers its process, gets a session name and token, and
+reads its own inbox instead of having messages typed in. It leaves when the
+process ends. Programs do this through the socket API (`external_register`,
+see `docs/design/api/daemon-ops.md`); from a shell you can try it with:
+
+```sh
+agentd external register --name pando@webapp --harness pando   # registers this shell
+agentd send pando@webapp "hello"                                 # from anywhere
+agentd inbox                                                     # in the registered shell
+```
+
+An agent started by agentd that reads its own mail can stop agentd from typing it
+in with `agentd run ... --self-delivery` or `agentd delivery self`.
+
 ### Suggested prompts (ghost text)
 
 Claude Code, Codex and others draw a placeholder or a *suggested next prompt* in their input line

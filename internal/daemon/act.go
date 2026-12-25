@@ -225,6 +225,9 @@ func (s *Server) actOp(ctx context.Context, who caller, a proto.ActArgs) (res an
 		return nil, s.conflict(e, who, "act: epoch %q is not this daemon's (%q): the daemon restarted; take a fresh view", a.Epoch, s.epoch)
 	}
 
+	if e.isExternal() {
+		return nil, errExternalNoTerminal("act", a.Name)
+	}
 	if e.isACP() {
 		return s.actACP(ctx, e, who, a) // acpact.go
 	}

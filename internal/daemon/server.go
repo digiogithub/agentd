@@ -100,6 +100,7 @@ type Server struct {
 	// starting reserves names of sessions whose session.Start is in progress
 	// (see run); they are listed with state "starting" but not looked up.
 	starting     map[string]proto.SessionInfo
+	extRegs      []time.Time // external_register times (rate limit, external.go)
 	conns        map[net.Conn]struct{}
 	ln           net.Listener
 	closing      bool
@@ -536,10 +537,12 @@ func (s *Server) Done() <-chan struct{} { return s.done }
 
 // entry is one registered session plus its attached clients.
 type entry struct {
-	// Exactly one of sess (PTY session) and acp (ACP session, acpsession.go)
-	// is set; see entrykind.go for the helpers that serve both.
+	// Exactly one of sess (PTY session), acp (ACP session, acpsession.go)
+	// and ext (external session, external.go) is set; see entrykind.go for
+	// the helpers that serve all of them.
 	sess    *session.Session
 	acp     *acpSession
+	ext     *extSession
 	profile config.Profile
 	// baseCols/baseRows is the size the session started with (profile size
 	// unless run gave one); restore says whether the last client's detach
@@ -567,6 +570,10 @@ type entry struct {
 
 	exitedAt atomic.Int64 // unix nanos of the exit (watchExit); 0 while running
 	opKilled atomic.Bool  // a kill op signalled it: not restored after a stop
+	// selfDelivery: the session takes its mail itself (session_delivery
+	// self, run delivery self, always for external sessions): the delivery
+	// loop leaves its messages queued.
+	selfDelivery atomic.Bool
 }
 
 type attachClient struct {

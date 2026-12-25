@@ -429,6 +429,29 @@ a hook field `delivery.Loop.OnDelivered func(m mailbox.Message)` set by `Server.
 (delivery does not import daemon). Sessions publish nothing themselves; they only expose
 `Changed()`/`OutputGen()`.
 
+## 6b. External sessions and delivery mode (feature `external`)
+
+Added in agentd 0.27.0 for clients that are their own agent runtime (Pando opened by hand). Normative text: AGENTS.md
+"External sessions"; wire types `internal/proto/external.go`. Summary for client authors:
+
+| Op | Args | Result | Who |
+|---|---|---|---|
+| `external_register` | `{name?, exact?, pid, cwd?, harness?, labels?}` | `{name, token, epoch, pid, mode: "external", delivery: "self"}` | a human on the socket; `pid` = the caller or an ancestor |
+| `external_unregister` | `{name?}` | `{name}` | the external session itself, or a human naming it |
+| `external_status` | `{status: idle\|working\|waiting, reason?}` | `{status, revision}` | the external session itself |
+| `session_delivery` | `{name?, delivery: daemon\|self}` | `{name, delivery}` | a session for itself, a human for any |
+
+Client flow: check `info.features` contains `external`; call `external_register` with your own pid (`os.Getpid()`), keep the
+`token` in memory and send it as `auth.token` (with `auth.id` = the returned name) on every later request; processes you start
+resolve as the session by ancestry anyway. Then `subscribe {kinds: ["mail", "session"]}`: on `mail.queued` whose `session` is
+your name, `inbox` (marks the messages `delivered`), hand them to your agent as untrusted peer input when it is idle, `read`,
+and answer with `reply`. Call `inbox` once at start for what queued while you were away. Report `external_status` when your
+agent starts and ends a turn. When the stream ends with `bye` or a new `epoch` appears (daemon restarted), register again:
+the same name comes back if it is free, with a new token (an in-place upgrade keeps the token). The session leaves when your
+process exits; `external_unregister` leaves earlier. A harness started by agentd that reads its own inbox calls
+`session_delivery {delivery: "self"}` first (or is started with `run {delivery: "self"}`), so the daemon does not type the
+same messages in.
+
 ## 7. MCP: `agentd_view` for agents?
 
 **Recommendation: do not ship it by default; add it behind `[security] agent_view = false`**

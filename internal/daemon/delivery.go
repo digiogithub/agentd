@@ -15,7 +15,8 @@ func (s *Server) Lookup(name string) (delivery.Target, config.Profile, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.sessions[name]
-	if !ok {
+	if !ok || e.ext != nil || e.selfDelivery.Load() {
+		// External and self-delivery sessions take their mail themselves.
 		return nil, config.Profile{}, false
 	}
 	if e.acp != nil {

@@ -628,6 +628,46 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.teamRosterOp(who, a)
+	case proto.OpExternalRegister:
+		var a proto.ExternalRegisterArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.externalRegister(ctx, peer, who, a)
+	case proto.OpExternalUnregister:
+		var a proto.ExternalUnregisterArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.externalUnregister(who, a)
+	case proto.OpExternalStatus:
+		var a proto.ExternalStatusArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.externalStatus(who, a)
+	case proto.OpSessionDelivery:
+		var a proto.SessionDeliveryArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.sessionDelivery(who, a)
 	case "":
 		return nil, proto.Errorf(proto.CodeInvalid, "missing op")
 	default:
@@ -666,6 +706,11 @@ func (s *Server) run(ctx context.Context, a proto.RunArgs) (proto.SessionInfo, e
 // ACP session (acprun.go).
 func (s *Server) runWith(ctx context.Context, a proto.RunArgs, al acpLaunch) (proto.SessionInfo, error) {
 	autoName := a.Name == ""
+	switch a.Delivery {
+	case "", proto.DeliveryDaemon, proto.DeliverySelf:
+	default:
+		return proto.SessionInfo{}, proto.Errorf(proto.CodeInvalid, "run: delivery must be %q or %q, got %q", proto.DeliveryDaemon, proto.DeliverySelf, a.Delivery)
+	}
 	mode, err := s.runMode(a, al)
 	if err != nil {
 		return proto.SessionInfo{}, err
@@ -780,6 +825,7 @@ func (s *Server) runWith(ctx context.Context, a proto.RunArgs, al acpLaunch) (pr
 	}
 	e := &entry{sess: sess, profile: profile, baseCols: a.Cols, baseRows: a.Rows, restore: s.Cfg.Run.RestoreSize(),
 		exitPub: make(chan struct{}), labels: labels}
+	e.selfDelivery.Store(a.Delivery == proto.DeliverySelf)
 	e.view = newViewState(s, e, a.Name)
 	s.sessions[a.Name] = e
 	// session.created only for a session that really started (a failed start
@@ -800,6 +846,9 @@ func (s *Server) runWith(ctx context.Context, a proto.RunArgs, al acpLaunch) (pr
 }
 
 func (s *Server) info(ctx context.Context, e *entry) proto.SessionInfo {
+	if e.isExternal() {
+		return s.extInfo(ctx, e)
+	}
 	if e.isACP() {
 		return s.acpInfo(ctx, e)
 	}
@@ -819,6 +868,7 @@ func (s *Server) info(ctx context.Context, e *entry) proto.SessionInfo {
 		Labels:     e.labelsCopy(),
 		Tasks:      e.taskSummary(),
 		Team:       s.teamSessionInfo(sess.Name()),
+		Delivery:   deliveryOf(e),
 	}
 	if ps := sess.ProgramStatus(); ps.Reported {
 		info.Reported = true
@@ -958,6 +1008,9 @@ func (s *Server) dump(a proto.DumpArgs) (proto.DumpResult, error) {
 	e, err := s.lookup(a.Name)
 	if err != nil {
 		return proto.DumpResult{}, err
+	}
+	if e.isExternal() {
+		return proto.DumpResult{}, errExternalNoTerminal("dump", a.Name)
 	}
 	if e.isACP() {
 		return s.acpDump(e, a)

@@ -43,6 +43,9 @@ func (s *Server) handleAttach(conn net.Conn, codec *proto.Codec, req proto.Reque
 	if err == nil {
 		e, err = s.lookup(a.Name)
 	}
+	if err == nil && e.isExternal() {
+		err = errExternalNoTerminal("attach", a.Name)
+	}
 	if err == nil && e.isACP() {
 		err = errNoTerminal("attach", a.Name)
 	}

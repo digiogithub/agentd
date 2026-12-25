@@ -3,6 +3,8 @@
 package daemon
 
 import (
+	"fmt"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -26,4 +28,21 @@ func parentPID(pid int) (int, error) {
 		return 0, err
 	}
 	return int(kp.Eproc.Ppid), nil
+}
+
+// procStart returns a key of pid's start time (kern.proc.pid p_starttime):
+// with the pid it names one process, so a reused pid is told apart.
+func procStart(pid int) (string, error) {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return "", err
+	}
+	if int(kp.Proc.P_pid) != pid {
+		return "", unix.ESRCH
+	}
+	if kp.Proc.P_stat == 5 { // SZOMB
+		return "", unix.ESRCH
+	}
+	st := kp.Proc.P_starttime
+	return fmt.Sprintf("%d.%06d", st.Sec, st.Usec), nil
 }

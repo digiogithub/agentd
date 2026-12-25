@@ -58,6 +58,7 @@ func newRootCmd() *cobra.Command {
 		sendCmd(), askCmd(), inboxCmd(), readCmd(), replyCmd(), peersCmd(), aliasesCmd(), shutdownCmd(),
 		versionCmd(), mcpCmd(), whoamiCmd(), purgeCmd(), serveCmd(), hcCmd(), turnsCmd(),
 		claimCmd(), queueCmd(), relayCmd(), teamCmd(), leaseCmd(), taskCmd(), hooksCmd(), boardCmd(), noteCmd(), approvalCmd(), pushCmd(), restoreCmd(), acpCmd(),
+		externalCmd(), deliveryCmd(),
 	)
 	return root
 }
@@ -151,7 +152,7 @@ func daemonCmd() *cobra.Command {
 
 func runCmd() *cobra.Command {
 	var harness, name, profile, size, mode string
-	var useACP bool
+	var useACP, selfDelivery bool
 	var envs []string
 	var teamSpec proto.TeamJoinSpec
 	var teamChannels, teamCaps []string
@@ -217,6 +218,9 @@ terminal forces a terminal session.`,
 				Name: name, Target: target, Harness: harness, Cwd: cwd, Cmd: argv,
 				EnvBase: os.Environ(), Env: env, Profile: profile, Cols: cols, Rows: rows, Mode: mode,
 			}
+			if selfDelivery {
+				ra.Delivery = proto.DeliverySelf
+			}
 			if teamSpec.Team != "" || teamSpec.Group != "" || len(teamChannels) > 0 {
 				spec := teamSpec
 				spec.Channels, spec.Caps = splitList(teamChannels), splitList(teamCaps)
@@ -249,6 +253,7 @@ terminal forces a terminal session.`,
 	f.StringArrayVarP(&envs, "env", "e", nil, "extra environment variable KEY=VALUE (repeatable)")
 	f.BoolVar(&useACP, "acp", false, "start the harness as an ACP agent (no terminal; same as --mode acp)")
 	f.StringVar(&mode, "mode", "", "launch mode: terminal or acp (default: the profile's run_mode)")
+	f.BoolVar(&selfDelivery, "self-delivery", false, "agentd never types mail in: the agent reads its own inbox (see 'agentd delivery')")
 	teamJoinFlags(cmd, &teamSpec, &teamChannels, &teamCaps, true)
 	return cmd
 }

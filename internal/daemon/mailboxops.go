@@ -28,6 +28,9 @@ func (s *Server) typeText(who caller, a proto.TypeArgs) error {
 	if err != nil {
 		return err
 	}
+	if e.isExternal() {
+		return errExternalNoTerminal("type", a.Name)
+	}
 	if e.isACP() {
 		return errNoTerminal("type", a.Name)
 	}

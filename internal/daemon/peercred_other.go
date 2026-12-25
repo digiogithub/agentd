@@ -12,3 +12,5 @@ func peerCred(uintptr) (pid, uid int, err error) {
 }
 
 func parentPID(int) (int, error) { return 0, errNoPeerCred }
+
+func procStart(int) (string, error) { return "", errNoPeerCred }

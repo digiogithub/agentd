@@ -44,3 +44,26 @@ func parentPID(pid int) (int, error) {
 	}
 	return ppid, nil
 }
+
+// procStart returns a key of pid's start time (/proc/<pid>/stat field 22,
+// clock ticks since boot): with the pid it names one process, so a reused
+// pid is told apart.
+func procStart(pid int) (string, error) {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return "", err
+	}
+	i := bytes.LastIndexByte(b, ')')
+	if i < 0 {
+		return "", errors.New("malformed stat")
+	}
+	// Fields after the comm start at field 3 (state); starttime is field 22.
+	f := bytes.Fields(b[i+1:])
+	if len(f) < 20 {
+		return "", errors.New("malformed stat")
+	}
+	if f[0][0] == 'Z' || f[0][0] == 'X' {
+		return "", errors.New("process is a zombie")
+	}
+	return string(f[19]), nil
+}
