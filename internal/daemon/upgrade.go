@@ -206,6 +206,7 @@ func (s *Server) upgrade(bin string) error {
 		_ = ul.SetDeadline(time.Now()) // the accept loop ends; the socket stays bound
 	}
 	s.stopHC("daemon upgrade")
+	s.stopCheckpoint() // the checkpoint stays for the next daemon
 	s.stopNotify()
 	s.stopPush()
 	s.stopTeam()

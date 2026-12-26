@@ -68,6 +68,18 @@ func NewConn(conn net.Conn, auth *proto.Auth) *Client {
 	return &Client{conn: conn, codec: proto.NewCodec(conn), Auth: auth}
 }
 
+// NoAutostartEnv turns DialAuto's autostart off (CLI flag --no-autostart).
+const NoAutostartEnv = "AGENTD_NO_AUTOSTART"
+
+// NoAutostart reports whether NoAutostartEnv holds a true value.
+func NoAutostart() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(NoAutostartEnv))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 // AutoOptions configures DialAuto.
 type AutoOptions struct {
 	// Exe is the agentd binary to start; "" means os.Executable().
@@ -88,9 +100,16 @@ type AutoOptions struct {
 // Concurrent starters are fine: the daemon takes an exclusive lock before
 // binding, so extra daemons exit with "already running" and every caller just
 // waits for the winner to answer.
+//
+// With NoAutostartEnv set to a true value (1, true, yes) nothing is started:
+// DialAuto only dials (container supervisors that start the daemon themselves).
 func DialAuto(path string, opts AutoOptions) (*Client, error) {
-	if c, err := dialAndPing(path); err == nil {
+	c, err := dialAndPing(path)
+	if err == nil {
 		return c, nil
+	}
+	if NoAutostart() {
+		return nil, fmt.Errorf("agentd daemon is not running and autostart is off (%s): %v", NoAutostartEnv, err)
 	}
 	opts.SocketPath = path
 	if err := StartDaemon(opts); err != nil {

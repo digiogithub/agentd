@@ -140,12 +140,24 @@ func (s *Server) teamProjectOnRun(info proto.SessionInfo) {
 // teamProjectAutoJoin joins a remembered project's session once the link is
 // online (waits up to teamProjectWait).
 func (s *Server) teamProjectAutoJoin(name, dir string, p config.TeamProject) {
+	s.teamJoinWhenOnline(name, projectSpec(p), "auto join")
+}
+
+// teamJoinWhenOnline joins a running session to a team once the link is
+// online, retrying while the join fails for a cause that may pass (link not
+// online, not_ready, timeout) for up to teamProjectWait. A failure is logged
+// and told to the human as a local message from the session (what names the
+// step: "auto join", "rejoin after restore"). Run it in a goroutine.
+func (s *Server) teamJoinWhenOnline(name string, spec proto.TeamJoinSpec, what string) {
 	fail := func(cause string) {
-		s.Log.Warn("team: auto join failed", "session", name, "team", p.Team, "err", cause)
+		s.Log.Warn("team: "+what+" failed", "session", name, "team", spec.Team, "err", cause)
+		if s.Store == nil {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		m, err := s.Store.Send(ctx, mailbox.Message{Sender: name, Recipient: humanAddr(os.Getuid()),
-			Subject: "Team " + p.Team + ": auto join failed", Body: cause})
+			Subject: "Team " + spec.Team + ": " + what + " failed", Body: cause})
 		if err == nil {
 			s.publishMail(proto.EvMailQueued, m.ID, m.Sender, m.Recipient)
 		}
@@ -156,16 +168,17 @@ func (s *Server) teamProjectAutoJoin(name, dir string, p config.TeamProject) {
 		if e, err := s.lookup(name); err != nil || e.state() != "running" {
 			return // gone or exited: nothing to join
 		}
-		l, err := s.teamPick(p.Team)
+		l, err := s.teamPick(spec.Team)
 		if err != nil {
 			fail(err.Error())
 			return
 		}
 		if _, err = l.liveTunnel(); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), teamCallTimeout)
-			_, err = s.teamJoinOp(ctx, proto.TeamJoinArgs{Name: name, TeamJoinSpec: projectSpec(p)})
+			_, err = s.teamJoinOp(ctx, proto.TeamJoinArgs{Name: name, TeamJoinSpec: spec})
 			cancel()
 			if err == nil {
+				s.Log.Info("team: "+what, "session", name, "team", spec.Team)
 				return
 			}
 			if !isRetryableJoin(err) {
@@ -175,7 +188,7 @@ func (s *Server) teamProjectAutoJoin(name, dir string, p config.TeamProject) {
 		}
 		last = err
 		if time.Now().After(deadline) {
-			fail(fmt.Sprintf("team %s link is not online: %v", p.Team, last))
+			fail(fmt.Sprintf("team %s link is not online: %v", spec.Team, last))
 			return
 		}
 		time.Sleep(teamProjectPoll)

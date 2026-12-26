@@ -302,7 +302,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Key behaviours (normative)
 
 - **Paths**: socket `$XDG_RUNTIME_DIR/agentd/agentd.sock` (fallback `/tmp/agentd-$UID/`), state
-  `$XDG_STATE_HOME/agentd` (fallback `~/.local/state/agentd`): `mailbox.db`, `backlog.db` (backlog notes, 0600), `push/tokens.json` (FCM tokens, dir 0700, file 0600), `docs.json` (document store, 0600), `last-sessions.json` (sessions a daemon stop ended, 0600, see "Session restore"), `hc/core-id`, `api/devices.json` (device tokens, dir 0700, file 0600, `api/devices.lock`), `api/tls/{cert.pem,key.pem}` (self-signed gateway cert), `logs/<session>.log`,
+  `$XDG_STATE_HOME/agentd` (fallback `~/.local/state/agentd`): `mailbox.db`, `backlog.db` (backlog notes, 0600), `push/tokens.json` (FCM tokens, dir 0700, file 0600), `docs.json` (document store, 0600), `last-sessions.json` (sessions a daemon stop ended, 0600, see "Session restore"), `live-sessions.json` (running checkpoint of the same list, 0600, removed by a normal stop), `hc/core-id`, `api/devices.json` (device tokens, dir 0700, file 0600, `api/devices.lock`), `api/tls/{cert.pem,key.pem}` (self-signed gateway cert), `logs/<session>.log`,
   `daemon.log`, `relay/{host_key.json,devices.json,audit.log}` (dir 0700, files 0600), `team/joins.json` (joined sessions, 0600), `team/projects.json` (project team memory + open rejoin questions, 0600), `team/<name>/{link.json,roster.json,paused}` (hub link data, accepted roster chain head, pause flag; 0600) and `team/audit.log` (team audit trail, hash chain, 0600; hub state dir: `host_key.json`, `hub.db`, `audit.log`), `uploads/<session>/` (op `upload`; dirs 0700, files 0600). Managed ACP adapters (`agentd acp install`, `config.ACPAdaptersDir`): `$AGENTD_ACP_DIR`, else `$XDG_DATA_HOME/agentd/acp`, else `~/.local/share/agentd/acp` (`<harness>/<version>/` npm prefixes + `agentd-acp.json`, `<harness>/current` symlink, `<harness>/.lock`; dirs 0700). Config `~/.config/agentd/config.toml`. `AGENTD_SOCKET` env overrides the socket path
   (tests must use a temp socket + temp state dir via `AGENTD_STATE_DIR`).
 - **Daemon lock**: the daemon holds an exclusive `flock` on `<socketdir>/agentd.lock` for its whole
@@ -312,7 +312,8 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   (`os.SameFile`). The daemon `chdir`s to `/` at start (relative `AGENTD_*` path overrides are made
   absolute first). Client autostart tolerates concurrent starters (losers exit, everyone waits for
   ping) and starts the daemon without session-scoped `AGENTD_*` vars (path overrides are kept) and
-  without `CLAUDECODE*` / `CLAUDE_CODE_ENTRYPOINT`.
+  without `CLAUDECODE*` / `CLAUDE_CODE_ENTRYPOINT`. `AGENTD_NO_AUTOSTART=1` (or `true`/`yes`/`on`; global CLI flag `--no-autostart` sets it)
+  turns autostart off: `client.DialAuto` only dials and fails with "autostart is off" when no daemon answers.
 - **Accept loop**: accept errors never stop the daemon; transient ones (EMFILE, ENFILE,
   ECONNABORTED…) are retried with exponential backoff (5 ms → 1 s). Connections beyond `MaxConns`
   (default 1024) are closed on accept.
@@ -849,6 +850,24 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   --profile p -- ...` work) drops `--resume ID`, `--resume=ID`, `-r ID`, `--continue`, `-c` after the binary and appends
   `--resume ID`; codex inserts `resume ID` after the binary unless a `resume` subcommand is there; unknown harness or no id =
   the command as saved (`resumed: false`). `dry_run` changes nothing.
+  **Crash recovery** (`internal/daemon/livesessions.go`): while the daemon runs, `$STATE/live-sessions.json` (0600) holds what
+  `Shutdown` would save now (same entries and rules: `wasRunning`, no external sessions, `StoppedAt` zero). It is rewritten
+  only when its content changes, `liveDebounce` (2 s) after `session.started|exited|removed`, `session.labels` or any `team.*`
+  event, every `liveSweep` (30 s, the conversation id appears late and changes with `/clear` or `--resume`) and once more when
+  the stop window of a session killed by a signal ends (kept until then like `Shutdown` does; a `kill` op or a normal exit
+  drops it at the next write). Writes: temp file + fsync + rename + directory fsync (`writeLastSessions`, also used for
+  last-sessions.json). A normal stop stops the writer, saves last-sessions.json, then removes the checkpoint; an in-place
+  upgrade leaves it to the next daemon (which has a handoff and goes on writing it). A daemon that starts **without** a
+  handoff calls `RecoverLiveSessions` right after taking the lock: a checkpoint there means the previous daemon did not stop
+  cleanly (SIGKILL, OOM, node failure), so its entries (`stopped_at` = the checkpoint's mtime) are merged into
+  last-sessions.json (they win by name; older entries younger than 7 days stay), written and synced **before** the checkpoint
+  is removed, with one WARN `daemon did not stop cleanly; run 'agentd restore' ...`. A checkpoint that does not parse is renamed
+  `.bad` with a WARN (the start goes on, last-sessions.json untouched); an unreadable last-sessions.json is kept as `.bad`
+  before the merged file is written. Restored sessions leave last-sessions.json and enter the checkpoint as running, so nothing
+  is listed twice. **Team rejoin**: when `team_join` fails on restore only because the link is not ready (`not_ready`,
+  `timeout`), the entry gets a `warning` and the join is retried in the background (`teamJoinWhenOnline`, same loop as the
+  project auto join: up to 60 s; a final failure is a local message `Team <team>: rejoin after restore failed` from the
+  session to the human). `run --team` still refuses to start while the link is down.
 - **In-place upgrade** (op `upgrade`, `internal/daemon/upgrade.go`, `internal/session/handoff.go`, wire
   `internal/proto/upgrade.go`, CLI `agentd daemon upgrade [--binary PATH] [--wait 30s]`, systemd `ExecReload`; plan
   `docs/plans/agentd/daemon-upgrade_plan.md`): humans on the socket only (sessions and relay devices `forbidden`; relayGate

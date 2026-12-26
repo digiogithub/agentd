@@ -82,6 +82,7 @@ type Server struct {
 	// = managed adapters off; the daemon binary sets config.ACPAdaptersDir()).
 	ACPDir    string
 	restoreMu sync.Mutex
+	live      liveCheckpoint // livesessions.go (s.mu guards cancel/done)
 	// ConfigFile is the config.toml ops config_get / config_set read and
 	// rewrite ("" = Cfg.Path, else config.ConfigPath()); tests point it at a
 	// temp file.
@@ -329,6 +330,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.startTeam()
 	s.startNotify()
 	s.startPush()
+	s.startCheckpoint() // livesessions.go
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -464,7 +466,10 @@ func (s *Server) Shutdown() {
 		s.mu.Unlock()
 
 		// Before anything is stopped or closed: the sessions as they are now.
+		// The running checkpoint goes only once last-sessions.json is saved.
+		s.stopCheckpoint()
 		s.saveLastSessions(entries)
+		s.removeLive()
 
 		// The hc listener first: its connections are clients of this daemon.
 		s.stopHC("daemon shutdown")

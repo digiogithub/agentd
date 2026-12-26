@@ -96,6 +96,9 @@ func Main(ctx context.Context, opts Options) error {
 			log.Error("listen", "err", err)
 			return err
 		}
+		// With the daemon lock held: a checkpoint left by a daemon that did
+		// not stop cleanly becomes last-sessions.json (livesessions.go).
+		srv.RecoverLiveSessions()
 	}
 	store, err := mailbox.Open(dbPath)
 	if err != nil {

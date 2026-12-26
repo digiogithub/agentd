@@ -248,10 +248,18 @@ func writeLastSessions(path string, f LastSessionsFile) error {
 		_ = tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(path))
+	return nil
 }
 
 // ResumeCommand rewrites cmd so the harness continues conversation id.
@@ -374,7 +382,14 @@ func (s *Server) restoreOp(ctx context.Context, who caller, a proto.RestoreArgs)
 			ent.Started = true
 			if l.Team != nil {
 				if _, err := s.teamJoinOp(ctx, proto.TeamJoinArgs{Name: l.Name, TeamJoinSpec: *l.Team}); err != nil {
-					ent.Warning = joinWarn(ent.Warning, "started, but rejoining team "+l.Team.Team+" failed: "+err.Error())
+					if isRetryableJoin(err) {
+						// The hub link is not up yet (a daemon that just
+						// started): retry in the background.
+						go s.teamJoinWhenOnline(l.Name, *l.Team, "rejoin after restore")
+						ent.Warning = joinWarn(ent.Warning, "started; team "+l.Team.Team+" link is not online yet, rejoining in the background")
+					} else {
+						ent.Warning = joinWarn(ent.Warning, "started, but rejoining team "+l.Team.Team+" failed: "+err.Error())
+					}
 				}
 			}
 		}

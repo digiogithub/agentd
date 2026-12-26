@@ -63,3 +63,11 @@ func SetChatScanBoundForTest(d time.Duration) func() {
 	chatScanBound = d
 	return func() { chatScanBound = old }
 }
+
+// SetLiveTimingsForTest shortens the live-sessions checkpoint debounce and
+// sweep and returns the restore function. Not for parallel tests.
+func SetLiveTimingsForTest(debounce, sweep time.Duration) func() {
+	od, os := liveDebounce, liveSweep
+	liveDebounce, liveSweep = debounce, sweep
+	return func() { liveDebounce, liveSweep = od, os }
+}

@@ -53,6 +53,14 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	var noAutostart bool
+	root.PersistentFlags().BoolVar(&noAutostart, "no-autostart", false,
+		"never start the daemon; fail when it is not running (also "+client.NoAutostartEnv+"=1)")
+	root.PersistentPreRun = func(*cobra.Command, []string) {
+		if noAutostart {
+			_ = os.Setenv(client.NoAutostartEnv, "1")
+		}
+	}
 	root.AddCommand(
 		daemonCmd(), runCmd(), lsCmd(), attachCmd(), dumpCmd(), viewCmd(), chatCmd(), eventsCmd(), typeCmd(), actCmd(), killCmd(), rmCmd(),
 		sendCmd(), askCmd(), inboxCmd(), readCmd(), replyCmd(), peersCmd(), aliasesCmd(), shutdownCmd(),

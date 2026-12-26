@@ -485,6 +485,15 @@ other commands start as they were. Names that are already running are skipped, s
 failures stay for another try. A stop with no running sessions keeps the previous list (restarting twice in a row
 does not lose it); lists older than 7 days expire when the next stop saves its own.
 
+The list also survives a crash (SIGKILL, out of memory, a failed node): while it runs the daemon keeps the same
+list in `$STATE/live-sessions.json`, and the next daemon that starts finds it, moves it into
+`last-sessions.json` and logs `daemon did not stop cleanly; run 'agentd restore' ...`. Sessions you ended with
+`agentd kill`, or that exited by themselves, do not come back. A team join that fails on restore because the
+hub link is not up yet is retried in the background for a minute.
+
+Scripts and container supervisors that start the daemon themselves can turn the CLI's autostart off with
+`agentd --no-autostart ...` or `AGENTD_NO_AUTOSTART=1`: the command then fails when no daemon answers.
+
 ## Migrating from zellij/tmux scripts
 
 See [docs/migration-from-zellij-tmux.md](docs/migration-from-zellij-tmux.md).
