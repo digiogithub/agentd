@@ -156,7 +156,12 @@ func (v *View) terminalTab(c *ui.Context, t *kit.Tokens, s backend.Session, view
 		ts.term.SetTheme(light, dark)
 	}
 	control := !ts.observe
-	ui.Column(c).Grow(1).MinHeight(0).Background(t.TerminalBg).Padding(10, 12).AlignItems(ui.Stretch).Children(func() {
+	area := ui.Column(c).Grow(1).MinHeight(0).Background(t.TerminalBg).Padding(10, 12).AlignItems(ui.Stretch)
+	if acc := app.AccountOf(s); acc != nil {
+		// The account colour frames the terminal (AGED-US-0088).
+		area.Border(2, app.AccountColor(acc).Alpha(0.75))
+	}
+	area.Children(func() {
 		switch {
 		case ts.libErr != "":
 			ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {

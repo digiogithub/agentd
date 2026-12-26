@@ -260,6 +260,15 @@ func (f *Fake) seed(now time.Time) {
 		agentdSess("vps-hetzner", "claude@infra", "exited", "Terraform plan sin cambios.", false, ago(3*time.Hour), infraView, 1),
 		agentdSess(RelayHost.ID, "claude@landing", "idle", "Hecho: la cabecera usa 24 px a cada lado.", false, ago(2*time.Hour), landingView, 4),
 	}
+	// Accounts (harness profiles): two sessions under "trabajo" (configured
+	// label and colour), one under "personal" (derived colour), the rest
+	// unknown.
+	trabajo := func() *proto.SessionAccount {
+		return &proto.SessionAccount{ID: "trabajo", Label: "Trabajo", Color: "#E67E22", Source: proto.AccountSourceEnv}
+	}
+	f.sessions[0].s.Info.Account = trabajo()
+	f.sessions[4].s.Info.Account = trabajo()
+	f.sessions[2].s.Info.Account = &proto.SessionAccount{ID: "personal", Source: proto.AccountSourceDir}
 	f.sessions[0].reply = "● Bash(go test ./internal/... -race)\n  ⎿ ok internal/session 3.912s\n  ok internal/daemon 8.104s"
 	f.sessions[1].reply = "De acuerdo. Dejo la migración para el despliegue y lo documento en MIGRATIONS.md."
 

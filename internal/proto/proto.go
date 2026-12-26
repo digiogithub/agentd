@@ -498,6 +498,9 @@ type SessionInfo struct {
 	// turn of the agent). Labels are the session's key=value tags.
 	Turn   uint64            `json:"turn,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`
+	// Account is the account (harness profile) the session runs under, nil
+	// when unknown (see SessionAccount).
+	Account *SessionAccount `json:"account,omitempty"`
 	// Program* are the program's own OSC 7501 status reports (the root
 	// record, nil when never sent or cleared; the other records by id) and
 	// whether it ever reported. A reported root state overrides Status.
@@ -1017,6 +1020,7 @@ const (
 	EvMailRead         = "mail.read"
 	EvMailClaimed      = "mail.claimed"
 	EvSessionLabels    = "session.labels"
+	EvSessionAccount   = "session.account"
 	EvDocChanged       = "doc.changed"
 	EvStatusReported   = "status.reported"
 	EvTurnCompleted    = "turn.completed"

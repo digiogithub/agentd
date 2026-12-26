@@ -71,3 +71,11 @@ func SetLiveTimingsForTest(debounce, sweep time.Duration) func() {
 	liveDebounce, liveSweep = debounce, sweep
 	return func() { liveDebounce, liveSweep = od, os }
 }
+
+// SetAccountTimingsForTest shortens the account refresh after a start and
+// the sweep, and returns the restore function. Not for parallel tests.
+func SetAccountTimingsForTest(late, sweep time.Duration) func() {
+	ol, os := accountLate, accountSweep
+	accountLate, accountSweep = late, sweep
+	return func() { accountLate, accountSweep = ol, os }
+}

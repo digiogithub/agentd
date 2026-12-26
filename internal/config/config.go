@@ -254,6 +254,9 @@ type Config struct {
 	// Team is [team.<name>]: per-team daemon settings (team.go).
 	Team map[string]TeamConfig `toml:"team"`
 
+	// Accounts is [accounts]: session account detection (accounts.go).
+	Accounts AccountsConfig `toml:"accounts"`
+
 	// Path is the file the config was loaded from ("" for defaults).
 	Path string `toml:"-"`
 	// Loaded reports whether the file existed.
@@ -543,6 +546,9 @@ func (c *Config) init() error {
 		return err
 	}
 	if err := c.Herdr.validate(); err != nil {
+		return err
+	}
+	if err := c.Accounts.validate(); err != nil {
 		return err
 	}
 	if err := c.Relay.validate(); err != nil {

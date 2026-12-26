@@ -330,7 +330,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.startTeam()
 	s.startNotify()
 	s.startPush()
-	s.startCheckpoint() // livesessions.go
+	s.startCheckpoint()  // livesessions.go
+	s.startAccounts(ctx) // account.go
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -579,6 +580,11 @@ type entry struct {
 	// self, run delivery self, always for external sessions): the delivery
 	// loop leaves its messages queued.
 	selfDelivery atomic.Bool
+
+	// account is the session's account (account.go); accountDone once it
+	// was computed.
+	account     atomic.Pointer[proto.SessionAccount]
+	accountDone atomic.Bool
 }
 
 type attachClient struct {

@@ -42,8 +42,11 @@ const (
 
 // View is the area state (UI thread only).
 type View struct {
-	a         *app.Context
-	filter    int
+	a      *app.Context
+	filter int
+	// account is the account filter (an account id, "" = every account;
+	// view state only).
+	account   string
 	searching bool
 	query     string
 	busy      map[string]bool
@@ -69,8 +72,18 @@ func New(a *app.Context) *View {
 		aliases: map[string][]proto.AliasInfo{}, loading: map[string]bool{}, sel: broadcast{picked: map[string]bool{}, next: -1}}
 }
 
-// byProject reports whether the list is grouped by project.
-func (v *View) byProject() bool { return v.a.Prefs.Get().AgentsGroup != app.GroupState }
+// groupMode is the list's grouping: app.GroupProject (default),
+// app.GroupState or app.GroupAccount.
+func (v *View) groupMode() string {
+	switch g := v.a.Prefs.Get().AgentsGroup; g {
+	case app.GroupState, app.GroupAccount:
+		return g
+	}
+	return app.GroupProject
+}
+
+// groupModes are the values of the grouping toggle, in its order.
+var groupModes = []string{app.GroupProject, app.GroupState, app.GroupAccount}
 
 func (v *View) loadAliases(hostID string) {
 	if _, ok := v.aliases[hostID]; ok || v.loading[hostID] || v.a.Backend == nil {
@@ -193,10 +206,19 @@ func (v *View) inbox(c *ui.Context, t *kit.Tokens, open string) {
 	a := v.a
 	var visible []entry
 	q := strings.ToLower(strings.TrimSpace(v.query))
+	accounts := listAccounts(a.Live.Sessions, q)
+	if len(accounts) < 2 || !hasAccount(accounts, v.account) {
+		v.account = "" // the filter went away with its chips
+	}
 	streams := 0
 	for _, s := range a.Live.Sessions {
 		if q != "" && !strings.Contains(strings.ToLower(app.SessionTitle(s)), q) {
 			continue
+		}
+		if v.account != "" {
+			if acc := app.AccountOf(s); acc == nil || acc.ID != v.account {
+				continue
+			}
 		}
 		var view *proto.View
 		if s.Source == backend.SourceAgentd && s.Status == "waiting" && streams < MaxInlineViews {
@@ -266,14 +288,13 @@ func (v *View) inbox(c *ui.Context, t *kit.Tokens, open string) {
 			kit.Input(c.Key("query"), &v.query, "Buscar sesión", false).Label("Buscar sesión").AutoFocus()
 		}
 		sel := 0
-		if !v.byProject() {
-			sel = 1
-		}
-		if kit.Segmented(c.Key("group"), &sel, []string{"Proyecto", "Estado"}, nil) {
-			mode := app.GroupProject
-			if sel == 1 {
-				mode = app.GroupState
+		for i, m := range groupModes {
+			if m == v.groupMode() {
+				sel = i
 			}
+		}
+		if kit.Segmented(c.Key("group"), &sel, []string{"Proyecto", "Estado", "Perfil"}, nil) {
+			mode := groupModes[sel]
 			_ = a.Prefs.Update(func(s *app.Settings) { s.AgentsGroup = mode })
 		}
 		ui.Row(c).Gap(8).Wrap().GapY(8).Children(func() {
@@ -283,6 +304,7 @@ func (v *View) inbox(c *ui.Context, t *kit.Tokens, open string) {
 				}
 			}
 		})
+		v.accountChips(c, t, accounts)
 		if v.sel.on {
 			v.pickBar(c, t, shown)
 		}
@@ -299,8 +321,12 @@ func (v *View) inbox(c *ui.Context, t *kit.Tokens, open string) {
 		kit.EmptyState(c, "", "", msg)
 		return
 	}
-	if v.byProject() {
+	switch v.groupMode() {
+	case app.GroupProject:
 		v.projects(c, t, visible, show, open)
+		return
+	case app.GroupAccount:
+		v.accountGroups(c, t, visible, show, open)
 		return
 	}
 	ui.Scroll(c.Key("list")).Grow(1).MinHeight(0).Padding(4, 16, 24, 16).Gap(10).Children(func() {
@@ -342,7 +368,14 @@ func (v *View) projects(c *ui.Context, t *kit.Tokens, visible []entry, show func
 			v.loadAliases(e.s.HostID)
 		}
 	}
-	groups := buildGroups(shown, hosts)
+	v.groupList(c, t, buildGroups(shown, hosts), open)
+}
+
+// groupList renders groups of the Proyecto and Perfil groupings: a header
+// per group (icon or account dot, label, waiting count, host and size, + for
+// project groups) and its cards.
+func (v *View) groupList(c *ui.Context, t *kit.Tokens, groups []*projGroup, open string) {
+	a := v.a
 	multiHost := len(a.Live.Hosts) > 1
 	ui.Scroll(c.Key("list")).Grow(1).MinHeight(0).Padding(4, 16, 24, 16).Gap(10).Children(func() {
 		for _, g := range groups {
@@ -350,7 +383,14 @@ func (v *View) projects(c *ui.Context, t *kit.Tokens, visible []entry, show func
 			ui.Row(gc).Gap(8).AlignItems(ui.Center).Padding(8, 4, 0, 4).Children(func() {
 				ui.Column(gc).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(gc).Gap(8).AlignItems(ui.Center).Children(func() {
-						kit.Icon(gc, kit.IconFolder).FontSize(14).TextColor(t.Muted)
+						switch {
+						case g.account != nil:
+							ui.Box(gc).Size(10, 10).Radius(5).Background(app.AccountColor(g.account))
+						case g.accountGroup:
+							ui.Box(gc).Size(10, 10).Radius(5).Border(1, t.Muted)
+						default:
+							kit.Icon(gc, kit.IconFolder).FontSize(14).TextColor(t.Muted)
+						}
 						ui.Text(gc, g.label).FontSize(14).FontWeight(600).SingleLine().Ellipsis("…")
 						if g.waiting > 0 {
 							kit.Pill(gc, itoa(g.waiting), t.OnWaiting, t.Waiting)
@@ -362,7 +402,7 @@ func (v *View) projects(c *ui.Context, t *kit.Tokens, visible []entry, show func
 					}
 					ui.Text(gc, sub).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 				})
-				if a.Live.Allows(g.host, backend.CapLaunch) && kit.IconButton(gc.Key("add"), kit.IconPlus, "Nueva sesión en "+g.label).Clicked() {
+				if !g.accountGroup && a.Live.Allows(g.host, backend.CapLaunch) && kit.IconButton(gc.Key("add"), kit.IconPlus, "Nueva sesión en "+g.label).Clicked() {
 					p := "/new/" + url.PathEscape(g.host)
 					if g.newArg != "" {
 						p += "?project=" + url.QueryEscape(g.newArg)
@@ -434,6 +474,7 @@ func (v *View) card(c *ui.Context, t *kit.Tokens, e entry, selected bool) {
 			border = t.WaitingBorder
 		}
 		kit.Card(c, border, func() {
+			accountStripe(c, s)
 			v.head(c, t, s, v.subtitle(s), "Permiso", t.Waiting, t.WaitingBg)
 			kit.CodeBox(c, view.Dialog.Question)
 			ui.Row(c).Gap(8).Children(func() {
@@ -460,6 +501,7 @@ func (v *View) card(c *ui.Context, t *kit.Tokens, e entry, selected bool) {
 				b.Background(t.Raised)
 			}
 			b.Children(func() {
+				accountStripe(c, s)
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					kit.Avatar(c, app.AvatarLetter(s), "", t.Accent, t.AccentBg)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
@@ -542,6 +584,7 @@ func (v *View) row(c *ui.Context, t *kit.Tokens, s backend.Session, border ui.Co
 			b.Background(t.Raised)
 		}
 		b.Children(func() {
+			accountStripe(c, s)
 			switch {
 			case mux:
 				kit.Avatar(c, "", kit.IconTerminal, t.Secondary, t.Raised)
@@ -598,12 +641,15 @@ func (v *View) answer(s backend.Session, view *proto.View, o *proto.ViewOption) 
 // sessionTitle is a row's session name with an `ACP` tag for ACP sessions
 // (launched over the Agent Client Protocol: chat only, no terminal).
 func sessionTitle(c *ui.Context, t *kit.Tokens, s backend.Session) {
-	if !s.ACP() {
+	if !s.ACP() && app.AccountOf(s) == nil {
 		ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…")
 		return
 	}
 	ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Text(c, app.SessionTitle(s)).FontSize(15).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		kit.Pill(c, "ACP", t.Accent, t.AccentBg).Tooltip("Lanzado por ACP: solo chat, sin terminal")
+		if s.ACP() {
+			kit.Pill(c, "ACP", t.Accent, t.AccentBg).Tooltip("Lanzado por ACP: solo chat, sin terminal")
+		}
+		app.AccountChip(c, s)
 	})
 }

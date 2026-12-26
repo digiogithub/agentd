@@ -412,6 +412,14 @@ func (m *hostMon) apply(ev proto.Event) (changed, reload, preview, bye bool) {
 				m.sessions[ev.Session] = si
 			}
 		}
+	case proto.EvSessionAccount:
+		if known {
+			var d proto.AccountData
+			if json.Unmarshal(ev.Data, &d) == nil {
+				si.Account = d.Account
+				m.sessions[ev.Session] = si
+			}
+		}
 	default:
 		return false, false, false, false
 	}

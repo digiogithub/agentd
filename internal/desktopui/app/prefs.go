@@ -44,7 +44,7 @@ type Settings struct {
 	OrbY     int    `json:"orb_y,omitempty"`
 	Muted    []Mute `json:"muted,omitempty"`
 	// AgentsGroup is how the agents list groups sessions: GroupProject
-	// (default) or GroupState.
+	// (default), GroupState or GroupAccount.
 	AgentsGroup string `json:"agents_group,omitempty"`
 	// PanelView is the Panel's view: PanelByAgent ("" = default),
 	// PanelBoard or PanelTeam.
@@ -194,6 +194,7 @@ func (s Settings) ChatLineScale() float32 {
 const (
 	GroupProject = "project"
 	GroupState   = "state"
+	GroupAccount = "account" // host + session account (harness profile)
 )
 
 // Values of Settings.PanelView.

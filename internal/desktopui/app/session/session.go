@@ -214,13 +214,22 @@ func (v *View) header(c *ui.Context, t *kit.Tokens, s backend.Session, view *pro
 			parts = append(parts, acpLabel(s))
 		}
 	}
-	ui.Column(c).Shrink(0).Padding(14, 20, 10, 16).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(t.Divider).Children(func() {
+	hdr := ui.Column(c).Shrink(0).Padding(14, 20, 10, 16).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(t.Divider)
+	if acc := app.AccountOf(s); acc != nil {
+		// A subtle tint of the account colour: which profile this agent runs
+		// under, at a glance.
+		hdr.Background(app.AccountColor(acc).Alpha(0.08))
+	}
+	hdr.Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			if back != nil && kit.IconButton(c, kit.IconBack, "Volver").Clicked() {
 				back()
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, app.SessionTitle(s)).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Level(1)
+				ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, app.SessionTitle(s)).FontSize(16).FontWeight(600).SingleLine().Ellipsis("…").Level(1).Shrink(1).MinWidth(0)
+					app.AccountChip(c, s)
+				})
 				ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(t.Muted).SingleLine().Ellipsis("…")
 			})
 			kit.StatusPill(c, status)

@@ -154,6 +154,21 @@ mailbox questions + team asks it raised waiting for my decision as owner; hidden
 A desktop notification of a new question of an agent (or its owner ask) opens this screen (`Notifier.sendAgent`);
 blocked tasks and reviews still open the Panel. The Panel is unchanged. Plan `docs/plans/agentd/plans/agent-asks-screen_plan.md`.
 
+## Session account (AGED-US-0088)
+
+The daemon reports which account (harness profile: a cma profile, a `CLAUDE_CONFIG_DIR`, ...) each agentd session runs
+under (`SessionInfo.Account`, kept fresh by `core` on `session.account`). The UI shows it with `app.AccountOf/Name/Color/Chip`
+(`app/account.go`) and `kit.AccountColor`/`AccountChip`/`AccountStripe` (`kit/account.go`):
+
+- Agentes list: a 4 px stripe in the account colour on the left edge of every card and a chip with the name (Label, else ID)
+  beside the title. Grouping `Proyecto | Estado | Perfil` (`GroupAccount`, persisted): host + account, `Sin perfil` last.
+  With two or more accounts listed, filter chips `Todos los perfiles` and `<name> · N` (view state only).
+- Session view: the chip next to the name and a subtle tint of the colour on the header; the Terminal tab gets a 2 px
+  border in the colour.
+- Colour: `Account.Color` (`#RRGGBB`) when set, else a hash of the id into 8 hues that read on dark and light themes;
+  the same id has the same colour everywhere. The chip always carries text.
+- Fake backend: `claude@webapp`, `claude@docs` = `trabajo` (Trabajo, `#E67E22`); `pando@agentd` = `personal`.
+
 ## Chat composer, images, colour schemes, Preguntas window
 
 - Composer (`app/session/chat.go`): Enter sends, Ctrl/Cmd+Enter breaks the line; same in the broadcast composer. Drafts live in `app.Context.Drafts` per host+session (memory) and survive navigation.

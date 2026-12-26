@@ -313,7 +313,7 @@ var knownKinds = []string{
 	proto.EvSessionCreated, proto.EvSessionStarted, proto.EvSessionExited, proto.EvSessionRemoved,
 	proto.EvStatusChanged, proto.EvViewChanged, proto.EvInputChanged, proto.EvAttentionChanged,
 	proto.EvMailQueued, proto.EvMailDelivered, proto.EvMailRead, proto.EvMailClaimed,
-	proto.EvSessionLabels, proto.EvSessionDelivery, proto.EvDocChanged, proto.EvStatusReported, proto.EvTurnCompleted,
+	proto.EvSessionLabels, proto.EvSessionAccount, proto.EvSessionDelivery, proto.EvDocChanged, proto.EvStatusReported, proto.EvTurnCompleted,
 	proto.EvTaskChanged, proto.EvNoteChanged, proto.EvTeamStatus, proto.EvTeamRoster,
 	proto.EvTeamOutbox, proto.EvTeamLoop, proto.EvTeamBoard, proto.EvTeamAsk, proto.EvTeamLease, proto.EvTeamGroup,
 	proto.EvTeamPending, proto.EvApprovalChanged,

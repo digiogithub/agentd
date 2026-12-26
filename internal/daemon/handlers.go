@@ -846,6 +846,12 @@ func (s *Server) runWith(ctx context.Context, a proto.RunArgs, al acpLaunch) (pr
 }
 
 func (s *Server) info(ctx context.Context, e *entry) proto.SessionInfo {
+	info := s.infoOf(ctx, e)
+	info.Account = s.accountOf(e)
+	return info
+}
+
+func (s *Server) infoOf(ctx context.Context, e *entry) proto.SessionInfo {
 	if e.isExternal() {
 		return s.extInfo(ctx, e)
 	}

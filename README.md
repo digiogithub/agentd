@@ -224,6 +224,23 @@ The daemon's `info` op reports per harness `acp_source` (`managed`, `path`, `npx
 ACP session records the adapter version it runs, and `agentd restore` starts that same version while it
 is installed.
 
+### Which account an agent runs under
+
+When you run the same harness under several accounts (for example cma profiles, or another
+`CLAUDE_CONFIG_DIR` / `CODEX_HOME`), agentd tells them apart and the apps paint each agent with the
+account's colour and name. Detection is automatic: the `agentd.account` label, then `CMA_ACTIVE_PROFILE`
+or `AGENTD_ACCOUNT` in the agent's process environment, then the config dir (`~/.claude-work`,
+`.../profiles/work`), then a `--profile X` flag. Name and colour per account:
+
+```toml
+[accounts.work]
+match = ["trabajo"]          # detected ids or config dir globs
+label = "Work"
+color = "#E67E22"
+```
+
+Set it by hand with `agentd label SESSION agentd.account=work`. `agentd ls --json` shows `account`.
+
 ### External sessions (agents agentd did not start)
 
 A program you opened yourself (for example Pando in its own window) can join the

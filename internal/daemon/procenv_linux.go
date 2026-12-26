@@ -36,9 +36,15 @@ func procEnvValue(pid int, key string) string {
 // most max of them (parents read from /proc/*/stat). Best effort: a process
 // that cannot be read is left out.
 func descendants(pid, max int) []int {
+	return descendantsIn(procChildren(), pid, max)
+}
+
+// procChildren maps every readable process to its children (one /proc scan,
+// shared by the callers that walk several trees).
+func procChildren() map[int][]int {
 	ents, err := os.ReadDir("/proc")
 	if err != nil {
-		return []int{pid}
+		return nil
 	}
 	children := map[int][]int{}
 	for _, d := range ents {
@@ -50,6 +56,11 @@ func descendants(pid, max int) []int {
 			children[pp] = append(children[pp], p)
 		}
 	}
+	return children
+}
+
+// descendantsIn is descendants over a procChildren map.
+func descendantsIn(children map[int][]int, pid, max int) []int {
 	out := []int{pid}
 	for i := 0; i < len(out) && len(out) < max; i++ {
 		for _, c := range children[out[i]] {
@@ -57,6 +68,32 @@ func descendants(pid, max int) []int {
 				break
 			}
 			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// procEnvValues returns the values of the listed variables that process pid
+// started with (unset, empty and unreadable ones are left out). Only those
+// names are kept: nothing else of the environment leaves this function.
+func procEnvValues(pid int, keys []string) map[string]string {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	if err != nil {
+		return nil
+	}
+	var out map[string]string
+	for kv := range bytes.SplitSeq(b, []byte{0}) {
+		k, v, ok := bytes.Cut(kv, []byte{'='})
+		if !ok || len(v) == 0 {
+			continue
+		}
+		for _, want := range keys {
+			if string(k) == want {
+				if out == nil {
+					out = map[string]string{}
+				}
+				out[want] = string(v)
+			}
 		}
 	}
 	return out

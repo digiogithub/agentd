@@ -30,6 +30,10 @@ type projGroup struct {
 	entries []entry
 	waiting int
 	updated time.Time
+	// accountGroup marks a group of the Perfil grouping; account is its
+	// account (nil = Sin perfil).
+	accountGroup bool
+	account      *proto.SessionAccount
 }
 
 // hostInfo is what the grouping needs of a host.

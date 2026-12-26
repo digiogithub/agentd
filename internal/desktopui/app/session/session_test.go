@@ -519,3 +519,12 @@ func TestHiddenTail(t *testing.T) {
 		t.Error("ToolItem kinds")
 	}
 }
+
+func TestHeaderShowsAccountChip(t *testing.T) {
+	e := apptest.New(t, "/agents/s/estudio/agentd/claude@docs", 900, 900)
+	e.Has("claude@docs", "Trabajo")
+	e2 := apptest.New(t, "/agents/s/vps-hetzner/agentd/codex@api", 900, 900)
+	if e2.UI.HasText("Trabajo") || e2.UI.HasText("personal") {
+		t.Errorf("account chip on a session without account")
+	}
+}

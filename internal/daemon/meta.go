@@ -114,6 +114,9 @@ func (s *Server) label(who caller, a proto.LabelArgs) (proto.LabelResult, error)
 		s.publish(proto.EvSessionLabels, a.Name, proto.LabelsData{Labels: maps.Clone(next)})
 	}
 	e.mu.Unlock()
+	if changed {
+		s.refreshAccount(e, nil) // account.go: the agentd.account label wins
+	}
 	return proto.LabelResult{Labels: out}, nil
 }
 
