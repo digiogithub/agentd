@@ -2,6 +2,7 @@
 # (.github/workflows, docs/release.md); this file is for local work.
 #
 #   make                 build/agentd (the CLI + daemon; never links MyGo)
+#   make watch           build/agentd-watch (subscriptions service, shipped with agentd)
 #   make relay           build/agentd-relay (self-hosted relay server)
 #   make hub             build/agentd-hub (self-hosted team hub)
 #   make test            go test -race ./...
@@ -43,12 +44,17 @@ HOST_NATIVES           := $(shell $(GO) env GOOS 2>/dev/null)-$(shell $(GO) env 
 
 .DEFAULT_GOAL := build
 
-.PHONY: build relay hub test vet fmt desktop desktop-run-fake desktop-natives desktop-natives-host desktop-natives-clean deb deb-servers images chart $(addprefix desktop-natives-,$(NATIVES_TARGETS)) clean help
+.PHONY: build watch relay hub test vet fmt desktop desktop-run-fake desktop-natives desktop-natives-host desktop-natives-clean deb deb-servers images chart $(addprefix desktop-natives-,$(NATIVES_TARGETS)) clean help
 
 ## Build the agentd CLI + daemon into build/agentd (default target)
 build:
 	@mkdir -p $(BUILD_DIR)
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/agentd ./cmd/agentd
+
+## Build the subscriptions service into build/agentd-watch
+watch:
+	@mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/agentd-watch ./cmd/agentd-watch
 
 ## Build the self-hosted relay server into build/agentd-relay
 relay:
@@ -106,12 +112,12 @@ desktop-natives-clean:
 clean:
 	rm -rf $(BUILD_DIR)
 
-## Build dist/agentd_<VERSION>_<arch>.deb with the CLI, the daemon (systemd user unit) and the
+## Build dist/agentd_<VERSION>_<arch>.deb with the CLI, the daemon, agentd-watch (systemd user units) and the
 ## desktop app (agentd-desktop + .desktop entry + icon); packaging/nfpm-full.yaml, host arch only
 DEB_ARCH     := $(shell $(GO) env GOARCH 2>/dev/null)
 NFPM_VERSION ?= v2.48.0
 NFPM         ?= $(shell $(GO) env GOPATH 2>/dev/null)/bin/nfpm
-deb: build desktop
+deb: build watch desktop
 	@test -x "$(NFPM)" || $(GO) install github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION)
 	@mkdir -p dist
 	VERSION=$(VERSION) GOARCH=$(DEB_ARCH) "$(NFPM)" package --packager deb --config packaging/nfpm-full.yaml --target dist/agentd_$(VERSION)_$(DEB_ARCH).deb

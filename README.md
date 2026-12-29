@@ -258,6 +258,37 @@ agentd inbox                                                     # in the regist
 An agent started by agentd that reads its own mail can stop agentd from typing it
 in with `agentd run ... --self-delivery` or `agentd delivery self`.
 
+### Subscriptions: stop agents from polling
+
+`agentd-watch`, installed with agentd, reads data sources by software and leaves a message in an agent's
+mailbox only when something matches. No tokens are spent while nothing happens.
+
+```sh
+systemctl --user enable --now agentd-watch      # or: agentd-watch serve
+
+# a remote log, followed over SSH
+agentd watch source add api-log --stream -- ssh web1 tail -n0 -F /var/log/api.log
+agentd watch add api-log --session claude@webapp --match 'ERROR|panic'
+
+# a check run every 5 minutes: notify when its exit code changes
+agentd watch source add backup --every 5m --emit exit -- ./check-backup.sh
+agentd watch add backup --session claude@webapp
+
+# another agent: tell me when it ends or goes quiet (built-in source)
+agentd watch add agentd --session claude@webapp --where session=codex@webapp,event=exited
+
+agentd watch sources; agentd watch ls; agentd watch test api-log --match panic
+```
+
+Agents subscribe themselves with the same commands or the MCP tools `agentd_watch_add`, `agentd_watch_list` and
+`agentd_watch_manage`. A source proposed by an agent runs only after you approve it (a normal agentd question, so it
+also reaches the desktop and mobile apps); if its command or script changes, you are asked again. Sources run with your
+permissions: read what you approve, and keep secrets out of the command line.
+
+The agent gets one short line naming the source and reads the events with `agentd read ID`; they are marked as untrusted
+data. If nobody reads them you are asked whether to launch the agent, wait, pause or cancel, and after 24 hours (or 200
+events) the subscription is paused.
+
 ### Suggested prompts (ghost text)
 
 Claude Code, Codex and others draw a placeholder or a *suggested next prompt* in their input line

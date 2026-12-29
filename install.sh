@@ -93,6 +93,11 @@ mkdir -p "$dir"
 cp "$tmp/x/agentd" "$dir/.agentd.new.$$"
 chmod 755 "$dir/.agentd.new.$$"
 mv -f "$dir/.agentd.new.$$" "$dir/agentd"
+if [ -f "$tmp/x/agentd-watch" ]; then
+  cp "$tmp/x/agentd-watch" "$dir/.agentd-watch.new.$$"
+  chmod 755 "$dir/.agentd-watch.new.$$"
+  mv -f "$dir/.agentd-watch.new.$$" "$dir/agentd-watch"
+fi
 "$dir/agentd" version >/dev/null 2>&1 || fail "installed $dir/agentd does not run"
 
 if [ "$os" = linux ] && [ -f "$tmp/x/agentd.service" ] && [ "$(id -u)" != 0 ]; then
@@ -103,6 +108,11 @@ if [ "$os" = linux ] && [ -f "$tmp/x/agentd.service" ] && [ "$(id -u)" != 0 ]; t
     mkdir -p "$units"
     sed "s|/usr/bin/agentd|$dir/agentd|g" "$tmp/x/agentd.service" > "$units/agentd.service"
     say "systemd user unit: $units/agentd.service (enable with: systemctl --user enable --now agentd)"
+  fi
+  if [ -f "$tmp/x/agentd-watch.service" ] && [ ! -e "$units/agentd-watch.service" ]; then
+    mkdir -p "$units"
+    sed "s|/usr/bin/agentd|$dir/agentd|g" "$tmp/x/agentd-watch.service" > "$units/agentd-watch.service"
+    say "subscriptions service: systemctl --user enable --now agentd-watch"
   fi
 fi
 

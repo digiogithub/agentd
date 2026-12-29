@@ -1,0 +1,28 @@
+# agentd-watch as a systemd user service (installed by the .deb package).
+#
+#   systemctl --user enable --now agentd-watch
+#
+# It reads the sources agents subscribe to (agentd watch --help) and leaves a
+# message in their mailbox when something matches. It never starts the agentd
+# daemon and reconnects when that one restarts or is upgraded; restarting
+# agentd-watch does not touch any session. A source's command inherits this
+# environment: add variables with `systemctl --user edit agentd-watch`.
+
+[Unit]
+Description=agentd-watch - data source subscriptions for coding agents
+Documentation=https://github.com/digiogithub/agentd
+After=agentd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/agentd-watch serve
+Restart=on-failure
+RestartSec=2
+Environment=PATH=%h/.local/bin:%h/bin:%h/go/bin:/usr/local/bin:/usr/bin:/bin
+NoNewPrivileges=yes
+MemoryMax=512M
+TasksMax=256
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

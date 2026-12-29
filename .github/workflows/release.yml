@@ -107,6 +107,10 @@ jobs:
           file build/agentd
           go build -trimpath \
             -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
+            -o build/agentd-watch ./cmd/agentd-watch
+          file build/agentd-watch
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
             -o build/agentd-relay ./cmd/agentd-relay
           file build/agentd-relay
           go build -trimpath \
@@ -143,8 +147,8 @@ jobs:
         run: |
           set -euo pipefail
           stage="$(mktemp -d)"
-          cp build/agentd README.md LICENSE "$stage/"
-          cp packaging/agentd.service "$stage/agentd.service"
+          cp build/agentd build/agentd-watch README.md LICENSE "$stage/"
+          cp packaging/agentd.service packaging/agentd-watch.service "$stage/"
           tar -C "$stage" -czf "dist/agentd_${VERSION}_linux_${GOARCH}.tar.gz" .
           tar -tzvf "dist/agentd_${VERSION}_linux_${GOARCH}.tar.gz"
           # agentd-relay_<v>_linux_<arch>.tar.gz: the self-hosted relay (servers only).
@@ -247,9 +251,13 @@ jobs:
             GOARCH="$arch" go build -trimpath \
               -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
               -o "build/agentd-$arch" ./cmd/agentd
+            GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
+              -o "build/agentd-watch-$arch" ./cmd/agentd-watch
           done
           lipo -create -output build/agentd build/agentd-amd64 build/agentd-arm64
           lipo -info build/agentd
+          lipo -create -output build/agentd-watch build/agentd-watch-amd64 build/agentd-watch-arm64
           out="$(build/agentd version 2>/dev/null | head -n1 || true)"
           echo "$out"
           [ "$out" = "agentd ${VERSION}" ] || { echo "::error::unexpected version output: $out"; exit 1; }
@@ -289,6 +297,7 @@ jobs:
         with:
           paths: |
             build/agentd
+            build/agentd-watch
             build/agentd-desktop
 
       - name: Package the zip and the pkg
@@ -296,8 +305,10 @@ jobs:
           set -euo pipefail
           base="agentd_${VERSION}_darwin_universal"
 
-          # zip: the bare signed binary (notarized submit-only below).
-          ditto -c -k build/agentd "dist/${base}.zip"
+          # zip: the bare signed binaries (notarized submit-only below).
+          zstage="$(mktemp -d)"
+          cp build/agentd build/agentd-watch "$zstage/"
+          ditto -c -k "$zstage" "dist/${base}.zip"
 
           # Desktop app: the bare signed binary (no .app bundle yet).
           ditto -c -k build/agentd-desktop "dist/agentd-desktop_${VERSION}_darwin_universal.zip"
@@ -307,7 +318,8 @@ jobs:
           stage="$(mktemp -d)"
           mkdir -p "$stage/usr/local/bin"
           cp build/agentd "$stage/usr/local/bin/agentd"
-          chmod 0755 "$stage/usr/local/bin/agentd"
+          cp build/agentd-watch "$stage/usr/local/bin/agentd-watch"
+          chmod 0755 "$stage/usr/local/bin/agentd" "$stage/usr/local/bin/agentd-watch"
           pkgbuild \
             --root "$stage" \
             --identifier com.github.digiogithub.agentd \
@@ -339,6 +351,7 @@ jobs:
             spctl --assess --type install -vv "$f" || { echo "::error::Gatekeeper rejects: $f"; status=1; }
           done
           codesign --verify --strict --verbose=2 build/agentd
+          codesign --verify --strict --verbose=2 build/agentd-watch
           codesign --verify --strict --verbose=2 build/agentd-desktop
           exit $status
 

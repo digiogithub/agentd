@@ -104,6 +104,13 @@ Design `docs/design/relay-transport.md`, plan `docs/plans/agentd/relay_plan.md`.
 - [x] agentd-app: Dart Noise + mux + WebSocket transport, relay hosts (vectors match; live run vs Go relay + daemon)
 - [ ] Field test: relay on a VPS, host behind NAT, desktop + phone
 
+## Phase 10 — Watch subscriptions (no polling)
+Plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`.
+- [x] Phase 1: `agentd-watch`, sources `exec` and `agentd`, approval by the user, batching, unattended backlog, CLI, MCP, packages
+- [ ] Phase 2: Lua sources with an allow list, HTTP, Prometheus, webhook
+- [ ] Phase 3: official extensions in the release (Google Chat and Gmail through the user's `gwork` login, IMAP, Telegram), `agentd-watch build --with`
+- [ ] Phase 4: sources and subscriptions in the desktop and mobile apps
+
 ## Later
 - [x] In-place daemon upgrade keeping sessions (re-exec with fd passing: `agentd daemon upgrade`, plan `docs/plans/agentd/daemon-upgrade_plan.md`)
 - [ ] Sessions surviving a daemon crash (per-session holder processes)
