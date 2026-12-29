@@ -211,6 +211,12 @@ func readRef(ref string, limit int64) (string, error) {
 	return string(b), err
 }
 
+// askScript is how much of a script an approval question shows. A longer one
+// is approved only after a full review (source_approve), never by an answer.
+const askScript = 3000
+
+func scriptCut(def proto.WatchSourceDef) bool { return len(visible(def.Script, "\n\t")) > askScript }
+
 // describe is the text a human approves: everything the source may do.
 // maxScript cuts the script (0 = whole).
 func describe(name, by string, def proto.WatchSourceDef, maxScript int) string {
@@ -270,7 +276,7 @@ func describe(name, by string, def proto.WatchSourceDef, maxScript int) string {
 	if def.Script != "" {
 		s := visible(def.Script, "\n\t")
 		if maxScript > 0 && len(s) > maxScript {
-			fmt.Fprintf(&b, "\nEl script tiene %d bytes y aquí solo ves el principio. Revísalo entero: agentd watch source show %s\n", len(s), name)
+			fmt.Fprintf(&b, "\nEl script tiene %d bytes y aquí solo ves el principio. Para aprobarlo hay que verlo entero: pantalla Suscripciones de la app o agentd watch source approve %s\n", len(s), name)
 			s = clip(s, maxScript)
 		}
 		b.WriteString("\nScript:\n" + s + "\n")

@@ -39,7 +39,9 @@ that runs, not the one of the proposal: do not use it to approve.
 
 The same decision is also a mailbox question (`Aprobar` / `Rechazar`) from the proposing session, so it is already in the board
 and in the pushes; deciding in one place closes the other. `question_id` (in `sources` and `source_show`) is the mailbox id of
-that open question: use it to avoid showing or counting both. It is absent for a moment after the proposal, until the question
+that open question: use it to avoid showing or counting both. A script too long for the
+question (over 3000 bytes) is cut there: such a question has only the option `Rechazar`, and answering `Aprobar` returns a
+`warning`, closes the question and leaves the proposal pending; approve it with `source_approve`. `question_id` is absent for a moment after the proposal, until the question
 is stored, and when nothing is pending.
 
 ## Fields worth showing

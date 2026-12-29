@@ -536,3 +536,26 @@ func TestChangesAreAnnounced(t *testing.T) {
 		t.Fatal("a pause was not announced")
 	}
 }
+
+// A question that could not show the whole script does not approve it.
+func TestCutScriptNeedsTheReview(t *testing.T) {
+	r := still(t)
+	script := "function poll() end\n" + strings.Repeat("-- padding\n", 400) + "-- the end\n"
+	r.must("a1", proto.WatchArgs{Action: proto.WatchSourceAdd, Source: "long", Def: &proto.WatchSourceDef{Type: proto.WatchTypeLua, Script: script}})
+	r.step()
+	q := r.d.questions()[0]
+	if len(q.Options) != 1 || q.Options[0] != "Rechazar" || strings.Contains(q.Body, "the end") {
+		t.Fatalf("question = %+v", q)
+	}
+	if w, err := r.e.Answer(context.Background(), proto.WatchAnswer{GID: q.GID, Body: "Aprobar"}); err != nil || !strings.Contains(w, "not approved") {
+		t.Fatalf("answer: %q %v", w, err)
+	}
+	r.step()
+	s := r.must(human, proto.WatchArgs{Action: proto.WatchSourceShow, Source: "long"}).Sources[0]
+	if s.State != "pending" || s.QuestionID != 0 || !strings.Contains(s.Review, "the end") || len(r.d.questions()) != 1 {
+		t.Fatalf("source = %+v, %d questions", s, len(r.d.questions()))
+	}
+	if s := r.must(human, proto.WatchArgs{Action: proto.WatchSourceApprove, Source: "long", Hash: s.Hash}).Sources[0]; s.State != "approved" {
+		t.Fatalf("state = %s", s.State)
+	}
+}

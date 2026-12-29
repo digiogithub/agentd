@@ -805,6 +805,8 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   only add to it. A source is read only while approved and with an
   active subscription. **Approval**: a source added by a human is approved; one from a session is a mailbox question from that
   session to the human (`Aprobar`/`Rechazar`, full command shown, control and bidi characters escaped) and does not run before.
+  A script over 3000 bytes is cut in the question, which then offers only `Rechazar`; an `Aprobar` typed as its answer is refused
+  with a warning and the proposal stays pending: only `source_approve`, after the whole review, approves it.
   Approval is bound to the definition: argv, cwd, script text and the SHA-256 of code files named in argv (argv[0] with a path,
   executables, script extensions, `#!`; never data files); such a file changing stops the source and asks again. Not covered:
   files the command opens indirectly, programs found through PATH, the instant between check and exec. The daemon intercepts

@@ -953,8 +953,12 @@ func (e *Engine) askApprovals(ctx context.Context, d Daemon) {
 	var asks []proto.WatchAsk
 	for _, s := range e.sources {
 		if s.Proposed != nil && s.QGID != "" && s.QID == 0 {
+			opts := []string{ansApprove, ansReject}
+			if scriptCut(*s.Proposed) {
+				opts = opts[1:]
+			}
 			asks = append(asks, proto.WatchAsk{From: s.ProposedBy, GID: s.QGID, Subject: "Fuente «" + s.Name + "»: ¿aprobar?",
-				Body: describe(s.Name, s.ProposedBy, *s.Proposed, 3000), Options: []string{ansApprove, ansReject}})
+				Body: describe(s.Name, s.ProposedBy, *s.Proposed, askScript), Options: opts})
 		}
 	}
 	e.mu.Unlock()

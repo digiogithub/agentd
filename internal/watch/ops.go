@@ -483,6 +483,13 @@ func (e *Engine) Answer(ctx context.Context, a proto.WatchAnswer) (string, error
 		if s.QGID != a.GID || s.Proposed == nil {
 			continue
 		}
+		if ans == strings.ToLower(ansApprove) && scriptCut(*s.Proposed) {
+			s.QID = -1 // the question is closed, the proposal still waits
+			e.saveSource(s)
+			name := s.Name
+			e.mu.Unlock()
+			return "not approved: the question did not show the whole script. Review it in Suscripciones or with: agentd watch source approve " + name, nil
+		}
 		if ans == strings.ToLower(ansApprove) {
 			e.approve(s)
 			e.tell(s, fmt.Sprintf("the user approved source %s", s.Name))
