@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,8 +36,11 @@ type Options struct {
 	StateEvery    time.Duration // mailbox state refresh (default 15s)
 	SessionsEvery time.Duration // agentd source period (default 5s)
 	FailLimit     int           // failures in a row before "down" (default 3)
-	now           func() time.Time
-	minEvery      time.Duration // tests: overrides a source's period
+	// Hooks, when set, receives the webhooks (POST /hook/<source>); the engine
+	// closes it.
+	Hooks    net.Listener
+	now      func() time.Time
+	minEvery time.Duration // tests: overrides a source's period
 }
 
 // Engine runs the sources and subscriptions.
@@ -172,6 +176,10 @@ func (e *Engine) Run(ctx context.Context) error {
 	e.ctx = ctx
 	e.reconcile()
 	e.mu.Unlock()
+	if e.o.Hooks != nil {
+		e.wg.Add(1)
+		go func() { defer e.wg.Done(); e.serveHooks(ctx) }()
+	}
 	t := time.NewTicker(e.o.Tick)
 	defer t.Stop()
 	for ctx.Err() == nil {
@@ -262,7 +270,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 // writeScript stores an approved script under its hash.
 func (e *Engine) writeScript(def proto.WatchSourceDef) (string, error) {
-	if def.Script == "" {
+	if def.Script == "" || def.Type != proto.WatchTypeExec {
 		return "", nil
 	}
 	p := filepath.Join(e.o.Dir, "scripts", hash(def.Script))
@@ -273,7 +281,24 @@ func (e *Engine) writeScript(def proto.WatchSourceDef) (string, error) {
 	return p, os.Rename(tmp, p)
 }
 
+// fetch reads a polled source once.
+func (e *Engine) fetch(ctx context.Context, name string, def proto.WatchSourceDef, script string, cur cursor) ([]Event, cursor, error) {
+	switch def.Type {
+	case proto.WatchTypeHTTP:
+		return pollHTTP(ctx, def, cur)
+	case proto.WatchTypePrometheus:
+		return pollPrometheus(ctx, def, cur)
+	case proto.WatchTypeLua:
+		return pollLua(ctx, e.o.Log.With("source", name), def, cur)
+	}
+	return poll(ctx, def, script, cur)
+}
+
 func (e *Engine) read(ctx context.Context, name string, def proto.WatchSourceDef) {
+	if def.Type == proto.WatchTypeWebhook {
+		<-ctx.Done() // serveHooks feeds it
+		return
+	}
 	backoff := time.Second
 	for ctx.Err() == nil {
 		if cur := hashFiles(def); !sameFiles(cur, def.Files) {
@@ -313,9 +338,9 @@ func (e *Engine) read(ctx context.Context, name string, def proto.WatchSourceDef
 			e.mu.Unlock()
 			return
 		}
-		seen, primed := src.Seen, src.Primed
+		cur := src.cursor
 		e.mu.Unlock()
-		evs, cur, err := poll(ctx, def, script, seen, primed)
+		evs, cur, err := e.fetch(ctx, name, def, script, cur)
 		if ctx.Err() != nil {
 			return
 		}
@@ -325,7 +350,7 @@ func (e *Engine) read(ctx context.Context, name string, def proto.WatchSourceDef
 			e.onEvents(ctx, name, evs)
 			e.mu.Lock()
 			if src := e.sources[name]; src != nil && ctx.Err() == nil {
-				src.Seen, src.Primed = cur, true
+				src.cursor = cur
 				e.saveSource(src)
 			}
 			e.mu.Unlock()
@@ -467,6 +492,9 @@ func (e *Engine) onEvents(ctx context.Context, name string, evs []Event) {
 			}
 			hit = true
 			s.Matched++
+			if ev.Raw {
+				ev.Fields = nil // the filters used them; the text holds them
+			}
 			s.Pending = append(s.Pending, ev)
 			if len(s.Pending) > maxPending {
 				s.Pending = s.Pending[1:]
@@ -691,13 +719,12 @@ func body(s *sub, in sent) string {
 		if ev.Link != "" {
 			l += "  " + ev.Link
 		}
-		keys := make([]string, 0, len(ev.Fields))
-		for k := range ev.Fields {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			l += "  " + k + "=" + clip(ev.Fields[k], 200)
+		for _, k := range sortedKeys(ev.Fields) {
+			v := clip(ev.Fields[k], 200)
+			if v == "" || v == ev.Title || v == ev.Link || v == ev.Text || len(v) > 20 && strings.HasPrefix(ev.Text, strings.TrimSuffix(v, "…")) {
+				continue // already in the line
+			}
+			l += "  " + k + "=" + v
 		}
 		if size+len(l)+1 > maxBody-200 {
 			break

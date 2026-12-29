@@ -240,6 +240,8 @@ type Config struct {
 	Mailbox MailboxConfig `toml:"mailbox"`
 	// API holds the HTTP gateway settings ([api], see api.go).
 	API APIConfig `toml:"api"`
+	// Watch holds the settings of the agentd-watch service ([watch]).
+	Watch WatchConfig `toml:"watch"`
 	// Herdr holds the Herdr client compatibility settings ([herdr]).
 	Herdr HerdrConfig `toml:"herdr"`
 	// Relay holds the relay transport settings ([relay], see relay.go).
@@ -546,6 +548,9 @@ func (c *Config) init() error {
 		return err
 	}
 	if err := c.Mailbox.validate(); err != nil {
+		return err
+	}
+	if err := c.Watch.validate(); err != nil {
 		return err
 	}
 	if err := c.Herdr.validate(); err != nil {

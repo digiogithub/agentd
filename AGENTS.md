@@ -185,6 +185,7 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
   - MCP: `github.com/modelcontextprotocol/go-sdk` (official SDK, stdio transport)
   - CLI: `github.com/spf13/cobra`
   - Config: `github.com/BurntSushi/toml`
+  - Lua sources (agentd-watch only): `github.com/yuin/gopher-lua` (pure Go Lua 5.1; same as Pando), used only by `internal/watch`; `agentd` never links it
   - Terminal QR for `agentd serve pair`: `github.com/skip2/go-qrcode` (pure Go, MIT, no transitive deps; used only in `cmd/agentd/pair.go` to render the pairing URL with half-block characters; a hand-written QR encoder would be riskier than this small, stable library)
   - Desktop UI toolkit (desktop only): `github.com/egoist/mygo` **v0.7.1, pinned exactly** (pure Go via
     purego, GPU rendered with OpenGL, immediate mode with keyed retained state; same toolkit and version
@@ -246,7 +247,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 |---|---|---|
 | `internal/version` | Build version (`Version`, set by ldflags at release) | — |
 | `internal/termcolor` | Colour specs (`"8"`, `"244"`, `"#808080"`) for ghost-text rules | stdlib |
-| `internal/config` | Paths (XDG), `config.toml` loading, harness profiles, `[relay]` (`relay.go`), `[delivery]` (`delivery.go`: `DeliveryConfig.For`, `DeliveryPolicy`), `[team.<name>]` (`team.go`: `enabled`, `delivery`, `outbound`, `digest_interval`, `secret_patterns`), config editing (`edit.go`: `RewriteTables`/`EditFile` splice only `[relay]`, `[push]`, `[delivery]`, `[team.<name>]` into config.toml, `ErrUnmanageable`, `WritePrivateFile`), team state files (`teamstate.go`: `TeamLink` = `link.json`, `TeamJoin`/`TeamJoinsFile` = `joins.json`, roster head `roster.json`; `TeamRootDir`/`TeamDir` in `paths.go`) | toml, termcolor |
+| `internal/config` | Paths (XDG), `config.toml` loading, harness profiles, `[relay]` (`relay.go`), `[watch]` (`watch.go`: `webhook`), `[delivery]` (`delivery.go`: `DeliveryConfig.For`, `DeliveryPolicy`), `[team.<name>]` (`team.go`: `enabled`, `delivery`, `outbound`, `digest_interval`, `secret_patterns`), config editing (`edit.go`: `RewriteTables`/`EditFile` splice only `[relay]`, `[push]`, `[delivery]`, `[team.<name>]` into config.toml, `ErrUnmanageable`, `WritePrivateFile`), team state files (`teamstate.go`: `TeamLink` = `link.json`, `TeamJoin`/`TeamJoinsFile` = `joins.json`, roster head `roster.json`; `TeamRootDir`/`TeamDir` in `paths.go`) | toml, termcolor |
 | `internal/screen` | `Snapshot` type: immutable copy of cells (index == column; wide-char continuation cells kept as `Width:0`)/cursor/scrollback tail/modes/activity/notification counters for interpretation; title/cwd/notify text sanitized (no C0/C1 controls, capped); `Reflow` (logical lines, with `Line.Spans`: styled runs from the cells), `Markup` (chat markup: CommonMark of a line from its spans), `Split` (transcript/input/footer/status/dialog regions) and the shared ghost-cell classification (`GhostColumns`, `GhostRules`, `Rules`) | stdlib, termcolor |
 | `internal/session` | One PTY child + VT emulator + fan-out + input + idle/human-activity tracking + ghost-text filter + `Detach`/`Adopt` + `State` (handoff to the next daemon, `handoff.go`) + atomic `Snapshot()`, `OutputGen()`/`Changed()`, `NewReplayer(cols, rows)` (standalone emulator fed raw PTY bytes, same filter and cell conversion as live sessions, for fixtures), BEL/OSC 7/9/777 recording (OSC 9 bodies starting with a numeric sub-command, e.g. `9;4`, `9;9;cwd`, `9;12`, are not notifications; `Changed()` never fires after exit, select on `Done()`), frame-aligned PTY chunking for DEC 2026 synchronized updates (`syncgate.go`) | pty, vt, termcolor, screen |
 | `internal/chat` | Chat entries (`Item` = `proto.ChatItem`): `FromLines` groups view lines into user prompts, agent prose, tool calls with output and notes (shared by the daemon and the desktop; unmarked lines under a tool are its output when the lines hold marked prose or the session works; Codex `└` = output mark); `Merge` appends the screen's live tail to transcript entries; `PromptKey`/`SamePrompt`/`UserKeys` | proto |
@@ -263,7 +264,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/push` | FCM push (plan `docs/plans/agentd/push-fcm_plan.md`): service account `Credentials`, `TokenSource` (RS256 JWT bearer grant, cached, refresh on 401), `Client.Send` (FCM HTTP v1; `ErrUnregistered`, retryable 429/5xx/network 3 tries, no redirects, 10 s, capped reads), `Store` (`$STATE/push/tokens.json`, 32 tokens max); never logs tokens, keys or payload text | stdlib only |
 | `internal/mailbox` | Message store: send, inbox, `Reassign`/`TeamMessagesFor` (assigning @user team messages, `teamassign.go`), `Redirect` (queued plain message to a spawned session), get, state transitions, replies, purge/vacuum, work queues (`Claim`, `QueueItems`, `Queues`), listing digests (`Digest`, `InboxDigest`, `QueueDigest`); team channels: schema v5/v6 columns `origin`, `gid`, `team_state`, `channel` and table `team_outbox` (`team.go`: outbound `pending\|review\|sent\|failed`, backoff, inbound dedupe on `gid`), ask records and the `team_answer` reply (`teamask.go`), `team_notice` messages (`teamnotice.go`) | sqlite |
 | `internal/backlog` | Backlog notes store (plan `docs/plans/agentd/backlog-notes_plan.md`): `$STATE/backlog.db` (SQLite WAL, 0600, schema versioned), `Add/Get/Update/Remove/List/Assign/MarkDone`, `Digest`; at most `proto.MaxNotes`; no text sanitizing or identity rules (the daemon's) | sqlite, proto |
-| `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`exec.go` polled/streamed commands, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, sqlite |
+| `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`def.go` validation and approval text, `exec.go` polled/streamed commands, `http.go` HTTP and Prometheus, `webhook.go`, `lua.go`, `jsonitems.go`, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, sqlite, gopher-lua |
 | `internal/watchlink` | Symmetric JSON-lines request/response link daemon <-> agentd-watch over the connection op `watch_link` upgraded | proto |
 | `cmd/agentd-watch` | Service binary: `serve [--socket] [--state] [--log-level]`, `version`; one per state dir (flock) | watch, config, version |
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
@@ -765,7 +766,24 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   **Sources**: `exec` (argv, no shell; cwd, every >= 5 s default 60 s, timeout 30 s, or `stream`; emit
   `lines|jsonl|change|exit`; first run = silent baseline; output cap 1 MiB; `AGENTD_*`/`CLAUDE*` stripped from its env; own
   process group) and built-in `agentd` (fields `session`, `event` started|status|exited|removed|blocked|quiet, `status`,
-  `minutes` 10/20/60; never about the subscriber itself; no screen text). A source is read only while approved and with an
+  `minutes` 10/20/60; never about the subscriber itself; no screen text). Phase 2 types (`WatchSourceDef.Type`; a field its type
+  does not use is `invalid`, so the approval text shows every field): `http` (GET; emit `change` default, `lines|jsonl|json|status`;
+  `status` = start value 200, `unreachable` when there is no answer; other emits fail on a non-2xx), `prometheus` (server `url` +
+  `query`, instant vector: a series that appears = `event=firing`, one that goes = `resolved`; those firing at the first look are
+  reported; <= 500 series), `webhook` (below) and `lua` (below). Emit `json` (exec, http): each new element of the array at dotted
+  path `items`, identified by field `key` or its whole content; title/text/link from the usual names, every scalar is a dotted field
+  for `where`. **Secrets**: headers write `${env:NAME}` / `${file:/abs/path}`, read at each request (`AGENTD_*` refused); a
+  secret-looking header with a literal value and a URL with user info are `invalid`; request errors never carry the URL. Redirects
+  only to the approved host, never https to http. **Webhook**: `[watch] webhook = "127.0.0.1:7479"` (loopback only, plain HTTP;
+  default off; read by agentd-watch at start; a busy port is logged and the rest goes on): `POST /hook/<source>`, body <= 1 MiB,
+  auth = the source's own secret as `Authorization: Bearer`, `X-Gitlab-Token` or GitHub's `X-Hub-Signature-256`; 401 alike for an
+  unknown source; 202 once the events are stored; repeated delivery ids are dropped; 120/min per source; field `hook_event` =
+  GitHub/GitLab event name. The secret is made on approval and shown by `source_show` to humans only. **Lua** (`lua.go`, gopher-lua,
+  new state per run): `poll(state)`, `emit{key,title,text,link,fields}`, `http.get`, `run{argv}`, `read_file`, `env`,
+  `json.decode|encode|null`, `now`, `log`; base/table/string/math only (no os, io, load, require); `allow` entries
+  `host:NAME[:PORT]`, `run:ARGV PREFIX`, `file:/PATH`, `env:NAME` checked at each call and listed in the approval (program files with
+  a path are hashed); `state` is JSON <= 64 KiB, emitted keys are remembered (5000), first run = baseline. No memory limit but the
+  unit's `MemoryMax`; a single string pattern match is not interrupted by the timeout. A source is read only while approved and with an
   active subscription. **Approval**: a source added by a human is approved; one from a session is a mailbox question from that
   session to the human (`Aprobar`/`Rechazar`, full command shown, control and bidi characters escaped) and does not run before.
   Approval is bound to the definition: argv, cwd, script text and the SHA-256 of code files named in argv (argv[0] with a path,

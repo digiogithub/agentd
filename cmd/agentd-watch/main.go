@@ -1,5 +1,5 @@
 // Command agentd-watch is the watch service of agentd: it reads sources by
-// software (commands, streams, agentd's own sessions) and leaves a message
+// software (commands, streams, HTTP, Prometheus, webhooks, Lua, agentd's own sessions) and leaves a message
 // in an agent's mailbox when one of its subscriptions matches, so agents do
 // not poll. Agents and humans use it through `agentd watch`.
 //
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -94,7 +95,19 @@ func serve(args []string, errw io.Writer) error {
 		_ = os.Unsetenv(k)
 	}
 	log := slog.New(slog.NewTextHandler(errw, &slog.HandlerOptions{Level: lv}))
-	e, err := watch.New(watch.Options{Dir: *state, Version: version.Version, Log: log})
+	o := watch.Options{Dir: *state, Version: version.Version, Log: log}
+	// A bad config or a busy port must not silence the other sources.
+	if cfg, err := config.LoadDefault(); err != nil {
+		log.Error("config not read: webhooks are off", "err", err)
+	} else if cfg.Watch.Webhook != "" {
+		if o.Hooks, err = net.Listen("tcp", cfg.Watch.Webhook); err != nil {
+			o.Hooks = nil
+			log.Error("webhooks are off", "err", err)
+		} else {
+			log.Info("receiving webhooks", "addr", o.Hooks.Addr().String())
+		}
+	}
+	e, err := watch.New(o)
 	if err != nil {
 		return err
 	}

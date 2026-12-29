@@ -22,9 +22,16 @@ type source struct {
 	Rejected   bool                  `json:"rejected,omitempty"`
 	QGID       string                `json:"qgid,omitempty"` // open approval question
 	QID        int64                 `json:"qid,omitempty"`  // 0 = not stored yet
-	Seen       []string              `json:"seen,omitempty"` // what the last run returned
-	Primed     bool                  `json:"primed,omitempty"`
 	Down       bool                  `json:"down,omitempty"`
+	Token      string                `json:"token,omitempty"` // webhook secret
+	cursor
+}
+
+// cursor is how far a source was read. Each type of source uses what it needs.
+type cursor struct {
+	Seen   []string        `json:"seen,omitempty"` // what the last run returned
+	Primed bool            `json:"primed,omitempty"`
+	State  json.RawMessage `json:"state,omitempty"`
 }
 
 // sent is a notice stored in the mailbox and not known to be read.

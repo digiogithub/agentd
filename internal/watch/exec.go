@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -29,12 +28,8 @@ const (
 // agentd identity in its environment.
 func command(ctx context.Context, def proto.WatchSourceDef, scriptPath string) *exec.Cmd {
 	argv := append([]string{}, def.Cmd...)
-	if h, err := os.UserHomeDir(); err == nil {
-		for i, a := range argv {
-			if strings.HasPrefix(a, "~/") {
-				argv[i] = filepath.Join(h, a[2:])
-			}
-		}
+	for i, a := range argv {
+		argv[i] = expandHome(a)
 	}
 	if def.Script != "" {
 		argv = append(argv, scriptPath)
@@ -70,75 +65,120 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.Buffer.Write(p)
 }
 
-// poll runs the command once. seen/primed are the cursor; the new cursor is
-// returned with the events the previous run did not produce.
-func poll(ctx context.Context, def proto.WatchSourceDef, script string, seen []string, primed bool) ([]Event, []string, error) {
+// poll runs the command once and returns the events the previous run did not
+// produce, with the new cursor.
+func poll(ctx context.Context, def proto.WatchSourceDef, script string, cur cursor) ([]Event, cursor, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(def.TimeoutSec)*time.Second)
 	defer cancel()
-	c := command(ctx, def, script)
-	out, errOut := &limited{max: maxOutput}, &limited{max: 2 << 10}
-	c.Stdout, c.Stderr = out, errOut
-	err := c.Run()
-	if ctx.Err() != nil {
-		return nil, seen, fmt.Errorf("timed out or stopped after %ds", def.TimeoutSec)
+	text, errText, code, cut, err := runOnce(ctx, def, script)
+	if err != nil {
+		if ctx.Err() != nil {
+			err = fmt.Errorf("timed out or stopped after %ds", def.TimeoutSec)
+		}
+		return nil, cur, err
 	}
-	code := 0
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		code = ee.ExitCode()
-	} else if err != nil {
-		return nil, seen, err
-	}
-	now := time.Now()
-	text := strings.TrimSpace(strings.ToValidUTF8(out.String(), "�"))
 	if def.Emit == proto.WatchEmitExit {
-		cur, old := fmt.Sprint(code), "0"
-		if len(seen) > 0 {
-			old = seen[0]
-		}
-		if cur == old {
-			return nil, []string{cur}, nil
-		}
 		if text == "" {
-			text = strings.TrimSpace(strings.ToValidUTF8(errOut.String(), "�"))
+			text = errText
 		}
-		return []Event{{Time: now, Title: fmt.Sprintf("exit %s -> %s", old, cur), Text: tail(text, maxText),
-			Fields: map[string]string{"exit": cur}}}, []string{cur}, nil
+		evs, next := codeEvent("exit", "0", fmt.Sprint(code), text, cur)
+		return evs, next, nil
 	}
 	if code != 0 {
-		return nil, seen, fmt.Errorf("exit code %d: %s", code, clip(strings.TrimSpace(errOut.String()), 300))
+		return nil, cur, fmt.Errorf("exit code %d: %s", code, clip(errText, 300))
 	}
+	return parseOutput(def, text, cut, cur)
+}
+
+// runOnce runs a command to its end; a code other than 0 is not an error.
+func runOnce(ctx context.Context, def proto.WatchSourceDef, script string) (out, errOut string, code int, cut bool, err error) {
+	c := command(ctx, def, script)
+	o, eo := &limited{max: maxOutput}, &limited{max: 2 << 10}
+	c.Stdout, c.Stderr = o, eo
+	err = c.Run()
+	if ctx.Err() != nil {
+		return "", "", 0, false, ctx.Err()
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code, err = ee.ExitCode(), nil
+	}
+	clean := func(s string) string { return strings.TrimSpace(strings.ToValidUTF8(s, "\uFFFD")) }
+	return clean(o.String()), clean(eo.String()), code, o.cut, err
+}
+
+// codeEvent reports a code (exit, HTTP status) that changed; start is its
+// value before the first look.
+func codeEvent(what, start, code, text string, cur cursor) ([]Event, cursor) {
+	old := start
+	if len(cur.Seen) > 0 {
+		old = cur.Seen[0]
+	}
+	next := cursor{Seen: []string{code}, Primed: true}
+	if code == old {
+		return nil, next
+	}
+	return []Event{{Time: time.Now(), Title: fmt.Sprintf("%s %s -> %s", what, old, code), Text: tail(text, maxText),
+		Fields: map[string]string{what: code}}}, next
+}
+
+// parseOutput turns the text a source read into the events that are new
+// since cur. The first look is the baseline and returns none.
+func parseOutput(def proto.WatchSourceDef, text string, cut bool, cur cursor) ([]Event, cursor, error) {
+	now := time.Now()
 	if def.Emit == proto.WatchEmitChange {
-		h := hash(text)
-		if !primed || len(seen) > 0 && seen[0] == h {
-			return nil, []string{h}, nil
+		next := cursor{Seen: []string{hash(text)}, Primed: true}
+		if !cur.Primed || len(cur.Seen) > 0 && cur.Seen[0] == next.Seen[0] {
+			return nil, next, nil
 		}
-		return []Event{{Time: now, Text: clip(text, maxText)}}, []string{h}, nil
+		return []Event{{Time: now, Text: clip(text, maxText)}}, next, nil
 	}
-	had := make(map[string]bool, len(seen))
-	for _, k := range seen {
+	var all []Event
+	var keys []string // what identifies each one
+	if def.Emit == proto.WatchEmitJSON {
+		if cut {
+			return nil, cur, fmt.Errorf("output larger than %d bytes", maxOutput)
+		}
+		var err error
+		if all, err = jsonItems([]byte(text), def.Items, def.Key, now); err != nil {
+			return nil, cur, err
+		}
+		for i := range all {
+			keys = append(keys, all[i].Key)
+			if def.Key == "" {
+				all[i].Key = "" // its content, not an id
+			}
+		}
+	} else {
+		lines := strings.Split(text, "\n")
+		if cut && len(lines) > 1 {
+			lines = lines[:len(lines)-1] // the last one is incomplete
+		}
+		for _, l := range lines {
+			e, ok, err := lineEvent(def.Emit, l, now)
+			if err != nil {
+				return nil, cur, err
+			}
+			if !ok {
+				continue
+			}
+			k := e.Key
+			if k == "" {
+				k = l
+			}
+			all, keys = append(all, e), append(keys, k)
+		}
+	}
+	had := make(map[string]bool, len(cur.Seen))
+	for _, k := range cur.Seen {
 		had[k] = true
 	}
 	var evs []Event
-	var cur []string
-	lines := strings.Split(text, "\n")
-	if out.cut && len(lines) > 1 {
-		lines = lines[:len(lines)-1] // the last one is incomplete
-	}
-	for _, l := range lines {
-		e, ok, err := lineEvent(def.Emit, l, now)
-		if err != nil {
-			return nil, seen, err
-		}
-		if !ok {
-			continue
-		}
-		k := hash(e.Key)
-		if e.Key == "" {
-			k = hash(l)
-		}
-		if len(cur) < maxSeen {
-			cur = append(cur, k)
+	next := cursor{Primed: true}
+	for i, e := range all {
+		k := hash(keys[i])
+		if len(next.Seen) < maxSeen {
+			next.Seen = append(next.Seen, k)
 		}
 		if had[k] {
 			continue
@@ -146,10 +186,10 @@ func poll(ctx context.Context, def proto.WatchSourceDef, script string, seen []s
 		had[k] = true
 		evs = append(evs, e)
 	}
-	if !primed {
-		return nil, cur, nil // the first run is the baseline
+	if !cur.Primed {
+		return nil, next, nil
 	}
-	return evs, cur, nil
+	return evs, next, nil
 }
 
 func hash(s string) string {

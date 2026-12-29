@@ -15,7 +15,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -55,6 +54,8 @@ type Event struct {
 	Text   string            `json:"text"`
 	Fields map[string]string `json:"fields,omitempty"`
 	Link   string            `json:"link,omitempty"`
+	// Raw: the text already holds the fields; they only serve the filters.
+	Raw bool `json:"raw,omitempty"`
 	// At is when the service read it (batching and backlog age); Time is what
 	// the source says.
 	At time.Time `json:"at,omitzero"`
@@ -135,77 +136,32 @@ func (f *filter) ok(e Event) bool {
 	return true
 }
 
-// normalize validates def and fills its defaults and file hashes.
-func normalize(def proto.WatchSourceDef) (proto.WatchSourceDef, error) {
-	bad := func(f string, a ...any) (proto.WatchSourceDef, error) {
-		return def, proto.Errorf(proto.CodeInvalid, "source: "+f, a...)
-	}
-	if def.Type == "" {
-		def.Type = "exec"
-	}
-	if def.Type != "exec" {
-		return bad("unknown type %q", def.Type)
-	}
-	if len(def.Cmd) == 0 || strings.TrimSpace(def.Cmd[0]) == "" {
-		return bad("a command is required")
-	}
-	if len(def.Script) > maxScript {
-		return bad("script larger than %d bytes", maxScript)
-	}
-	if !filepath.IsAbs(def.Cwd) {
-		return bad("cwd must be an absolute path")
-	}
-	if fi, err := os.Stat(def.Cwd); err != nil || !fi.IsDir() {
-		return bad("cwd %s is not a directory", def.Cwd)
-	}
-	if def.Stream {
-		if def.Emit != "" && def.Emit != proto.WatchEmitLines && def.Emit != proto.WatchEmitJSONL {
-			return bad("a stream emits lines or jsonl")
-		}
-		def.EverySec, def.TimeoutSec = 0, 0
-	} else {
-		if def.EverySec == 0 {
-			def.EverySec = int(DefaultEvery / time.Second)
-		}
-		if def.TimeoutSec == 0 {
-			def.TimeoutSec = int(DefaultTimeout / time.Second)
-		}
-		if time.Duration(def.EverySec)*time.Second < MinEvery || def.EverySec > 7*86400 {
-			return bad("every must be between %s and 7 days", MinEvery)
-		}
-		if def.TimeoutSec < 1 || time.Duration(def.TimeoutSec)*time.Second > MaxTimeout {
-			return bad("timeout must be between 1s and %s", MaxTimeout)
-		}
-	}
-	switch def.Emit {
-	case "":
-		def.Emit = proto.WatchEmitLines
-	case proto.WatchEmitLines, proto.WatchEmitJSONL, proto.WatchEmitChange, proto.WatchEmitExit:
-	default:
-		return bad("unknown emit %q", def.Emit)
-	}
-	def.Files = hashFiles(def)
-	return def, nil
-}
-
 // hashFiles hashes the code files the command names (relative to cwd), so
 // an approved source cannot change behind the human's back. Data files, such as
 // the log a source follows, are not included: they are meant to change. A program found
 // through PATH is not included: package updates replace those.
 func hashFiles(def proto.WatchSourceDef) map[string]string {
 	out := map[string]string{}
-	for i, a := range def.Cmd {
+	hashArgv(def.Cmd, def.Cwd, out)
+	for _, a := range def.Allow { // programs a Lua script may run
+		if argv, ok := strings.CutPrefix(a, "run:"); ok {
+			hashArgv(strings.Fields(argv), "/", out)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func hashArgv(cmd []string, cwd string, out map[string]string) {
+	for i, a := range cmd {
 		if a == "" || i == 0 && !strings.Contains(a, "/") {
 			continue
 		}
-		p := a
-		if strings.HasPrefix(p, "~/") {
-			if h, err := os.UserHomeDir(); err == nil {
-				p = filepath.Join(h, p[2:])
-			}
-		}
+		p := expandHome(a)
 		if !filepath.IsAbs(p) {
-			p = filepath.Join(def.Cwd, p)
+			p = filepath.Join(cwd, p)
 		}
 		fi, err := os.Stat(p)
 		if err != nil || !fi.Mode().IsRegular() || i > 0 && !isCode(p, fi) {
@@ -218,10 +174,15 @@ func hashFiles(def proto.WatchSourceDef) map[string]string {
 		h := sha256.Sum256(b)
 		out[p] = hex.EncodeToString(h[:])
 	}
-	if len(out) == 0 {
-		return nil
+}
+
+func expandHome(p string) string {
+	if strings.HasPrefix(p, "~/") {
+		if h, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(h, p[2:])
+		}
 	}
-	return out
+	return p
 }
 
 var codeExt = map[string]bool{".sh": true, ".bash": true, ".zsh": true, ".fish": true, ".py": true, ".js": true, ".mjs": true, ".cjs": true,
@@ -259,36 +220,6 @@ func defHash(def proto.WatchSourceDef) string {
 	b, _ := json.Marshal(def)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])[:16]
-}
-
-// describe is the text a human approves.
-func describe(name, by string, def proto.WatchSourceDef) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s quiere crear la fuente «%s». Se ejecutará sin supervisión, con tus permisos, aunque el agente se cierre.\n\n", by, name)
-	fmt.Fprintf(&b, "Comando: %s\nDirectorio: %s\n", visible(quoteArgv(def.Cmd), ""), visible(def.Cwd, ""))
-	if def.Stream {
-		b.WriteString("Frecuencia: conexión continua\n")
-	} else {
-		fmt.Fprintf(&b, "Frecuencia: cada %s\n", time.Duration(def.EverySec)*time.Second)
-	}
-	files := make([]string, 0, len(def.Files))
-	for f := range def.Files {
-		files = append(files, f)
-	}
-	sort.Strings(files)
-	for _, f := range files {
-		fmt.Fprintf(&b, "Fichero: %s (sha256 %s)\n", visible(f, ""), def.Files[f][:12])
-	}
-	if def.Script != "" {
-		s := visible(def.Script, "\n\t")
-		if len(s) > 3000 {
-			fmt.Fprintf(&b, "\nEl script tiene %d bytes y aquí solo ves el principio. Revísalo entero: agentd watch source show %s\n", len(s), name)
-			s = clip(s, 3000)
-		}
-		b.WriteString("\nScript:\n" + s + "\n")
-	}
-	fmt.Fprintf(&b, "\nHuella: %s. Si cambia algo, se volverá a preguntar.", defHash(def))
-	return b.String()
 }
 
 func quoteArgv(argv []string) string {

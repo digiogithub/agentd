@@ -47,11 +47,22 @@ const (
 	WatchEmitJSONL  = "jsonl"  // each line is a JSON event {key,title,text,fields,link}
 	WatchEmitChange = "change" // the whole output, when it changed
 	WatchEmitExit   = "exit"   // the exit code, when it changed
+	WatchEmitStatus = "status" // http: the response status, when it changed (start value 200)
+	WatchEmitJSON   = "json"   // each new element of a JSON array (Items, Key)
+)
+
+// Source types (WatchSourceDef.Type).
+const (
+	WatchTypeExec       = "exec"       // Cmd, Script, Cwd, Stream, Emit, Items, Key
+	WatchTypeHTTP       = "http"       // URL, Headers, Emit, Items, Key
+	WatchTypePrometheus = "prometheus" // URL (server), Query, Headers: a series that appears or goes
+	WatchTypeWebhook    = "webhook"    // Items: the service receives POST /hook/<source>
+	WatchTypeLua        = "lua"        // Script, Allow
 )
 
 // WatchSourceDef is what a source runs. Its hash is what a human approves.
 type WatchSourceDef struct {
-	Type       string   `json:"type"` // exec | agentd (built in)
+	Type       string   `json:"type"` // WatchType* | agentd (built in)
 	Cmd        []string `json:"cmd,omitempty"`
 	Script     string   `json:"script,omitempty"` // stored by the service, passed as the last cmd argument
 	Cwd        string   `json:"cwd,omitempty"`
@@ -62,6 +73,17 @@ type WatchSourceDef struct {
 	// Files are the SHA-256 of the files named in Cmd when it was approved:
 	// a change stops the source until it is approved again.
 	Files map[string]string `json:"files,omitempty"`
+
+	URL string `json:"url,omitempty"`
+	// Headers may refer to secrets the service reads at each request:
+	// ${env:NAME} and ${file:PATH}.
+	Headers map[string]string `json:"headers,omitempty"`
+	Query   string            `json:"query,omitempty"` // PromQL
+	Items   string            `json:"items,omitempty"` // dotted path of the array ("" = the document)
+	Key     string            `json:"key,omitempty"`   // dotted field that identifies an item ("" = its whole content)
+	// Allow is what a Lua script may reach: host:NAME[:PORT], run:ARGV PREFIX,
+	// file:PATH, env:NAME.
+	Allow []string `json:"allow,omitempty"`
 }
 
 // WatchSourceInfo is a source as listed.
@@ -78,6 +100,10 @@ type WatchSourceInfo struct {
 	LastRun    time.Time      `json:"last_run,omitzero"`
 	Events     uint64         `json:"events"` // read since the service started
 	Subs       int            `json:"subs"`
+	// A webhook source's address and secret (source_show; the secret for
+	// humans only).
+	HookURL   string `json:"hook_url,omitempty"`
+	HookToken string `json:"hook_token,omitempty"`
 }
 
 // WatchSubInfo is a subscription as listed.
@@ -129,6 +155,7 @@ type WatchResult struct {
 	Matched int               `json:"matched,omitempty"`
 	Samples []string          `json:"samples,omitempty"`
 	Version string            `json:"version,omitempty"`
+	Webhook string            `json:"webhook,omitempty"` // status: base URL of the webhook listener
 	Note    string            `json:"note,omitempty"`
 }
 

@@ -2,6 +2,8 @@ package watch
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -16,9 +18,9 @@ func (e *Engine) Op(ctx context.Context, q proto.WatchLinkOpArgs) (proto.WatchRe
 	a := q.Args
 	switch a.Action {
 	case proto.WatchStatus:
-		return proto.WatchResult{Version: e.o.Version}, nil
+		return proto.WatchResult{Version: e.o.Version, Webhook: e.hookBase()}, nil
 	case proto.WatchSources, proto.WatchSourceShow:
-		return e.listSources(a)
+		return e.listSources(q)
 	case proto.WatchSourceAdd:
 		return e.sourceAdd(q)
 	case proto.WatchSourceApprove, proto.WatchSourceReject:
@@ -68,15 +70,24 @@ func (e *Engine) sourceInfo(s *source, script bool) proto.WatchSourceInfo {
 	return i
 }
 
-func (e *Engine) listSources(a proto.WatchArgs) (proto.WatchResult, error) {
+func (e *Engine) listSources(q proto.WatchLinkOpArgs) (proto.WatchResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if a.Action == proto.WatchSourceShow {
-		s := e.sources[a.Source]
+	if q.Args.Action == proto.WatchSourceShow {
+		s := e.sources[q.Args.Source]
 		if s == nil {
-			return proto.WatchResult{}, noSource(a.Source)
+			return proto.WatchResult{}, noSource(q.Args.Source)
 		}
-		return proto.WatchResult{Sources: []proto.WatchSourceInfo{e.sourceInfo(s, true)}}, nil
+		i := e.sourceInfo(s, true)
+		if s.Active != nil && s.Active.Type == proto.WatchTypeWebhook {
+			if i.HookURL = e.hookBase(); i.HookURL != "" {
+				i.HookURL += "/hook/" + s.Name
+			}
+			if !q.Session {
+				i.HookToken = s.Token
+			}
+		}
+		return proto.WatchResult{Sources: []proto.WatchSourceInfo{i}}, nil
 	}
 	b := e.sourceInfo(&source{Name: AgentdSource, Active: &proto.WatchSourceDef{Type: AgentdSource}}, false)
 	out := []proto.WatchSourceInfo{b}
@@ -138,6 +149,13 @@ func (e *Engine) sourceAdd(q proto.WatchLinkOpArgs) (proto.WatchResult, error) {
 		e.approve(s)
 		note = "approved"
 	}
+	if def.Type == proto.WatchTypeWebhook {
+		if e.o.Hooks == nil {
+			note += "; the webhook listener is OFF: the user sets webhook = \"127.0.0.1:7479\" under [watch] in config.toml and restarts agentd-watch"
+		} else {
+			note += "; address and secret for the user: agentd watch source show " + name
+		}
+	}
 	e.wake()
 	return proto.WatchResult{Sources: []proto.WatchSourceInfo{e.sourceInfo(s, false)}, Note: note}, nil
 }
@@ -145,7 +163,12 @@ func (e *Engine) sourceAdd(q proto.WatchLinkOpArgs) (proto.WatchResult, error) {
 // approve makes the proposal active with a fresh cursor. Call with mu held.
 func (e *Engine) approve(s *source) {
 	s.Active, s.Proposed, s.Rejected = s.Proposed, nil, false
-	s.Seen, s.Primed, s.Down, s.QGID, s.QID = nil, false, false, "", 0
+	s.cursor, s.Down, s.QGID, s.QID = cursor{}, false, "", 0
+	if s.Active.Type == proto.WatchTypeWebhook && s.Token == "" {
+		var b [24]byte
+		_, _ = rand.Read(b[:])
+		s.Token = hex.EncodeToString(b[:])
+	}
 	delete(e.rt, s.Name)
 	e.saveSource(s)
 	e.o.Log.Info("source approved", "source", s.Name, "hash", defHash(*s.Active))
@@ -416,7 +439,7 @@ func (e *Engine) test(ctx context.Context, a proto.WatchArgs) (proto.WatchResult
 		if !ok {
 			return proto.WatchResult{}, proto.Errorf(proto.CodeNotReady, "watch: source %q is not approved yet", a.Source)
 		}
-		if len(evs) == 0 && !def.Stream && def.Emit != proto.WatchEmitExit {
+		if len(evs) == 0 && !def.Stream && def.Type != proto.WatchTypeWebhook && def.Emit != proto.WatchEmitExit && def.Emit != proto.WatchEmitStatus {
 			if !sameFiles(hashFiles(def), def.Files) {
 				return proto.WatchResult{}, proto.Errorf(proto.CodeConflict, "watch: a file of source %q changed since it was approved", a.Source)
 			}
@@ -425,7 +448,7 @@ func (e *Engine) test(ctx context.Context, a proto.WatchArgs) (proto.WatchResult
 				return proto.WatchResult{}, err
 			}
 			def.TimeoutSec = min(def.TimeoutSec, 20)
-			if evs, _, err = poll(ctx, def, script, nil, true); err != nil {
+			if evs, _, err = e.fetch(ctx, a.Source, def, script, cursor{Primed: true}); err != nil {
 				return proto.WatchResult{}, proto.Errorf(proto.CodeInternal, "watch: %v", err)
 			}
 			note = "over one run made now"
