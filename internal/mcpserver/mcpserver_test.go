@@ -166,7 +166,8 @@ func TestTools(t *testing.T) {
 	slices.Sort(names)
 	want := []string{"agentd_ask", "agentd_claim", "agentd_inbox", "agentd_lease_acquire", "agentd_lease_release",
 		"agentd_lease_renew", "agentd_lease_respond", "agentd_leases", "agentd_peers", "agentd_queue", "agentd_read", "agentd_reply", "agentd_send",
-		"agentd_task_update", "agentd_tasks_set", "agentd_team_agents", "agentd_team_ask", "agentd_team_roster", "agentd_team_send"}
+		"agentd_task_update", "agentd_tasks_set", "agentd_team_agents", "agentd_team_ask", "agentd_team_roster", "agentd_team_send",
+		"agentd_watch_add", "agentd_watch_list", "agentd_watch_manage"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}

@@ -362,6 +362,11 @@ func New(opts Options) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.leaseRespond)
 	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_leases", Description: descLeases,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.leases)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_watch_list", Description: descWatchList,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.watchList) // watch.go
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_watch_add", Description: descWatchAdd}, h.watchAdd)
+	mcp.AddTool(srv, &mcp.Tool{Name: "agentd_watch_manage", Description: descWatchManage,
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: &closedWorld}}, h.watchManage)
 	if h.agentViewEnabled() {
 		mcp.AddTool(srv, &mcp.Tool{Name: "agentd_view", Description: descView,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}, h.view)
