@@ -186,6 +186,7 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
   - CLI: `github.com/spf13/cobra`
   - Config: `github.com/BurntSushi/toml`
   - Lua sources (agentd-watch only): `github.com/yuin/gopher-lua` (pure Go Lua 5.1; same as Pando), used only by `internal/watch`; `agentd` never links it
+  - IMAP extension (agentd-watch only): `github.com/emersion/go-imap` **v1** (v2 is still beta) + `github.com/emersion/go-message`; its memory server is used in tests
   - Terminal QR for `agentd serve pair`: `github.com/skip2/go-qrcode` (pure Go, MIT, no transitive deps; used only in `cmd/agentd/pair.go` to render the pairing URL with half-block characters; a hand-written QR encoder would be riskier than this small, stable library)
   - Desktop UI toolkit (desktop only): `github.com/egoist/mygo` **v0.7.1, pinned exactly** (pure Go via
     purego, GPU rendered with OpenGL, immediate mode with keyed retained state; same toolkit and version
@@ -264,9 +265,11 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/push` | FCM push (plan `docs/plans/agentd/push-fcm_plan.md`): service account `Credentials`, `TokenSource` (RS256 JWT bearer grant, cached, refresh on 401), `Client.Send` (FCM HTTP v1; `ErrUnregistered`, retryable 429/5xx/network 3 tries, no redirects, 10 s, capped reads), `Store` (`$STATE/push/tokens.json`, 32 tokens max); never logs tokens, keys or payload text | stdlib only |
 | `internal/mailbox` | Message store: send, inbox, `Reassign`/`TeamMessagesFor` (assigning @user team messages, `teamassign.go`), `Redirect` (queued plain message to a spawned session), get, state transitions, replies, purge/vacuum, work queues (`Claim`, `QueueItems`, `Queues`), listing digests (`Digest`, `InboxDigest`, `QueueDigest`); team channels: schema v5/v6 columns `origin`, `gid`, `team_state`, `channel` and table `team_outbox` (`team.go`: outbound `pending\|review\|sent\|failed`, backoff, inbound dedupe on `gid`), ask records and the `team_answer` reply (`teamask.go`), `team_notice` messages (`teamnotice.go`) | sqlite |
 | `internal/backlog` | Backlog notes store (plan `docs/plans/agentd/backlog-notes_plan.md`): `$STATE/backlog.db` (SQLite WAL, 0600, schema versioned), `Add/Get/Update/Remove/List/Assign/MarkDone`, `Digest`; at most `proto.MaxNotes`; no text sanitizing or identity rules (the daemon's) | sqlite, proto |
-| `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`def.go` validation and approval text, `exec.go` polled/streamed commands, `http.go` HTTP and Prometheus, `webhook.go`, `lua.go`, `jsonitems.go`, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, sqlite, gopher-lua |
+| `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`def.go` validation and approval text, `exec.go` polled/streamed commands, `http.go` HTTP and Prometheus, `webhook.go`, `lua.go`, `ext.go`, `jsonitems.go`, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, watchext, sqlite, gopher-lua |
 | `internal/watchlink` | Symmetric JSON-lines request/response link daemon <-> agentd-watch over the connection op `watch_link` upgraded | proto |
-| `cmd/agentd-watch` | Service binary: `serve [--socket] [--state] [--log-level]`, `version`; one per state dir (flock) | watch, config, version |
+| `watchext` | Public API of agentd-watch extensions (imported by other modules: keep it compatible); official ones in `watchext/{googlechat,gmail,imap,telegram}`, all registered by `watchext/all` | stdlib (imap: go-imap, go-message) |
+| `watchext/watchmain` | The agentd-watch program: `serve [--socket] [--state] [--log-level]`, `exts`, `build`, `version`; one per state dir (flock) | watch, watchext, config, version |
+| `cmd/agentd-watch` | Service binary = `watchmain` + `watchext/all` | watchext |
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
 | `internal/delivery` | Decide when a session is idle (or, `[delivery] mode = immediate`, ready) and inject queued messages (via `inject`); `Policy`/`Busy`/`Spawn` hooks set by the daemon (spawn an agent per message, `Spawnable`, `ErrSpawnSkipped`); a target that is a `Prompter` (ACP session: `PromptReady`/`Prompt`) gets the notice as a prompt instead; team notices (`format.go`: `FormatTeamNotice`, `TeamAskNoticePrefix`, `TeamNoticePrefix`, chosen by message kind) | session, mailbox, config, inject |
 | `internal/proto` | Wire protocol: JSON request/response + binary framed attach stream | stdlib |
@@ -783,7 +786,17 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   `json.decode|encode|null`, `now`, `log`; base/table/string/math only (no os, io, load, require); `allow` entries
   `host:NAME[:PORT]`, `run:ARGV PREFIX`, `file:/PATH`, `env:NAME` checked at each call and listed in the approval (program files with
   a path are hashed); `state` is JSON <= 64 KiB, emitted keys are remembered (5000), first run = baseline. No memory limit but the
-  unit's `MemoryMax`; a single string pattern match is not interrupted by the timeout. A source is read only while approved and with an
+  unit's `MemoryMax`; a single string pattern match is not interrupted by the timeout. **Extensions** (`ext` + `options`; public package
+  `watchext`: `Extension{Name, Summary, Options, Validate, Access, Poll}`, `Register` from `init`, helpers `Command`/`Output`):
+  official ones are `google-chat` and `gmail` (through the user's `gwork` CLI, read-only commands; chat without `space`
+  lists the spaces and asks the read position only of those active since the last look, at most 20 a look: one request each), `imap` (EXAMINE + BODY.PEEK,
+  state = UIDVALIDITY + last UID, TLS except on loopback) and `telegram` (Bot API `getUpdates`; asking for the next batch confirms
+  the previous one, so state is stored with the events first). Defaults are stored in the definition; a `Secret` option must be
+  exactly one `${env:NAME}`/`${file:PATH}`; the approval shows `Access` and every option; an option that is an absolute path of a
+  program is hashed; keys are remembered (5000), first look = baseline, state <= 64 KiB, a panic is a failed look. Action `exts`
+  lists them. An extension never puts a secret in an error. `agentd-watch build --with MODULE[@VERSION][=DIR]` compiles
+  `watchext/watchmain` + `watchext/all` + the given modules in a temporary module with the user's Go. `watchext` is a public API:
+  only add to it. A source is read only while approved and with an
   active subscription. **Approval**: a source added by a human is approved; one from a session is a mailbox question from that
   session to the human (`Aprobar`/`Rechazar`, full command shown, control and bidi characters escaped) and does not run before.
   Approval is bound to the definition: argv, cwd, script text and the SHA-256 of code files named in argv (argv[0] with a path,

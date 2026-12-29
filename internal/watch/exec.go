@@ -10,13 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/digiogithub/agentd/internal/proto"
+	"github.com/digiogithub/agentd/watchext"
 )
 
 const (
@@ -34,17 +33,7 @@ func command(ctx context.Context, def proto.WatchSourceDef, scriptPath string) *
 	if def.Script != "" {
 		argv = append(argv, scriptPath)
 	}
-	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	c.Dir = def.Cwd
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "AGENTD_") && !strings.HasPrefix(kv, "CLAUDE") {
-			c.Env = append(c.Env, kv)
-		}
-	}
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = 2 * time.Second
-	return c
+	return watchext.Command(ctx, def.Cwd, argv...)
 }
 
 // limited keeps the first max bytes and discards the rest.

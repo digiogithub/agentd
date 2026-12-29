@@ -43,8 +43,12 @@ func normalize(def proto.WatchSourceDef) (proto.WatchSourceDef, error) {
 	case proto.WatchTypeLua:
 		used.Script, used.Allow = def.Script, def.Allow
 		err = checkLua(def)
+	case proto.WatchTypeExt:
+		if err = extDef(&def); err == nil {
+			used.Ext, used.Options = def.Ext, def.Options
+		}
 	default:
-		err = invalid("unknown type %q (exec, http, prometheus, webhook, lua)", def.Type)
+		err = invalid("unknown type %q (exec, http, prometheus, webhook, lua, ext)", def.Type)
 	}
 	if err != nil {
 		return def, err
@@ -235,6 +239,15 @@ func describe(name, by string, def proto.WatchSourceDef) string {
 		for _, a := range def.Allow {
 			k, v, _ := strings.Cut(a, ":")
 			fmt.Fprintf(&b, "  - %s %s\n", what[k], visible(v, ""))
+		}
+	}
+	if def.Type == proto.WatchTypeExt {
+		fmt.Fprintf(&b, "Extensión %s de agentd-watch. Va a:\n", def.Ext)
+		for _, a := range extAccess(def) {
+			fmt.Fprintf(&b, "  - %s\n", visible(a, ""))
+		}
+		for _, k := range sortedKeys(def.Options) {
+			line("Opción", k+" = "+def.Options[k])
 		}
 	}
 	for _, h := range sortedKeys(def.Headers) {

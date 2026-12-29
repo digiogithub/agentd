@@ -19,6 +19,8 @@ func (e *Engine) Op(ctx context.Context, q proto.WatchLinkOpArgs) (proto.WatchRe
 	switch a.Action {
 	case proto.WatchStatus:
 		return proto.WatchResult{Version: e.o.Version, Webhook: e.hookBase()}, nil
+	case proto.WatchExts:
+		return proto.WatchResult{Exts: listExts()}, nil
 	case proto.WatchSources, proto.WatchSourceShow:
 		return e.listSources(q)
 	case proto.WatchSourceAdd:

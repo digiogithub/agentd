@@ -21,7 +21,7 @@ wakes the agent through its mailbox only when something matches.
 
 1. **Done.** Service, link, sources `exec` and `agentd`, approval, filters, batching, backlog control, CLI, MCP, packages.
 2. **Done.** Lua sources (gopher-lua, as in Pando, with an allow list per source), HTTP, Prometheus, webhook, JSON arrays.
-3. Public extension package and `agentd-watch build --with MODULE` (xcaddy only builds Caddy); Google Chat, Gmail,
+3. **Done.** Public extension package `watchext` and `agentd-watch build --with MODULE` (xcaddy only builds Caddy); Google Chat, Gmail,
    IMAP, Telegram.
 4. Desktop and mobile UI (needs relay access to op `watch`).
 
@@ -31,6 +31,8 @@ The contract is in AGENTS.md, "Watch subscriptions".
 
 - An approved command runs with the user's permissions. The approval covers the code files named in the command, not
   files those open, nor programs found through PATH.
+- The approval of an extension source covers its options, not the code of the extension: that is part of the binary.
+- Chat and mail are read as "unread": what the user opens within the polling period is not reported.
 - A Prometheus alert already firing when a second agent subscribes is not repeated to it: `agentd watch test SOURCE`.
 - An approval question about a source the user added (its script changed) comes from `watch:agentd-watch`, not from a
   session, so the Panel does not list it; it is in the inbox and in `agentd watch sources`.

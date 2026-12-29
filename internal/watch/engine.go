@@ -290,6 +290,8 @@ func (e *Engine) fetch(ctx context.Context, name string, def proto.WatchSourceDe
 		return pollPrometheus(ctx, def, cur)
 	case proto.WatchTypeLua:
 		return pollLua(ctx, e.o.Log.With("source", name), def, cur)
+	case proto.WatchTypeExt:
+		return pollExt(ctx, e.o.Log.With("source", name), def, cur)
 	}
 	return poll(ctx, def, script, cur)
 }

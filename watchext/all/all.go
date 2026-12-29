@@ -1,0 +1,9 @@
+// Package all registers the official agentd-watch extensions.
+package all
+
+import (
+	_ "github.com/digiogithub/agentd/watchext/gmail"
+	_ "github.com/digiogithub/agentd/watchext/googlechat"
+	_ "github.com/digiogithub/agentd/watchext/imap"
+	_ "github.com/digiogithub/agentd/watchext/telegram"
+)

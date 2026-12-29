@@ -21,7 +21,7 @@ import (
 const (
 	maxAllow     = 30
 	maxLuaEvents = 1000
-	maxLuaState  = 64 << 10
+	maxState     = 64 << 10
 	maxLuaString = 8 << 20
 )
 
@@ -118,33 +118,12 @@ func pollLua(ctx context.Context, log *slog.Logger, def proto.WatchSourceDef, cu
 	if next.State, err = json.Marshal(v); err != nil {
 		return nil, cur, fmt.Errorf("state: %w", err)
 	}
-	if len(next.State) > maxLuaState {
-		return nil, cur, fmt.Errorf("state larger than %d bytes", maxLuaState)
+	if len(next.State) > maxState {
+		return nil, cur, fmt.Errorf("state larger than %d bytes", maxState)
 	}
-	had := map[string]bool{}
-	for _, k := range cur.Seen {
-		had[k] = true
-	}
-	next.Seen = slices.Clone(cur.Seen)
-	var out []Event
-	for _, ev := range r.evs {
-		if ev.Key != "" {
-			k := hash(ev.Key)
-			if had[k] {
-				continue
-			}
-			had[k] = true
-			next.Seen = append(next.Seen, k)
-		}
-		out = append(out, ev)
-	}
-	if n := len(next.Seen) - maxSeen; n > 0 {
-		next.Seen = next.Seen[n:]
-	}
-	if !cur.Primed {
-		out = nil // the first run is the baseline
-	}
-	return out, next, nil
+	evs, seen := unseen(r.evs, cur)
+	next.Seen = seen
+	return evs, next, nil
 }
 
 func (r *luaRun) open(L *lua.LState) {

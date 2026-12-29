@@ -148,6 +148,11 @@ func hashFiles(def proto.WatchSourceDef) map[string]string {
 			hashArgv(strings.Fields(argv), "/", out)
 		}
 	}
+	for _, v := range def.Options { // a program an extension runs
+		if filepath.IsAbs(v) {
+			hashArgv([]string{"", v}, "/", out)
+		}
+	}
 	if len(out) == 0 {
 		return nil
 	}

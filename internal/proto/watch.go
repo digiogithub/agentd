@@ -28,6 +28,7 @@ const (
 	WatchStatus        = "status"
 	WatchSources       = "sources"
 	WatchSourceShow    = "source_show"
+	WatchExts          = "exts"
 	WatchSourceAdd     = "source_add"
 	WatchSourceApprove = "source_approve" // humans
 	WatchSourceReject  = "source_reject"  // humans
@@ -58,6 +59,7 @@ const (
 	WatchTypePrometheus = "prometheus" // URL (server), Query, Headers: a series that appears or goes
 	WatchTypeWebhook    = "webhook"    // Items: the service receives POST /hook/<source>
 	WatchTypeLua        = "lua"        // Script, Allow
+	WatchTypeExt        = "ext"        // Ext, Options: Go code compiled into the service (package watchext)
 )
 
 // WatchSourceDef is what a source runs. Its hash is what a human approves.
@@ -84,6 +86,25 @@ type WatchSourceDef struct {
 	// Allow is what a Lua script may reach: host:NAME[:PORT], run:ARGV PREFIX,
 	// file:PATH, env:NAME.
 	Allow []string `json:"allow,omitempty"`
+
+	Ext     string            `json:"ext,omitempty"`
+	Options map[string]string `json:"options,omitempty"` // secret ones are ${env:NAME} or ${file:PATH}
+}
+
+// WatchExtInfo describes an extension of the running service.
+type WatchExtInfo struct {
+	Name    string           `json:"name"`
+	Summary string           `json:"summary"`
+	Options []WatchExtOption `json:"options,omitempty"`
+}
+
+// WatchExtOption is one of its settings.
+type WatchExtOption struct {
+	Name     string `json:"name"`
+	Help     string `json:"help,omitempty"`
+	Default  string `json:"default,omitempty"`
+	Required bool   `json:"required,omitempty"`
+	Secret   bool   `json:"secret,omitempty"`
 }
 
 // WatchSourceInfo is a source as listed.
@@ -151,6 +172,7 @@ type WatchArgs struct {
 type WatchResult struct {
 	Sources []WatchSourceInfo `json:"sources,omitempty"`
 	Subs    []WatchSubInfo    `json:"subs,omitempty"`
+	Exts    []WatchExtInfo    `json:"exts,omitempty"`
 	Seen    int               `json:"seen,omitempty"`
 	Matched int               `json:"matched,omitempty"`
 	Samples []string          `json:"samples,omitempty"`
