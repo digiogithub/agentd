@@ -75,18 +75,61 @@ func (s *Server) handleWatchLink(conn net.Conn, codec *proto.Codec, req proto.Re
 		old.Close()
 	}
 	s.Log.Info("watch: service linked", "pid", peer.pid)
+	s.watchChanged()
 	err = l.Run()
 	s.watch.mu.Lock()
 	if s.watch.link == l {
 		s.watch.link = nil
 	}
 	s.watch.mu.Unlock()
+	s.watchChanged()
 	s.Log.Info("watch: service link closed", "err", err)
 	return true
 }
 
+func (s *Server) watchChanged() {
+	s.publish(proto.EvWatchChanged, "", proto.WatchChangedData{Linked: s.watch.get() != nil})
+}
+
+// watchDeviceActions is what a relay device may do (relayGate checked its
+// kind and scope). source_add is not here: a source added by the human is
+// approved, so it would run any command; proposals can be approved.
+var watchDeviceActions = map[string]bool{ // true = recorded in the relay audit
+	proto.WatchStatus: false, proto.WatchExts: false, proto.WatchSources: false, proto.WatchSourceShow: false, proto.WatchLs: false,
+	proto.WatchTest: true, proto.WatchAdd: true, proto.WatchPause: true, proto.WatchResume: true, proto.WatchRenew: true, proto.WatchRm: true,
+	proto.WatchSourceApprove: true, proto.WatchSourceReject: true, proto.WatchSourceRm: true,
+}
+
+// watchDevice is watchOp for a relay device.
+func (s *Server) watchDevice(ctx context.Context, who caller, a proto.WatchArgs) (proto.WatchResult, error) {
+	audit, ok := watchDeviceActions[a.Action]
+	if !ok {
+		return proto.WatchResult{}, proto.Errorf(proto.CodeForbidden, "watch %s: not allowed over the relay; do it on the host", a.Action)
+	}
+	if (a.Action == proto.WatchSourceApprove || a.Action == proto.WatchSourceReject) && a.Hash == "" {
+		return proto.WatchResult{}, proto.Errorf(proto.CodeInvalid, "watch %s: hash required (the proposal the user looked at)", a.Action)
+	}
+	dev := who.dev
+	who.dev = nil
+	res, err := s.watchOp(ctx, who, a)
+	for i := range res.Sources {
+		res.Sources[i].HookToken = ""
+	}
+	if audit {
+		f := map[string]any{"device": dev.ID, "op": proto.OpWatch, "action": a.Action, "source": a.Source, "id": a.ID, "session": a.Session}
+		if err != nil {
+			f["code"] = proto.CodeOf(err)
+		}
+		s.relayAudit("op", f)
+	}
+	return res, err
+}
+
 // watchOp forwards op watch.
 func (s *Server) watchOp(ctx context.Context, who caller, a proto.WatchArgs) (proto.WatchResult, error) {
+	if who.dev != nil {
+		return s.watchDevice(ctx, who, a)
+	}
 	var res proto.WatchResult
 	l := s.watch.get()
 	if l == nil {
@@ -176,6 +219,9 @@ func (s *Server) watchCall(ctx context.Context, method string, data json.RawMess
 			return nil, err
 		}
 		return s.watchLaunch(ctx, name)
+	case proto.WatchLinkChanged:
+		s.watchChanged()
+		return nil, nil
 	case proto.WatchLinkClose:
 		var a proto.WatchClose
 		if err := dec(&a); err != nil {

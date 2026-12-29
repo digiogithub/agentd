@@ -61,6 +61,9 @@ func (e *Engine) sourceInfo(s *source, script bool) proto.WatchSourceInfo {
 		i.State = "rejected"
 	}
 	i.Hash = defHash(i.Def)
+	if s.Proposed != nil && s.QID > 0 {
+		i.QuestionID = s.QID
+	}
 	if !script {
 		i.Def.Script = ""
 	}
@@ -81,6 +84,9 @@ func (e *Engine) listSources(q proto.WatchLinkOpArgs) (proto.WatchResult, error)
 			return proto.WatchResult{}, noSource(q.Args.Source)
 		}
 		i := e.sourceInfo(s, true)
+		if by := s.ProposedBy; i.Def.Type != "" {
+			i.Review = describe(s.Name, by, i.Def, 0)
+		}
 		if s.Active != nil && s.Active.Type == proto.WatchTypeWebhook {
 			if i.HookURL = e.hookBase(); i.HookURL != "" {
 				i.HookURL += "/hook/" + s.Name

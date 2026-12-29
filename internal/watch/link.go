@@ -36,6 +36,9 @@ func (l linkDaemon) Launch(ctx context.Context, name string) (r string, err erro
 func (l linkDaemon) CloseQuestion(ctx context.Context, c proto.WatchClose) error {
 	return l.c.Call(ctx, proto.WatchLinkClose, c, nil)
 }
+func (l linkDaemon) Changed(ctx context.Context) error {
+	return l.c.Call(ctx, proto.WatchLinkChanged, nil, nil)
+}
 
 // Link keeps the engine connected to the daemon on socket until ctx ends. It
 // never starts a daemon.

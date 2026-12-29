@@ -60,6 +60,7 @@ type Engine struct {
 	wg      sync.WaitGroup
 	kick    chan struct{}
 	lastSt  time.Time
+	told    string // fingerprint the clients were last told about
 }
 
 type reader struct {
@@ -401,6 +402,40 @@ func (e *Engine) filesChanged(ctx context.Context, name string, def proto.WatchS
 	e.wake()
 }
 
+// announce tells the clients (through the daemon's event) that what they list
+// changed: not at each event read, only states.
+func (e *Engine) announce(ctx context.Context) {
+	e.mu.Lock()
+	var b strings.Builder
+	for _, n := range sortedKeys(e.sources) {
+		s := e.sources[n]
+		fmt.Fprintf(&b, "%s|%t|%t|%t|%t", n, s.Active != nil, s.Rejected, s.Down, e.run[n] != nil)
+		if s.Active != nil {
+			b.WriteString(defHash(*s.Active))
+		}
+		if s.Proposed != nil {
+			fmt.Fprintf(&b, "?%s|%d", defHash(*s.Proposed), s.QID)
+		}
+		b.WriteByte('\n')
+	}
+	for _, id := range sortedKeys(e.subs) {
+		s := e.subs[id]
+		fmt.Fprintf(&b, "%s|%s|%s|%t|%d\n", id, s.State, s.Reason, s.Ended, s.ExpiresAt.Unix())
+	}
+	fp, d := b.String(), e.d
+	same := fp == e.told
+	e.mu.Unlock()
+	if same || d == nil {
+		return
+	}
+	if err := d.Changed(ctx); err != nil && proto.CodeOf(err) != proto.CodeInvalid { // invalid: an older daemon
+		return
+	}
+	e.mu.Lock()
+	e.told = fp
+	e.mu.Unlock()
+}
+
 // result tracks failures: after FailLimit in a row the subscribers are told
 // once that the source is down, and once when it works again.
 func (e *Engine) result(ctx context.Context, name string, err error) {
@@ -542,6 +577,7 @@ func (e *Engine) step(ctx context.Context) {
 	if refresh {
 		e.backlog(ctx, d, now)
 	}
+	e.announce(ctx)
 }
 
 func (e *Engine) subIDs() []string {
@@ -918,7 +954,7 @@ func (e *Engine) askApprovals(ctx context.Context, d Daemon) {
 	for _, s := range e.sources {
 		if s.Proposed != nil && s.QGID != "" && s.QID == 0 {
 			asks = append(asks, proto.WatchAsk{From: s.ProposedBy, GID: s.QGID, Subject: "Fuente «" + s.Name + "»: ¿aprobar?",
-				Body: describe(s.Name, s.ProposedBy, *s.Proposed), Options: []string{ansApprove, ansReject}})
+				Body: describe(s.Name, s.ProposedBy, *s.Proposed, 3000), Options: []string{ansApprove, ansReject}})
 		}
 	}
 	e.mu.Unlock()

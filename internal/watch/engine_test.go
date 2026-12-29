@@ -23,6 +23,7 @@ type fakeDaemon struct {
 	asks     []proto.WatchAsk
 	closed   []proto.WatchClose
 	launched []string
+	changed  int
 	sessions []proto.WatchSession
 	missing  bool // the recipient is not registered
 	loseOnce bool // store the next message but lose the answer
@@ -92,6 +93,13 @@ func (f *fakeDaemon) CloseQuestion(_ context.Context, c proto.WatchClose) error 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = append(f.closed, c)
+	return nil
+}
+
+func (f *fakeDaemon) Changed(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changed++
 	return nil
 }
 
@@ -301,6 +309,9 @@ func TestAgentProposalNeedsApproval(t *testing.T) {
 	if q.From != "a1" || !strings.Contains(q.Body, "./check.sh") || strings.Contains(q.Body, "\u202e") || len(q.Options) != 2 {
 		t.Fatalf("question = %+v", q)
 	}
+	eventually(t, "question id", func() bool {
+		return r.must(human, proto.WatchArgs{Action: proto.WatchSourceShow, Source: "chk"}).Sources[0].QuestionID > 0
+	})
 	ran := func() bool { _, err := os.Stat(filepath.Join(dir, "ran")); return err == nil }
 	time.Sleep(200 * time.Millisecond)
 	if ran() {
@@ -334,7 +345,7 @@ func TestAgentProposalNeedsApproval(t *testing.T) {
 	if w, err := r.e.Answer(context.Background(), proto.WatchAnswer{GID: r.d.questions()[1].GID, Body: "Rechazar"}); err != nil || w != "" {
 		t.Fatalf("reject: %q %v; questions %+v", w, err, r.d.questions())
 	}
-	if s := r.must("a1", proto.WatchArgs{Action: proto.WatchSourceShow, Source: "chk"}).Sources[0]; s.State != "rejected" {
+	if s := r.must("a1", proto.WatchArgs{Action: proto.WatchSourceShow, Source: "chk"}).Sources[0]; s.State != "rejected" || s.QuestionID != 0 {
 		t.Fatalf("state = %s", s.State)
 	}
 }
@@ -490,5 +501,38 @@ func TestDiffSessions(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("step %d: %q, want %q", i, c.got, c.want)
 		}
+	}
+}
+
+// The clients are told when a state changes, once, and not at each event.
+func TestChangesAreAnnounced(t *testing.T) {
+	r := still(t)
+	count := func() int { r.d.mu.Lock(); defer r.d.mu.Unlock(); return r.d.changed }
+	r.step()
+	n := count()
+	r.step()
+	if count() != n {
+		t.Fatal("announced without a change")
+	}
+	r.must("a1", proto.WatchArgs{Action: proto.WatchSourceAdd, Source: "s", Def: execDef(t.TempDir(), "true")})
+	r.step()
+	if count() != n+1 {
+		t.Fatalf("a proposal: %d, had %d", count(), n)
+	}
+	id := r.must("a1", proto.WatchArgs{Action: proto.WatchAdd, Source: "s", BatchSec: 1}).Subs[0].ID
+	r.must("human:u", proto.WatchArgs{Action: proto.WatchSourceApprove, Source: "s"})
+	r.step()
+	n = count()
+	r.feed("s", "x", "y")
+	r.step()
+	r.pass(2 * time.Second)
+	r.step()
+	if count() != n {
+		t.Fatal("announced at an event")
+	}
+	r.must("human:u", proto.WatchArgs{Action: proto.WatchPause, ID: id})
+	r.step()
+	if count() != n+1 {
+		t.Fatal("a pause was not announced")
 	}
 }

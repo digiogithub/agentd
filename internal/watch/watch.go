@@ -89,6 +89,7 @@ type Daemon interface {
 	Sessions(ctx context.Context) ([]proto.WatchSession, error)
 	Launch(ctx context.Context, name string) (string, error)
 	CloseQuestion(ctx context.Context, c proto.WatchClose) error
+	Changed(ctx context.Context) error
 }
 
 // filter is the compiled pattern of a subscription.

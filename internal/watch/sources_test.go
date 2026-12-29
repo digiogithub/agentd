@@ -250,7 +250,7 @@ func TestDescribeShowsEverything(t *testing.T) {
 		{proto.WatchSourceDef{Type: "webhook"}, []string{"No ejecuta nada"}},
 		{proto.WatchSourceDef{Type: "lua", Script: "function poll() end", Allow: []string{"run:git log", "host:h.example"}}, []string{"function poll() end", "git log", "h.example"}},
 	} {
-		got := describe("n", "a1", norm(t, c.d))
+		got := describe("n", "a1", norm(t, c.d), 0)
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: %q missing in\n%s", c.d.Type, w, got)

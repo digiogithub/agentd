@@ -56,7 +56,7 @@ func TestExtDefinition(t *testing.T) {
 	if _, err := normalize(proto.WatchSourceDef{Type: "ext", Ext: "nope"}); err == nil {
 		t.Error("unknown extension accepted")
 	}
-	got := describe("n", "a1", norm(t, proto.WatchSourceDef{Type: "ext", Ext: "test-ext", Options: map[string]string{"url": "u1", "key": "${env:K}"}}))
+	got := describe("n", "a1", norm(t, proto.WatchSourceDef{Type: "ext", Ext: "test-ext", Options: map[string]string{"url": "u1", "key": "${env:K}"}}), 0)
 	for _, w := range []string{"test-ext", "reach u1", "key = ${env:K}", "mode = m"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("%q missing in\n%s", w, got)

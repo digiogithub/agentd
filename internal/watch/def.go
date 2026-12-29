@@ -212,7 +212,8 @@ func readRef(ref string, limit int64) (string, error) {
 }
 
 // describe is the text a human approves: everything the source may do.
-func describe(name, by string, def proto.WatchSourceDef) string {
+// maxScript cuts the script (0 = whole).
+func describe(name, by string, def proto.WatchSourceDef, maxScript int) string {
 	var b strings.Builder
 	line := func(k, v string) { fmt.Fprintf(&b, "%s: %s\n", k, visible(v, "")) }
 	fmt.Fprintf(&b, "%s quiere crear la fuente «%s».", by, name)
@@ -268,9 +269,9 @@ func describe(name, by string, def proto.WatchSourceDef) string {
 	}
 	if def.Script != "" {
 		s := visible(def.Script, "\n\t")
-		if len(s) > 3000 {
+		if maxScript > 0 && len(s) > maxScript {
 			fmt.Fprintf(&b, "\nEl script tiene %d bytes y aquí solo ves el principio. Revísalo entero: agentd watch source show %s\n", len(s), name)
-			s = clip(s, 3000)
+			s = clip(s, maxScript)
 		}
 		b.WriteString("\nScript:\n" + s + "\n")
 	}
@@ -278,7 +279,7 @@ func describe(name, by string, def proto.WatchSourceDef) string {
 	return b.String()
 }
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

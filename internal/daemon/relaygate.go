@@ -133,6 +133,12 @@ func relayGate(d *relayDevice, req *proto.Request) (string, error) {
 			return "", forbid("the backlog is for owner devices that are not limited to some sessions")
 		}
 		return "", need(config.RelayScopeOperate)
+	case proto.OpWatch:
+		// Which actions: watchDevice.
+		if d.Kind != relayDeviceKindOwner || len(d.Sessions) > 0 {
+			return "", forbid("watch subscriptions are for owner devices that are not limited to some sessions")
+		}
+		return "", need(config.RelayScopeOperate)
 	case proto.OpPushRegister, proto.OpPushUnregister, proto.OpPushLs:
 		// Owner devices of any scope (an app registers its own token);
 		// guests have no use for it. push_test is never exposed.

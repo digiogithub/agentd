@@ -114,12 +114,32 @@ func TestEndToEnd(t *testing.T) {
 		return id
 	}
 	id := question("aprobar")
+	events, err := client.Dial(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	sub, err := events.Subscribe(proto.SubscribeArgs{Kinds: []string{"watch"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := c.Watch(proto.WatchArgs{Action: proto.WatchSourceShow, Source: "app"}); err != nil || !strings.Contains(r.Sources[0].Review, "tail -n0 -f app.log") {
+		t.Fatalf("review: %+v %v", r, err)
+	}
 	if _, err := bot.Watch(proto.WatchArgs{Action: proto.WatchSourceApprove, Source: "app"}); client.ErrorCode(err) != proto.CodeForbidden {
 		t.Fatalf("the agent approved itself: %v", err)
 	}
 	if m, err := c.Reply(id, "Aprobar"); err != nil || m.Warning != "" {
 		t.Fatalf("approve: %+v %v", m, err)
 	}
+	waitFor(t, "watch.changed", func() bool {
+		select {
+		case ev := <-sub.Events:
+			return ev.Kind == proto.EvWatchChanged && strings.Contains(string(ev.Data), "true")
+		default:
+			return false
+		}
+	})
 	waitFor(t, "source running", func() bool {
 		r, err := c.Watch(proto.WatchArgs{Action: proto.WatchSourceShow, Source: "app"})
 		return err == nil && r.Sources[0].Running

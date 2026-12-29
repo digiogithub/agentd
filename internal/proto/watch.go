@@ -20,6 +20,16 @@ const (
 	OpWatchLink = "watch_link"
 )
 
+// EvWatchChanged is published (no session: humans only) when the service
+// links or unlinks, or when a source, a proposal or a subscription changes
+// (not at each event read). It carries no detail: call op watch.
+const EvWatchChanged = "watch.changed"
+
+// WatchChangedData is its data.
+type WatchChangedData struct {
+	Linked bool `json:"linked"`
+}
+
 // KindWatch is Message.Kind of a watch notice.
 const KindWatch = "watch"
 
@@ -125,6 +135,11 @@ type WatchSourceInfo struct {
 	// humans only).
 	HookURL   string `json:"hook_url,omitempty"`
 	HookToken string `json:"hook_token,omitempty"`
+	// Review (source_show) is the text a human reads before deciding: what
+	// the source runs or reaches, in Spanish, with the whole script.
+	Review string `json:"review,omitempty"`
+	// QuestionID is the mailbox id of the open approval question.
+	QuestionID int64 `json:"question_id,omitempty"`
 }
 
 // WatchSubInfo is a subscription as listed.
@@ -191,6 +206,7 @@ const (
 	WatchLinkSessions = "sessions" // nil → []WatchSession
 	WatchLinkLaunch   = "launch"   // string → string (result text)
 	WatchLinkClose    = "close"    // WatchClose → nil
+	WatchLinkChanged  = "changed"  // nil → nil: publish watch.changed
 
 	WatchLinkOp     = "op"     // WatchLinkOpArgs → WatchResult
 	WatchLinkAnswer = "answer" // WatchAnswer → string (warning)
