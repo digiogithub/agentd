@@ -23,7 +23,8 @@ func watchCmd() *cobra.Command {
 		Use:   "watch",
 		Short: "Subscribe an agent to a data source instead of polling it",
 		Long: `The agentd-watch service reads sources by software (a command run every so
-often, a command that keeps printing, agentd's own sessions) and leaves a
+often, a command that keeps printing, a URL, a Prometheus query, webhooks, a
+Lua script, agentd's own sessions) and leaves a
 message in an agent's mailbox when a subscription matches. No model runs until
 there is something to look at.
 
@@ -55,27 +56,90 @@ func watchCall(a proto.WatchArgs) (proto.WatchResult, error) {
 func watchSourceAddCmd() *cobra.Command {
 	var def proto.WatchSourceDef
 	var every, timeout time.Duration
-	var script string
+	var script, httpURL, promURL, luaFile string
+	var headers []string
+	var hook bool
 	cmd := &cobra.Command{
-		Use:   "add NAME [flags] -- COMMAND [ARG...]",
+		Use:   "add NAME [flags] [-- COMMAND [ARG...]]",
 		Short: "Add a source, or change one (from an agent: the user must approve it)",
-		Long: `Add a source that runs COMMAND. What it prints becomes events:
+		Example: `  agentd watch source add api-log --stream -- ssh web1 tail -n0 -F /var/log/api.log
+  agentd watch source add unread --emit json --key id -- mail-cli list --unread --json
+  agentd watch source add site --http https://example.com/health --emit status
+  agentd watch source add issues --http https://api.example.com/issues --items data --key id \
+      --header 'Authorization: Bearer ${file:~/.config/example/token}'
+  agentd watch source add down --prometheus http://127.0.0.1:9090 --query 'up == 0'
+  agentd watch source add deploys --webhook
+  agentd watch source add queue --lua queue.lua --allow host:api.example.com --allow env:QUEUE_TOKEN`,
+		Long: `Add a source. Its type is what you give:
+
+  -- COMMAND        run a command, or follow it with --stream
+  --http URL        GET a URL (emit change by default, or lines, jsonl, json, status)
+  --prometheus URL  evaluate --query: a series that appears is "firing", one that
+                    goes is "resolved" (field event); those firing at the first look count
+  --webhook         receive POST /hook/NAME; 'source show NAME' prints the address and
+                    the secret (Authorization: Bearer, X-Gitlab-Token or GitHub's
+                    signature). Needs [watch] webhook = "127.0.0.1:7479" in config.toml
+  --lua FILE        run poll(state) of a Lua script that reaches only what --allow
+                    lists: host:NAME[:PORT], run:PROGRAM [ARG...], file:/PATH, env:NAME
+
+What a command prints, or a URL returns, becomes events:
 
   --emit lines   each line the previous run did not print (default)
   --emit jsonl   each line is {"key","title","text","fields":{},"link"}
+  --emit json    each new element of a JSON array: --items is its dotted path (default:
+                 the document), --key the field that identifies one (default: all of it)
   --emit change  the whole output, when it changed
   --emit exit    the exit code, when it changed (start value 0)
+  --emit status  the HTTP status, when it changed (start value 200)
 
-The first run is the baseline and notifies nothing (except --emit exit). With
+The first run is the baseline and notifies nothing (except exit and status). With
 --stream the command keeps running and every line is an event. --script FILE
 stores the file's content with the source and passes it as COMMAND's last
-argument. Do not put secrets in the command: read them from a file or a
-keychain. The command runs with the user's permissions, without a shell.`,
+argument. Do not put secrets in a source, it is stored and shown: in a header
+write ${env:NAME} or ${file:PATH}. A command runs with the user's permissions,
+without a shell.
+
+A Lua script has string, table, math, now(), log(text), json.decode/encode,
+http.get(url, {headers={}}) -> {status, body, headers}, run({"prog", "arg"}) ->
+{code, out, err}, read_file(path), env(name) and
+emit{key=, title=, text=, link=, fields={}}. A key already emitted is not
+emitted again, and the table state is kept between runs.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			def.Type, def.Cmd = "exec", args[1:]
+			def.Cmd = args[1:]
+			n := 0
+			for _, x := range []struct {
+				on  bool
+				typ string
+			}{{len(def.Cmd) > 0, proto.WatchTypeExec}, {httpURL != "", proto.WatchTypeHTTP}, {promURL != "", proto.WatchTypePrometheus},
+				{hook, proto.WatchTypeWebhook}, {luaFile != "", proto.WatchTypeLua}} {
+				if x.on {
+					def.Type = x.typ
+					n++
+				}
+			}
+			if n != 1 {
+				return errors.New("give one of: -- COMMAND, --http, --prometheus, --webhook or --lua")
+			}
+			def.URL = httpURL + promURL
+			for _, h := range headers {
+				k, v, ok := strings.Cut(h, ":")
+				if !ok {
+					return fmt.Errorf("header %q is not NAME: VALUE", k)
+				}
+				if def.Headers == nil {
+					def.Headers = map[string]string{}
+				}
+				def.Headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+			if luaFile != "" {
+				if script != "" {
+					return errors.New("--script goes with a command; --lua already names the script")
+				}
+				script = luaFile
+			}
 			def.EverySec, def.TimeoutSec = int(every/time.Second), int(timeout/time.Second)
-			if def.Cwd == "" {
+			if def.Cwd == "" && def.Type == proto.WatchTypeExec {
 				def.Cwd, _ = os.Getwd()
 			}
 			if script != "" {
@@ -96,9 +160,18 @@ keychain. The command runs with the user's permissions, without a shell.`,
 	f := cmd.Flags()
 	f.DurationVar(&every, "every", 0, "how often to run it (default 1m, minimum 5s)")
 	f.DurationVar(&timeout, "timeout", 0, "limit of one run (default 30s)")
-	f.StringVar(&def.Emit, "emit", "", "lines, jsonl, change or exit")
+	f.StringVar(&def.Emit, "emit", "", "lines, jsonl, json, change, exit or status")
 	f.BoolVar(&def.Stream, "stream", false, "the command keeps running (restarted when it ends)")
 	f.StringVar(&def.Cwd, "cwd", "", "working directory, absolute (default: current)")
+	f.StringVar(&httpURL, "http", "", "source type: GET this URL")
+	f.StringVar(&promURL, "prometheus", "", "source type: Prometheus server URL")
+	f.StringVar(&def.Query, "query", "", "PromQL query (with --prometheus)")
+	f.BoolVar(&hook, "webhook", false, "source type: receive webhooks")
+	f.StringVar(&luaFile, "lua", "", "source type: Lua script file (its content is stored)")
+	f.StringArrayVar(&def.Allow, "allow", nil, "what the Lua script may reach (repeatable)")
+	f.StringArrayVar(&headers, "header", nil, "request header 'NAME: VALUE' (repeatable)")
+	f.StringVar(&def.Items, "items", "", "dotted path of the JSON array")
+	f.StringVar(&def.Key, "key", "", "dotted field that identifies a JSON item")
 	f.StringVar(&script, "script", "", "file stored with the source and passed as the last argument")
 	return cmd
 }
@@ -108,11 +181,41 @@ func printSource(w io.Writer, s proto.WatchSourceInfo) {
 	if s.Update {
 		fmt.Fprint(w, ", a change waits for approval: shown here")
 	}
-	fmt.Fprintf(w, ")\nby:       %s\ncommand:  %q\ncwd:      %q\n", s.ProposedBy, s.Def.Cmd, s.Def.Cwd)
-	if s.Def.Stream {
+	fmt.Fprintf(w, ")\nby:       %s\n", s.ProposedBy)
+	d := s.Def
+	if d.Type != proto.WatchTypeExec {
+		fmt.Fprintf(w, "type:     %s\n", d.Type)
+	} else {
+		fmt.Fprintf(w, "command:  %q\ncwd:      %q\n", d.Cmd, d.Cwd)
+	}
+	for _, x := range [][2]string{{"url", d.URL}, {"query", d.Query}, {"items", d.Items}, {"key", d.Key}} {
+		if x[1] != "" {
+			fmt.Fprintf(w, "%-9s %q\n", x[0]+":", x[1])
+		}
+	}
+	for k, v := range d.Headers {
+		fmt.Fprintf(w, "header:   %s: %q\n", k, v)
+	}
+	for _, a := range d.Allow {
+		fmt.Fprintf(w, "allow:    %q\n", a)
+	}
+	if d.Type == proto.WatchTypeWebhook {
+		if s.HookURL != "" {
+			fmt.Fprintf(w, "address:  %s\n", s.HookURL)
+		} else if s.State == "approved" {
+			fmt.Fprintln(w, "address:  the listener is off ([watch] webhook in config.toml)")
+		}
+		if s.HookToken != "" {
+			fmt.Fprintf(w, "secret:   %s\n", s.HookToken)
+		}
+	} else if s.Def.Stream {
 		fmt.Fprintf(w, "runs:     continuously, emit %s\n", s.Def.Emit)
 	} else {
-		fmt.Fprintf(w, "runs:     every %s, timeout %ds, emit %s\n", time.Duration(s.Def.EverySec)*time.Second, s.Def.TimeoutSec, s.Def.Emit)
+		fmt.Fprintf(w, "runs:     every %s, timeout %ds", time.Duration(d.EverySec)*time.Second, d.TimeoutSec)
+		if d.Emit != "" {
+			fmt.Fprintf(w, ", emit %s", d.Emit)
+		}
+		fmt.Fprintln(w)
 	}
 	for f, h := range s.Def.Files {
 		fmt.Fprintf(w, "file:     %q sha256 %s\n", f, h)
@@ -200,7 +303,7 @@ func watchSourcesCmd() *cobra.Command {
 				return printJSON(cmd.OutOrStdout(), r.Sources)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "SOURCE\tSTATE\tSUBS\tEVENTS\tLAST RUN\tCOMMAND")
+			fmt.Fprintln(w, "SOURCE\tSTATE\tSUBS\tEVENTS\tLAST RUN\tREADS")
 			for _, s := range r.Sources {
 				st, what := s.State, strings.Join(s.Def.Cmd, " ")
 				switch {
@@ -212,7 +315,15 @@ func watchSourcesCmd() *cobra.Command {
 				if s.Update {
 					st += "*"
 				}
-				if s.Def.Type != "exec" {
+				switch s.Def.Type {
+				case proto.WatchTypeExec:
+				case proto.WatchTypeHTTP, proto.WatchTypePrometheus:
+					what = strings.TrimSpace(s.Def.Type + " " + s.Def.URL + " " + s.Def.Query)
+				case proto.WatchTypeLua:
+					what = "lua " + strings.Join(s.Def.Allow, " ")
+				case proto.WatchTypeWebhook:
+					what = "webhook"
+				default:
 					what = "sessions: status, exited, removed, blocked, quiet"
 				}
 				fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\t%s\n", s.Name, st, s.Subs, s.Events, ago(s.LastRun), oneLine(what, 60))
@@ -377,6 +488,9 @@ func watchStatusCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "agentd-watch", r.Version, "is running")
+			if r.Webhook != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), "webhooks:", r.Webhook+"/hook/SOURCE")
+			}
 			return nil
 		}}
 }

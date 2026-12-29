@@ -302,6 +302,19 @@ agentd watch add backup --session claude@webapp
 # another agent: tell me when it ends or goes quiet (built-in source)
 agentd watch add agentd --session claude@webapp --where session=codex@webapp,event=exited
 
+# a web address, a JSON API, Prometheus
+agentd watch source add site --http https://example.com/health --emit status
+agentd watch source add issues --http https://api.example.com/issues --items data --key id \
+    --header 'Authorization: Bearer ${file:~/.config/example/token}'
+agentd watch source add down --prometheus http://127.0.0.1:9090 --query 'up == 0'
+
+# webhooks (GitHub, GitLab, Grafana, Alertmanager): address and secret from "source show"
+agentd watch source add deploys --webhook
+agentd watch source show deploys
+
+# a Lua script that reaches only what you allow
+agentd watch source add queue --lua queue.lua --allow host:api.example.com --allow env:QUEUE_TOKEN
+
 agentd watch sources; agentd watch ls; agentd watch test api-log --match panic
 ```
 
@@ -309,6 +322,21 @@ Agents subscribe themselves with the same commands or the MCP tools `agentd_watc
 `agentd_watch_manage`. A source proposed by an agent runs only after you approve it (a normal agentd question, so it
 also reaches the desktop and mobile apps); if its command or script changes, you are asked again. Sources run with your
 permissions: read what you approve, and keep secrets out of the command line.
+
+Webhooks need a listener: put `webhook = "127.0.0.1:7479"` under `[watch]` in `config.toml` and restart `agentd-watch`. It
+accepts local connections only; for senders outside, put a TLS reverse proxy or a tunnel in front. A Lua source defines
+`poll(state)`:
+
+```lua
+function poll(state)                       -- state is kept between runs
+  local r = http.get("https://api.example.com/jobs", {headers = {Authorization = "Bearer " .. env("QUEUE_TOKEN")}})
+  for _, job in ipairs(json.decode(r.body)) do
+    if job.failed then emit{key = job.id, title = job.name, text = job.error, link = job.url} end
+  end
+end
+```
+
+Its functions are listed in `agentd watch source add --help`.
 
 The agent gets one short line naming the source and reads the events with `agentd read ID`; they are marked as untrusted
 data. If nobody reads them you are asked whether to launch the agent, wait, pause or cancel, and after 24 hours (or 200
