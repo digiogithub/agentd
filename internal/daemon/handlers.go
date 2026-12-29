@@ -84,6 +84,12 @@ func (s *Server) serveConn(conn net.Conn, peer peerInfo) {
 			}
 			continue
 		}
+		if req.Op == proto.OpWatchLink {
+			if s.handleWatchLink(conn, codec, req, peer) {
+				return
+			}
+			continue
+		}
 		timeout := requestTimeout
 		if req.Op == proto.OpTeamLeaseAcquire || req.Op == proto.OpTeamLeaseAcquireAll {
 			timeout += proto.MaxLeaseWait * time.Second // it may wait for a grant (bounded by its own wait)
@@ -668,6 +674,16 @@ func (s *Server) dispatch(ctx context.Context, req proto.Request, peer peerInfo)
 			return nil, err
 		}
 		return s.sessionDelivery(who, a)
+	case proto.OpWatch:
+		var a proto.WatchArgs
+		if err := req.DecodeArgs(&a); err != nil {
+			return nil, err
+		}
+		who, err := s.resolveCaller(peer, req.Auth)
+		if err != nil {
+			return nil, err
+		}
+		return s.watchOp(ctx, who, a)
 	case "":
 		return nil, proto.Errorf(proto.CodeInvalid, "missing op")
 	default:

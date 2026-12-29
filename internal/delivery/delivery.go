@@ -481,6 +481,9 @@ func noticePrefix(m mailbox.Message) string {
 	if m.Kind == mailbox.KindTeamNotice {
 		return TeamNoticePrefix(m)
 	}
+	if m.Kind == mailbox.KindWatch {
+		return fmt.Sprintf("[agentd watch #%d from", m.ID)
+	}
 	if m.Origin != "" {
 		return fmt.Sprintf("[agentd team #%d from", m.ID)
 	}
@@ -493,6 +496,9 @@ func noticePrefix(m mailbox.Message) string {
 func NoticeFor(m mailbox.Message, p config.Profile) string {
 	if m.Kind == mailbox.KindTeamAnswer || m.Kind == mailbox.KindTeamNotice {
 		return Sanitize(m.Body) // composed by the daemon from verified parts (team ask answer, lease notice)
+	}
+	if m.Kind == mailbox.KindWatch {
+		return FormatWatchNotice(m)
 	}
 	if m.Origin == "" {
 		return FormatNotice(m, p)

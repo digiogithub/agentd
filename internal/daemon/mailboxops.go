@@ -246,8 +246,12 @@ func (s *Server) reply(ctx context.Context, who caller, a proto.ReplyArgs) (prot
 	}
 	notify := a.Notify == nil || *a.Notify
 	pend, isPending := s.teamProjectPendingOf(a.ID) // a rejoin question: stored quiet (teamproject.go)
-	if isPending {
+	watchQ := s.isWatchQuestion(ctx, orig)          // applied by agentd-watch, never typed into the agent (watch.go)
+	if isPending || watchQ {
 		notify = false
+	}
+	if watchQ && orig.Recipient == who.id && s.watch.get() == nil {
+		return proto.Message{}, errNoWatch() // the answer would be lost
 	}
 	m, err := s.Store.ReplyNotify(ctx, who.id, a.ID, a.Body, notify)
 	if err != nil {
@@ -269,6 +273,10 @@ func (s *Server) reply(ctx context.Context, who caller, a proto.ReplyArgs) (prot
 		if warn := s.teamProjectAnswer(a.ID, pend, a.Body); warn != "" {
 			w.Warning = warn
 		}
+	}
+	if watchQ {
+		w.Warning = s.watchAnswer(ctx, orig, a.Body)
+		return w, nil
 	}
 	if !s.knownRecipient(m.Recipient) && w.Warning == "" {
 		w.Warning = fmt.Sprintf("the original sender %q is not a known session or human address: the reply is stored but may never be delivered", m.Recipient)

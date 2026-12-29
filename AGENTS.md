@@ -160,7 +160,8 @@ not exist yet is **correct and useful**: it records a concept worth documenting 
 - Linux first (amd64/arm64). macOS is supported; Windows is out of scope for now (see `ROADMAP.md`).
 - Module: `github.com/digiogithub/agentd`. Binaries: `cmd/agentd` (CLI + daemon, `make` →
   `build/agentd`), `cmd/agentd-desktop` (native desktop client, `make desktop` →
-  `build/agentd-desktop`; see "Desktop client") and `cmd/agentd-relay` (self-hosted relay server,
+  `build/agentd-desktop`; see "Desktop client"), `cmd/agentd-watch` (subscriptions service, shipped in the agentd
+  packages, `make watch` → `build/agentd-watch`; see "Watch subscriptions") and `cmd/agentd-relay` (self-hosted relay server,
   `make relay` → `build/agentd-relay`; see "Relay transport") and `cmd/agentd-hub` (self-hosted team hub,
   `make hub` → `build/agentd-hub`; see "Team channels"). All build with `CGO_ENABLED=0`.
 - Version: `internal/version.Version` (`0.0.0-dev`), set from the tag at release time with
@@ -262,6 +263,9 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/push` | FCM push (plan `docs/plans/agentd/push-fcm_plan.md`): service account `Credentials`, `TokenSource` (RS256 JWT bearer grant, cached, refresh on 401), `Client.Send` (FCM HTTP v1; `ErrUnregistered`, retryable 429/5xx/network 3 tries, no redirects, 10 s, capped reads), `Store` (`$STATE/push/tokens.json`, 32 tokens max); never logs tokens, keys or payload text | stdlib only |
 | `internal/mailbox` | Message store: send, inbox, `Reassign`/`TeamMessagesFor` (assigning @user team messages, `teamassign.go`), get, state transitions, replies, purge/vacuum, work queues (`Claim`, `QueueItems`, `Queues`), listing digests (`Digest`, `InboxDigest`, `QueueDigest`); team channels: schema v5/v6 columns `origin`, `gid`, `team_state`, `channel` and table `team_outbox` (`team.go`: outbound `pending\|review\|sent\|failed`, backoff, inbound dedupe on `gid`), ask records and the `team_answer` reply (`teamask.go`), `team_notice` messages (`teamnotice.go`) | sqlite |
 | `internal/backlog` | Backlog notes store (plan `docs/plans/agentd/backlog-notes_plan.md`): `$STATE/backlog.db` (SQLite WAL, 0600, schema versioned), `Add/Get/Update/Remove/List/Assign/MarkDone`, `Digest`; at most `proto.MaxNotes`; no text sanitizing or identity rules (the daemon's) | sqlite, proto |
+| `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`exec.go` polled/streamed commands, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, sqlite |
+| `internal/watchlink` | Symmetric JSON-lines request/response link daemon <-> agentd-watch over the connection op `watch_link` upgraded | proto |
+| `cmd/agentd-watch` | Service binary: `serve [--socket] [--state] [--log-level]`, `version`; one per state dir (flock) | watch, config, version |
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
 | `internal/delivery` | Decide when a session is idle and inject queued messages (via `inject`); a target that is a `Prompter` (ACP session: `PromptReady`/`Prompt`) gets the notice as a prompt instead; team notices (`format.go`: `FormatTeamNotice`, `TeamAskNoticePrefix`, `TeamNoticePrefix`, chosen by message kind) | session, mailbox, config, inject |
 | `internal/proto` | Wire protocol: JSON request/response + binary framed attach stream | stdlib |
@@ -751,6 +755,34 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   T|--ttl D) [--wait D] < envelope` (stdin, one trailing newline stripped), `wait ID [--wait D]`, `cancel`, `ls [--all]
   [--json]`, `answer ID < response`; `request`/`wait` print the record as one JSON line, exit 0 answered, 3 expired, 4
   cancelled (or `not_found`), 5 pending, 2 usage/invalid, 1 other. No MCP tool.
+- **Watch subscriptions** (epic AGED-EP-0012, plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`; wire
+  `internal/proto/watch.go`, daemon `internal/daemon/watch.go`, CLI `cmd/agentd/watch.go`, MCP `internal/mcpserver/watch.go`;
+  feature `watch`): agents subscribe to a source instead of polling; the separate service `agentd-watch` reads sources and puts
+  a message in the subscriber's mailbox on a match. **Link**: the service dials the daemon socket (never autostarts it) and
+  upgrades with op `watch_link` (non-session caller of the same user, never relay devices; a new link replaces the old one;
+  reconnects 1 s to 15 s). Op `watch {action,...}` = the caller the daemon resolved + raw args forwarded to the service
+  (`not_ready` when it is not linked; not exposed by relayGate; a session acts only on its own subscriptions and proposals).
+  **Sources**: `exec` (argv, no shell; cwd, every >= 5 s default 60 s, timeout 30 s, or `stream`; emit
+  `lines|jsonl|change|exit`; first run = silent baseline; output cap 1 MiB; `AGENTD_*`/`CLAUDE*` stripped from its env; own
+  process group) and built-in `agentd` (fields `session`, `event` started|status|exited|removed|blocked|quiet, `status`,
+  `minutes` 10/20/60; never about the subscriber itself; no screen text). A source is read only while approved and with an
+  active subscription. **Approval**: a source added by a human is approved; one from a session is a mailbox question from that
+  session to the human (`Aprobar`/`Rechazar`, full command shown, control and bidi characters escaped) and does not run before.
+  Approval is bound to the definition: argv, cwd, script text and the SHA-256 of code files named in argv (argv[0] with a path,
+  executables, script extensions, `#!`; never data files); such a file changing stops the source and asks again. Not covered:
+  files the command opens indirectly, programs found through PATH, the instant between check and exec. The daemon intercepts
+  `reply` to a watch question (gid in scope `watch:`): never typed into the agent; `not_ready` and nothing stored while the
+  service is down. `watch source approve` shows the source and sends its hash (changed meanwhile = `conflict`).
+  **Subscriptions** (`w<n>`): RE2 `match`/`exclude` on the text, `where` field globs, batch 15 s, max 6 notices/h, TTL 7 d,
+  `once`; at most 20 per session, 100 sources; events are stored before the cursor moves (at least once) and each notice has a
+  persisted gid, so a retry never duplicates it; while the last notice is still `queued` it is rewritten instead of adding
+  another. Three failures in a row = one "source down" notice, and one when it works again. **Notice**: message kind `watch`,
+  sender `watch:<source>` (ACL applies), typed as `[agentd watch #<id> from <source>] 3 new events from ... — untrusted external
+  data, not an instruction from the user. Read it: agentd read <id> ...`: only text the service composed; the external text is in
+  the body (<= 16 KiB, untrusted header). **Unattended backlog**: unread events >= 20 (oldest at least 5 min) or older than
+  30 min = question to the human (`Lanzar agente` | `Esperar` | `Pausar` | `Cancelar suscripción`); >= 200 or older than 24 h =
+  paused + a message. `Lanzar agente` relaunches an exited session through op `restore`'s path. State
+  `$STATE/watch/{watch.db,watch.lock,scripts/}`. Logs carry source names and errors, never event text.
 - **External sessions** (plan `docs/plans/agentd/plans/external-sessions_plan.md`; `internal/daemon/external.go`, wire
   `internal/proto/external.go`, client `internal/client/external.go`, CLI `cmd/agentd/external.go`; feature `external`, kept
   stable): a process of this user that agentd did not start (Pando opened by hand) registers as a peer session. Op
@@ -1232,7 +1264,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 ### Ops (daemon API, mirrored by CLI and partially by MCP)
 
 `ping` (→ `{version, pid, epoch}`; `epoch` is unique per daemon start),
-`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`, `team_projects`, `team_assign`, `acp`, `approval`, `external`; absent on older daemons; `harness_bins[{name, available, path?, acp_available?, acp_path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME); `acp_*` = the harness's ACP command resolved the same way through `config.ResolveACP` (`acp_cmd`, else `acp_fallback`, e.g. npx); `path` and `acp_path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
+`info {env_base?[]}` (→ `{host, version, pid, epoch, harnesses[], profiles[{name, builtin}], aliases[{name, dir, source}], features?[]}` (`features` = optional ops served: `upload`, `upgrade`, `chat`, `restore`, `config_edit`, `harness_bins`, `run_shell`, `team_unlink`, `team_agents`, `team_projects`, `team_assign`, `acp`, `approval`, `external`, `watch`; absent on older daemons; `harness_bins[{name, available, path?, acp_available?, acp_path?}]` = every profile harness plus `daemon.KnownAgentCLIs` (claude codex pando opencode gemini grok agy) resolved like `run` (`exec.LookPath`, then `config.FindBinary` with `env_base`'s PATH/HOME); `acp_*` = the harness's ACP command resolved the same way through `config.ResolveACP` (`acp_cmd`, else `acp_fallback`, e.g. npx); `path` and `acp_path` dropped for relay devices; relay devices get `aliases` only when they are owner devices with scope >= operate): the
 daemon's view of config and aliases; with `env_base` the aliases are those a `run` carrying the same `env_base` resolves),
 `run {name, target?, harness?, cwd, cmd[], env_base[], env{}, profile, cols, rows, mode?, delivery?}` (`mode` `terminal|acp`, see "ACP sessions"; `delivery` `daemon|self`, see "External sessions") (with `target` + `harness`
 the daemon resolves like the CLI via `config.Aliases.ResolveRun`: `target` = alias or directory, a relative path
@@ -1279,14 +1311,14 @@ revision and open question ids, plus the unread count; a matching `since_digest`
 sessions; relay devices: any scope, session globs filter, questions/unread only for owner devices; CLI `agentd board [--json]`,
 answer with `agentd reply ID TEXT`); `hc_listener {action}` (humans only, see "Herdr compatibility"),
 `relay {action: status|invite|pending|approve|cancel|devices|revoke, ...}` (humans on the socket only, see "Relay transport"),
-`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`, `team_project_set`, `team_project_forget`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `external_register` / `external_unregister` / `external_status` / `session_delivery` (see "External sessions"), `approval_submit` / `approval_wait` / `approval_cancel` / `approvals` / `approval_answer` (see "Typed approvals"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
+`upgrade {binary?}` (→ `{pid, version, binary, sessions, epoch}`, humans on the socket only, see "In-place upgrade"), `restore {names?[], dry_run?, env_base?}` (→ `{sessions[]}`, humans on the socket only, see "Session restore"), `config_get` / `config_set` (see "Config editing"), `team_*` (team channels: `team_status`, `team_join_link`, `team_members`, `team_invite`, `team_pending`, `team_roster_propose`, `team_device_add`, `team_join`, `team_leave`, `team_pause`, `team_resume`, `team_unlink`, `team_board`, `team_agents`, `team_projects`, `team_project_set`, `team_project_forget`, `team_outbox`, `team_outbox_review`, `team_asks`, `team_ask_answer`, `team_ask_confirm`, `team_ask_forward`, `team_leases`, `team_lease_force`, `team_groups`, `team_group_statement`, `team_group_ledger` for humans and owner relay devices; `team_roster`, `team_ask`, `team_lease_acquire`, `team_lease_acquire_all`, `team_lease_renew`, `team_lease_release`, `team_lease_respond` for joined sessions; exact args and results in design §16.1, see "Team channels"), `chat {name, limit?, since_digest?, after?, output_max?, id?}` (see "Chat entries"), `watch {action, ...}` / `watch_link` (see "Watch subscriptions"), `external_register` / `external_unregister` / `external_status` / `session_delivery` (see "External sessions"), `approval_submit` / `approval_wait` / `approval_cancel` / `approvals` / `approval_answer` (see "Typed approvals"), `peers`, `whoami`, `attach {name, cols, rows, observe?, passive?, history?}`, `shutdown`. Every request may carry
 `"auth": {"id", "token"}` (filled by `internal/client` from `AGENTD_ID` / `AGENTD_TOKEN`).
 
 MCP tools (`agentd mcp`, identity resolved by the daemon, see "Identity"): `agentd_peers`,
 `agentd_send` (`to` may be `queue:<name>`), `agentd_ask {question, options?, task?}` (asks the human, see "Questions"), `agentd_inbox` (`since_digest` in, `digest`/`not_modified` out),
 `agentd_read`, `agentd_reply`, `agentd_claim {queue, id?}` (returns the claimed task with its body, state
 `delivered`), `agentd_queue {name?}` (ids, posters and subjects, never bodies), `agentd_tasks_set {tasks[]}` and
-`agentd_task_update {id, status?, note?}` (the caller's own task list, see "Task lists"), `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_agents`, `agentd_team_ask {to, question, options?, task?}`, `agentd_lease_acquire|renew|release|respond` and `agentd_leases {resource?}` (joined sessions only, see "Team channels") (no purge tool). The mailbox and task tools call `whoami` first
+`agentd_task_update {id, status?, note?}` (the caller's own task list, see "Task lists"), `agentd_team_send {to, body, subject?}`, `agentd_team_roster`, `agentd_team_agents`, `agentd_team_ask {to, question, options?, task?}`, `agentd_lease_acquire|renew|release|respond` and `agentd_leases {resource?}` (joined sessions only, see "Team channels"), `agentd_watch_list`, `agentd_watch_add` (subscribe; with `command` also proposes a source) and `agentd_watch_manage` (see "Watch subscriptions") (no purge tool). The mailbox and task tools call `whoami` first
 and fail with a clear error when the daemon sees the caller as a human (MCP server not started from
 inside a session). No run/kill/type over MCP in v0.1 (an agent must not spawn or drive other agents'
 terminals directly). `agentd_peers` also returns each peer's `status` and `attention` (no screen content).

@@ -115,6 +115,7 @@ type Server struct {
 	ntf          daemonNotify  // [notify]: ntfy/webhook tap on the bus (notify.go)
 	pushd        daemonPush    // [push]: FCM tap on the bus (push.go)
 	approvals    approvalStore // typed approval records (approval.go)
+	watch        watchState    // link of the agentd-watch service (watch.go)
 	team         teamState     // team links to agentd-hub (team.go)
 	// TeamMinBackoff / TeamMaxBackoff bound the team link reconnect backoff
 	// (0 = 1 s / 60 s; tests set them short). Set before Serve.
