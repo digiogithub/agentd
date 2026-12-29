@@ -117,8 +117,17 @@ func TestMultiServesTeamsApart(t *testing.T) {
 	if err := os.Rename(second, filepath.Join(t.TempDir(), "zeta")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(broken); err != nil {
-		t.Fatal(err)
+	// The hub's scan may still be creating files in the broken dir (it
+	// retries it): remove until it stays gone.
+	for i := 0; ; i++ {
+		err := os.RemoveAll(broken)
+		if err == nil {
+			break
+		}
+		if i == 50 {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	waitFor(t, "zeta stopped", online(m, "acme", "mono"))
 }
