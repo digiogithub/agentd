@@ -191,3 +191,37 @@ func TestUnsupportedAndRelayDevice(t *testing.T) {
 		t.Error("apply offered over the relay")
 	}
 }
+
+func TestSaveDelivery(t *testing.T) {
+	e := open(t)
+	e.Has("Entrega de mensajes", "Cuándo inyectar", "Esperar a que esté libre", "Inyectar sin esperar",
+		"Quién atiende un mensaje nuevo", "El agente en marcha", "Lanzar un agente nuevo")
+	if e.UI.HasText("Agentes lanzados a la vez por sesión") {
+		t.Error("spawn_max shown while the running agent takes messages")
+	}
+	e.Click("Inyectar sin esperar")
+	e.Click("Lanzar un agente nuevo")
+	e.Has("Agentes lanzados a la vez por sesión")
+	e.Fill("Sesiones a las que se aplica (una por línea, vacío = todas)", "claude@*\n\ncodex@web")
+	e.Click("Guardar entrega de mensajes")
+	args := lastSet(t, e)
+	d := args.Delivery
+	if d == nil || args.Push != nil || args.Teams != nil || d.Mode != "immediate" || d.OnMessage != "spawn" || d.SpawnMax != 3 ||
+		strings.Join(d.Sessions, ",") != "claude@*,codex@web" {
+		t.Fatalf("delivery save %+v", d)
+	}
+	e.Has("Hay cambios sin aplicar")
+}
+
+func TestDeliveryArgs(t *testing.T) {
+	if _, msg := hostconfig.DeliveryArgs(proto.ConfigDelivery{}, "0", ""); msg == "" {
+		t.Error("spawn max 0 accepted")
+	}
+	if _, msg := hostconfig.DeliveryArgs(proto.ConfigDelivery{}, "", "["); msg == "" {
+		t.Error("bad glob accepted")
+	}
+	d, msg := hostconfig.DeliveryArgs(proto.ConfigDelivery{Mode: "idle", OnMessage: "spawn_if_busy"}, " 5 ", " a@* ")
+	if msg != "" || d.SpawnMax != 5 || len(d.Sessions) != 1 || d.Sessions[0] != "a@*" {
+		t.Fatalf("%+v %q", d, msg)
+	}
+}

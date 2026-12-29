@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -51,6 +52,7 @@ const (
 	secRelay = "relay"
 	secPush  = "push"
 	secTeams = "teams"
+	secDeliv = "delivery"
 )
 
 // hostState is the config of one host (UI thread only).
@@ -75,6 +77,11 @@ type View struct {
 	joinToken  string
 	push       proto.ConfigPush
 	teams      map[string]*teamForm
+	// deliv is [delivery] (nil for daemons without it); spawnMax and globs
+	// are its text fields.
+	deliv    *proto.ConfigDelivery
+	spawnMax string
+	globs    string
 	// cred is the checked credentials file waiting for Guardar (push).
 	cred     []byte
 	credName string
@@ -170,6 +177,16 @@ func (v *View) resetForms(hostID string) {
 	}
 	v.push = cv.Push
 	v.push.On = slices.Clone(cv.Push.On)
+	v.deliv, v.spawnMax, v.globs = nil, "", ""
+	if d := cv.Delivery; d != nil {
+		dc := *d
+		dc.Sessions = slices.Clone(d.Sessions)
+		v.deliv = &dc
+		if dc.SpawnMax > 0 {
+			v.spawnMax = strconv.Itoa(dc.SpawnMax)
+		}
+		v.globs = strings.Join(dc.Sessions, "\n")
+	}
 	v.teams = map[string]*teamForm{}
 	for name, t := range cv.Teams {
 		t.SecretPatterns = slices.Clone(t.SecretPatterns)
@@ -198,7 +215,7 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 		}
 	}
 	ui.Column(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		if kit.RouteHeader(c, "Configuración del host", "Relay, notificaciones push y equipos de config.toml", func() {
+		if kit.RouteHeader(c, "Configuración del host", "Relay, notificaciones push, entrega de mensajes y equipos de config.toml", func() {
 			if v.host != "" && kit.Button(c.Key("refresh"), kit.ButtonOpts{Variant: kit.Outline, Icon: kit.IconRefresh, Label: "Actualizar", Height: 32}).Clicked() {
 				v.load(v.host)
 			}
@@ -248,6 +265,7 @@ func (v *View) body(c *ui.Context, t *kit.Tokens) {
 	}
 	v.relayCard(c.Key("relay"), t, cv)
 	v.pushCard(c.Key("push"), t, cv)
+	v.deliveryCard(c.Key("delivery"), t, cv)
 	v.teamsCard(c.Key("teams"), t, cv)
 }
 
@@ -712,6 +730,90 @@ func (v *View) savePush() {
 		done = "Push y credenciales guardados"
 	}
 	v.save(secPush, args, done)
+}
+
+// ---- delivery ----
+
+// DeliveryModeLabel and OnMessageLabel name the [delivery] values in the UI.
+func DeliveryModeLabel(m string) string {
+	switch m {
+	case "idle":
+		return "Esperar a que esté libre"
+	case "immediate":
+		return "Inyectar sin esperar"
+	}
+	return m
+}
+
+func OnMessageLabel(o string) string {
+	switch o {
+	case "deliver":
+		return "El agente en marcha"
+	case "spawn":
+		return "Lanzar un agente nuevo"
+	case "spawn_if_busy":
+		return "Agente nuevo si está ocupado"
+	}
+	return o
+}
+
+func (v *View) deliveryCard(c *ui.Context, t *kit.Tokens, cv *proto.ConfigView) {
+	if v.deliv == nil {
+		return // daemon older than the [delivery] options
+	}
+	card(c, t, func() {
+		cardTitle(c, t, "Entrega de mensajes", "Cómo llegan los mensajes del buzón a los agentes ([delivery]). Por defecto se espera a que el agente esté libre y lo atiende el agente en marcha.")
+		choice(c, "mode", "Cuándo inyectar", cv.Options.DeliveryModes, DeliveryModeLabel, &v.deliv.Mode)
+		ui.Text(c, "Sin esperar: el aviso se escribe aunque el agente esté trabajando, como un prompt del usuario (la mayoría lo encolan para el final del turno). Un menú o diálogo en pantalla, un borrador o una tecla reciente lo siguen reteniendo.").
+			FontSize(12).TextColor(t.Muted).LineHeight(1.4)
+		choice(c, "onmsg", "Quién atiende un mensaje nuevo", cv.Options.OnMessage, OnMessageLabel, &v.deliv.OnMessage)
+		ui.Text(c, "Agente nuevo: se lanza otro agente en el mismo proyecto (mismo comando sin reanudar la conversación) y recibe el mensaje. Las respuestas, mensajes de equipo, avisos y colas siguen yendo al agente original.").
+			FontSize(12).TextColor(t.Muted).LineHeight(1.4)
+		if v.deliv.OnMessage == "spawn" || v.deliv.OnMessage == "spawn_if_busy" {
+			textField(c, "spawnmax", "Agentes lanzados a la vez por sesión", "3", &v.spawnMax, true)
+		}
+		pc := c.Key("globs")
+		kit.Field(pc, "Sesiones a las que se aplica (una por línea, vacío = todas)", func() {
+			ui.TextArea(pc.Key("in"), &v.globs).Lines(2, 5).Placeholder("claude@*").Font(kit.MonoFamily()).
+				Label("Sesiones de la entrega de mensajes")
+		})
+		ui.Row(c).Justify(ui.End).Children(func() {
+			if saveButton(c, "save", "Guardar entrega de mensajes", v.busy[secDeliv]) {
+				v.saveDelivery()
+			}
+		})
+	})
+}
+
+// DeliveryArgs builds the [delivery] section from the form values, or an
+// error text for the user.
+func DeliveryArgs(d proto.ConfigDelivery, spawnMax, globs string) (proto.ConfigDelivery, string) {
+	out := proto.ConfigDelivery{Mode: d.Mode, OnMessage: d.OnMessage}
+	if sm := strings.TrimSpace(spawnMax); sm != "" {
+		n, err := strconv.Atoi(sm)
+		if err != nil || n < 1 || n > 32 {
+			return out, "Los agentes a la vez deben ser un número entre 1 y 32"
+		}
+		out.SpawnMax = n
+	}
+	for _, l := range strings.Split(globs, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if _, err := path.Match(l, ""); err != nil {
+				return out, "Patrón de sesión no válido: " + l
+			}
+			out.Sessions = append(out.Sessions, l)
+		}
+	}
+	return out, ""
+}
+
+func (v *View) saveDelivery() {
+	d, msg := DeliveryArgs(*v.deliv, v.spawnMax, v.globs)
+	if msg != "" {
+		v.a.Toasts.Error("No se pudo guardar", msg)
+		return
+	}
+	v.save(secDeliv, proto.ConfigSetArgs{Delivery: &d}, "Entrega de mensajes guardada")
 }
 
 // ---- teams ----

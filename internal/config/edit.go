@@ -38,10 +38,14 @@ type TableEdit struct {
 	Relay *RelayConfig
 	Push  *PushConfig
 	Teams map[string]TeamConfig
+	// Delivery replaces [delivery] (zero values and defaults omitted).
+	Delivery *DeliveryConfig
 }
 
 // Empty reports whether the edit changes nothing.
-func (e TableEdit) Empty() bool { return e.Relay == nil && e.Push == nil && len(e.Teams) == 0 }
+func (e TableEdit) Empty() bool {
+	return e.Relay == nil && e.Push == nil && len(e.Teams) == 0 && e.Delivery == nil
+}
 
 // tomlHeader is one table header line of a TOML document.
 type tomlHeader struct {
@@ -293,6 +297,9 @@ func RewriteTables(doc []byte, e TableEdit) ([]byte, error) {
 	}
 	if e.Push != nil {
 		repls = append(repls, repl{[]string{"push"}, pushSpec(*e.Push)})
+	}
+	if e.Delivery != nil {
+		repls = append(repls, repl{[]string{"delivery"}, deliverySpec(*e.Delivery)})
 	}
 	names := make([]string, 0, len(e.Teams))
 	for n := range e.Teams {
@@ -557,9 +564,10 @@ func pairMap(ps []kv) map[string]string {
 }
 
 var (
-	relayKeys = []string{"enabled", "url", "label", "join_token", "join_token_env", "join_token_file", "max_scope", "max_devices"}
-	pushKeys  = []string{"enabled", "credentials_file", "on", "include_preview", "debounce", "host_label", "android_mode"}
-	teamKeys  = []string{"enabled", "delivery", "outbound", "digest_interval", "secret_patterns"}
+	relayKeys    = []string{"enabled", "url", "label", "join_token", "join_token_env", "join_token_file", "max_scope", "max_devices"}
+	pushKeys     = []string{"enabled", "credentials_file", "on", "include_preview", "debounce", "host_label", "android_mode"}
+	deliveryKeys = []string{"mode", "on_message", "spawn_max", "sessions"}
+	teamKeys     = []string{"enabled", "delivery", "outbound", "digest_interval", "secret_patterns"}
 )
 
 func relayPairs(r RelayConfig) []kv {
@@ -597,6 +605,23 @@ func pushSpec(p PushConfig) tableSpec {
 	var d PushConfig
 	d.applyDefaults()
 	return tableSpec{header: "[push]", known: pushKeys, pairs: pushPairs(p), defaults: pairMap(pushPairs(d)), always: map[string]bool{"enabled": true}}
+}
+
+func deliveryPairs(d DeliveryConfig) []kv {
+	var w pairWriter
+	w.str("mode", d.Mode)
+	w.str("on_message", d.OnMessage)
+	if d.SpawnMax > 0 {
+		w.out = append(w.out, kv{"spawn_max", fmt.Sprintf("%d", d.SpawnMax)})
+	}
+	w.strs("sessions", d.Sessions)
+	return w.out
+}
+
+func deliverySpec(d DeliveryConfig) tableSpec {
+	var def DeliveryConfig
+	def.applyDefaults()
+	return tableSpec{header: "[delivery]", known: deliveryKeys, pairs: deliveryPairs(d), defaults: pairMap(deliveryPairs(def))}
 }
 
 func teamPairs(t TeamConfig) []kv {
@@ -904,6 +929,11 @@ func (e TableEdit) Validate() error {
 			return err
 		}
 	}
+	if e.Delivery != nil {
+		if err := e.Delivery.validate(); err != nil {
+			return err
+		}
+	}
 	for n, t := range e.Teams {
 		if err := validTeamName(n); err != nil {
 			return fmt.Errorf("team: %w", err)
@@ -1006,6 +1036,9 @@ func checkReadBack(cfg *Config, e TableEdit) error {
 	}
 	if e.Push != nil && !SamePush(cfg.Push, *e.Push) {
 		return bad("push")
+	}
+	if e.Delivery != nil && !SameDelivery(cfg.Delivery, *e.Delivery) {
+		return bad("delivery")
 	}
 	for n, t := range e.Teams {
 		got, ok := cfg.Team[n]

@@ -38,5 +38,8 @@ func (s *Server) NewDeliveryLoop(log *slog.Logger) *delivery.Loop {
 			}
 			s.publishMail(proto.EvMailDelivered, m.ID, m.Sender, m.Recipient)
 		},
+		Policy: s.deliveryPolicy,
+		Busy:   s.deliveryBusy,
+		Spawn:  s.spawnForMessage,
 	}
 }

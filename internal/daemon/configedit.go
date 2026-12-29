@@ -1,7 +1,7 @@
 package daemon
 
 // Ops config_get / config_set (wire internal/proto/config.go): read and edit
-// the [relay], [push] and [team.<name>] tables of config.toml. The file is
+// the [relay], [push], [delivery] and [team.<name>] tables of config.toml. The file is
 // rewritten as text by config.EditFile (other tables and comments kept, backup
 // config.toml.bak, the new file must load before it replaces the old one).
 // Nothing changes in the running daemon: op upgrade applies the file.
@@ -78,13 +78,18 @@ func (s *Server) configView(path string, cfg *config.Config, who caller) proto.C
 		CanApply: who.dev == nil,
 		CanRelay: who.dev == nil,
 		Options: proto.ConfigOptions{
-			PushReasons:  config.PushReasons(),
-			AndroidModes: []string{config.PushModeNotification, config.PushModeData},
-			RelayScopes:  []string{config.RelayScopeView, config.RelayScopeOperate, config.RelayScopeAdmin},
-			Delivery:     []string{config.TeamDeliveryMentions, config.TeamDeliveryDigest, config.TeamDeliveryAll},
-			Outbound:     []string{config.TeamOutboundAuto, config.TeamOutboundReview},
+			PushReasons:   config.PushReasons(),
+			AndroidModes:  []string{config.PushModeNotification, config.PushModeData},
+			RelayScopes:   []string{config.RelayScopeView, config.RelayScopeOperate, config.RelayScopeAdmin},
+			Delivery:      []string{config.TeamDeliveryMentions, config.TeamDeliveryDigest, config.TeamDeliveryAll},
+			Outbound:      []string{config.TeamOutboundAuto, config.TeamOutboundReview},
+			DeliveryModes: config.DeliveryModes(),
+			OnMessage:     config.OnMessageValues(),
 		},
 	}
+	dv := cfg.Delivery.For("")
+	v.Delivery = &proto.ConfigDelivery{Mode: dv.Mode, OnMessage: dv.OnMessage, SpawnMax: dv.SpawnMax,
+		Sessions: slices.Clone(cfg.Delivery.Sessions)}
 	r := cfg.Relay
 	v.Relay = proto.ConfigRelay{
 		Enabled: r.Enabled, URL: r.URL, Label: r.Label, JoinTokenEnv: r.JoinTokenEnv,
@@ -110,7 +115,7 @@ func (s *Server) configView(path string, cfg *config.Config, who caller) proto.C
 		}
 	}
 	v.ApplyNeeded = !config.SameRelay(cfg.Relay, s.Cfg.Relay) || !config.SamePush(cfg.Push, s.Cfg.Push) ||
-		!config.SameTeams(cfg.Team, s.Cfg.Team)
+		!config.SameTeams(cfg.Team, s.Cfg.Team) || !config.SameDelivery(cfg.Delivery, s.Cfg.Delivery)
 	return v
 }
 
@@ -158,7 +163,7 @@ func (s *Server) configSetOp(who caller, a proto.ConfigSetArgs) (proto.ConfigSet
 		return proto.ConfigSetResult{}, proto.Errorf(proto.CodeForbidden,
 			"config_set: [relay] and the join token can only be changed on the host (a wrong relay setting would cut this device off)")
 	}
-	if !touchesRelay && a.Push == nil && len(a.Teams) == 0 && len(a.PushCredentials) == 0 {
+	if !touchesRelay && a.Push == nil && a.Delivery == nil && len(a.Teams) == 0 && len(a.PushCredentials) == 0 {
 		return proto.ConfigSetResult{}, proto.Errorf(proto.CodeInvalid, "config_set: nothing to change")
 	}
 	path, err := s.configPath()
@@ -236,6 +241,19 @@ func (s *Server) configSetOp(who caller, a proto.ConfigSetArgs) (proto.ConfigSet
 			return proto.ConfigSetResult{}, proto.Errorf(proto.CodeInvalid, "config_set: push.credentials_file: %v", err)
 		}
 		sections = append(sections, "push_credentials")
+	}
+
+	// [delivery].
+	if a.Delivery != nil {
+		var globs []string
+		for _, g := range a.Delivery.Sessions {
+			if g = strings.TrimSpace(g); g != "" {
+				globs = append(globs, g)
+			}
+		}
+		edit.Delivery = &config.DeliveryConfig{Mode: a.Delivery.Mode, OnMessage: a.Delivery.OnMessage,
+			SpawnMax: a.Delivery.SpawnMax, Sessions: globs}
+		sections = append(sections, "delivery")
 	}
 
 	// [team.<name>].

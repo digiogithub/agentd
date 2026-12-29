@@ -58,3 +58,38 @@ func (s *Store) Reassign(ctx context.Context, id int64, from, to string) (Messag
 	}
 	return m, nil
 }
+
+// Redirect re-addresses the queued plain message id (no kind, no team origin,
+// not a work-queue item) from the mailbox of from to the mailbox of to,
+// keeping it queued with its delivery attempts reset: the delivery loop then
+// types it into to. Used when [delivery] on_message starts a new agent for a
+// message. ErrNotFound for an unknown id, ErrNotAssignable when the message
+// is not a queued plain message of from.
+func (s *Store) Redirect(ctx context.Context, id int64, from, to string) (Message, error) {
+	if to == "" {
+		return Message{}, fmt.Errorf("%w: empty recipient", ErrInvalid)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, fmt.Errorf("mailbox: redirect: %w", err)
+	}
+	defer tx.Rollback()
+	m, err := getMessage(ctx, tx, id)
+	if err != nil {
+		return Message{}, err
+	}
+	if m.Origin != "" || m.Kind != "" || m.Queue != "" || m.Recipient != from || m.State != StateQueued {
+		return Message{}, fmt.Errorf("%w: #%d", ErrNotAssignable, id)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE messages SET recipient = ?, attempts = 0 WHERE id = ? AND state = 'queued'`, to, id); err != nil {
+		return Message{}, fmt.Errorf("mailbox: redirect #%d: %w", id, err)
+	}
+	m, err = getMessage(ctx, tx, id)
+	if err != nil {
+		return Message{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Message{}, fmt.Errorf("mailbox: redirect: %w", err)
+	}
+	return m, nil
+}

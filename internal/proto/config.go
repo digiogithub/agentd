@@ -1,7 +1,7 @@
 package proto
 
-// Ops config_get / config_set: read and edit the [relay], [push] and
-// [team.<name>] tables of the daemon's config.toml from a client (the desktop
+// Ops config_get / config_set: read and edit the [relay], [push],
+// [delivery] and [team.<name>] tables of the daemon's config.toml from a client (the desktop
 // app's Ajustes > Configuración del host). The daemon edits only the values
 // of those tables' keys in place (every comment, blank line, unknown key and
 // other table is kept), keeps a backup (config.toml.bak) and
@@ -15,7 +15,7 @@ package proto
 // join_token_file (0600), never inline into config.toml.
 //
 // Callers: humans on the socket; owner relay devices with scope admin that are
-// not limited to sessions may change [push] and [team.*] (not [relay] nor the
+// not limited to sessions may change [push], [delivery] and [team.*] (not [relay] nor the
 // join token: a wrong relay setting would cut the device off). Sessions are
 // forbidden.
 
@@ -66,6 +66,16 @@ type ConfigPush struct {
 	CredentialsErr     string   `json:"credentials_err,omitempty"`
 }
 
+// ConfigDelivery mirrors [delivery] (config.DeliveryConfig). Empty values
+// are the defaults: mode "idle", on_message "deliver", spawn_max 3, sessions
+// = all.
+type ConfigDelivery struct {
+	Mode      string   `json:"mode,omitempty"`
+	OnMessage string   `json:"on_message,omitempty"`
+	SpawnMax  int      `json:"spawn_max,omitempty"`
+	Sessions  []string `json:"sessions,omitempty"`
+}
+
 // ConfigTeam mirrors [team.<name>]. DigestInterval is a Go duration.
 type ConfigTeam struct {
 	Enabled        bool     `json:"enabled"`
@@ -82,14 +92,17 @@ type ConfigTeam struct {
 // CanApply says this caller may call op upgrade (humans on the socket).
 // Options lists the accepted values for the UI.
 type ConfigView struct {
-	Path        string                `json:"path"`
-	Relay       ConfigRelay           `json:"relay"`
-	Push        ConfigPush            `json:"push"`
-	Teams       map[string]ConfigTeam `json:"teams"`
-	ApplyNeeded bool                  `json:"apply_needed,omitempty"`
-	CanApply    bool                  `json:"can_apply,omitempty"`
-	CanRelay    bool                  `json:"can_relay,omitempty"` // may change [relay] and the join token
-	Options     ConfigOptions         `json:"options"`
+	Path  string                `json:"path"`
+	Relay ConfigRelay           `json:"relay"`
+	Push  ConfigPush            `json:"push"`
+	Teams map[string]ConfigTeam `json:"teams"`
+	// Delivery is [delivery] with defaults applied (nil from daemons older
+	// than the delivery options).
+	Delivery    *ConfigDelivery `json:"delivery,omitempty"`
+	ApplyNeeded bool            `json:"apply_needed,omitempty"`
+	CanApply    bool            `json:"can_apply,omitempty"`
+	CanRelay    bool            `json:"can_relay,omitempty"` // may change [relay] and the join token
+	Options     ConfigOptions   `json:"options"`
 }
 
 // ConfigOptions are the accepted values of enumerated keys.
@@ -99,6 +112,10 @@ type ConfigOptions struct {
 	RelayScopes  []string `json:"relay_scopes"`
 	Delivery     []string `json:"delivery"`
 	Outbound     []string `json:"outbound"`
+	// DeliveryModes and OnMessage are the values of [delivery] mode and
+	// on_message.
+	DeliveryModes []string `json:"delivery_modes,omitempty"`
+	OnMessage     []string `json:"on_message,omitempty"`
 }
 
 // ConfigSetArgs: nil sections are left untouched; a section given replaces
@@ -114,6 +131,7 @@ type ConfigSetArgs struct {
 	Relay                *ConfigRelay          `json:"relay,omitempty"`
 	Push                 *ConfigPush           `json:"push,omitempty"`
 	Teams                map[string]ConfigTeam `json:"teams,omitempty"`
+	Delivery             *ConfigDelivery       `json:"delivery,omitempty"`
 	JoinToken            *string               `json:"join_token,omitempty"`
 	ClearInlineJoinToken bool                  `json:"clear_inline_join_token,omitempty"`
 	PushCredentials      []byte                `json:"push_credentials,omitempty"`

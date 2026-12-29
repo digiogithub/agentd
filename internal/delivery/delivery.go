@@ -144,6 +144,18 @@ type Loop struct {
 	// delivered. It must not block.
 	OnDelivered func(m mailbox.Message)
 
+	// Policy returns the [delivery] policy of a recipient (nil = the
+	// defaults: wait for idle, deliver to the recipient).
+	Policy func(name string) config.DeliveryPolicy
+	// Spawn, used when the policy spawns, starts a new agent for message m
+	// sent to recipient name and hands m to it (m is no longer queued for
+	// name when it returns nil). ErrSpawnSkipped = let name take m.
+	Spawn func(ctx context.Context, name string, m mailbox.Message) (string, error)
+	// Busy reports whether the recipient shows something typing must not
+	// answer (a menu, a permission or dialog: view status waiting) or is
+	// still starting. Immediate delivery waits while it is true; nil = never.
+	Busy func(name string) bool
+
 	once sync.Once
 	kick chan struct{}
 	wg   sync.WaitGroup
@@ -154,6 +166,7 @@ type Loop struct {
 
 type recState struct {
 	busy     bool          // an injection goroutine is running
+	ok       bool          // the last attempt succeeded (immediate mode gate)
 	attempt  time.Time     // time of the last injection attempt (zero = none)
 	cooldown time.Duration // cooldown in force after attempt
 	attempts int           // number of attempts (diagnostics)
@@ -330,6 +343,78 @@ func (l *Loop) CooldownFor(p config.Profile) time.Duration {
 	return max(MinCooldown, 4*p.Idle())
 }
 
+// ImmediateGap is the minimum gap between two successful immediate
+// deliveries to the same recipient.
+const ImmediateGap = 3 * time.Second
+
+// ErrSpawnSkipped is returned by Loop.Spawn when no agent was started and the
+// recipient should take the message itself (spawn_max reached, a session that
+// was itself spawned, a message that does not start a conversation).
+var ErrSpawnSkipped = errors.New("delivery: spawn skipped")
+
+// Spawnable reports whether m may start a new agent: an ordinary new message
+// (not a reply, question, team, watch or work-queue message).
+func Spawnable(m mailbox.Message) bool {
+	return m.Kind == "" && m.Origin == "" && m.ReplyTo == nil && m.Queue == "" &&
+		!strings.HasPrefix(m.Sender, "watch:")
+}
+
+func (l *Loop) policy(name string) config.DeliveryPolicy {
+	if l.Policy == nil {
+		return config.DeliveryPolicy{Mode: config.DeliveryModeIdle, OnMessage: config.OnMessageDeliver}
+	}
+	return l.Policy(name)
+}
+
+// ImmediateReady reports whether t may get a notice now under the immediate
+// mode: it has produced output and booted (max(idle_ms, MinBoot)), no human
+// input for human_grace_ms and no pending human draft. Unlike Idle, neither
+// quiet output nor the prompt check is required.
+func ImmediateReady(t Target, p config.Profile, now time.Time) bool {
+	if t.LastOutput().IsZero() || now.Sub(t.StartedAt()) < max(p.Idle(), MinBoot) {
+		return false
+	}
+	if now.Sub(lastInput(t)) < p.HumanGrace() {
+		return false
+	}
+	d := t.HumanDraftSince()
+	return d.IsZero() || now.Sub(d) >= DraftTimeout
+}
+
+// spawn hands every spawnable queued message of name to a new agent. It
+// returns after the first failure (the message stays for name).
+func (l *Loop) spawn(ctx context.Context, name string, pol config.DeliveryPolicy, tgt Target, prof config.Profile) {
+	if !pol.Spawns() || l.Spawn == nil {
+		return
+	}
+	if pol.OnMessage == config.OnMessageSpawnIfBusy {
+		if p, ok := tgt.(Prompter); ok {
+			if p.PromptReady() {
+				return
+			}
+		} else if Idle(tgt, prof, l.now()) {
+			return
+		}
+	}
+	msgs, err := l.Store.Queued(ctx, name)
+	if err != nil {
+		return
+	}
+	for _, m := range msgs {
+		if !Spawnable(m) {
+			continue
+		}
+		to, err := l.Spawn(ctx, name, m)
+		if err != nil {
+			if !errors.Is(err, ErrSpawnSkipped) {
+				l.log().Warn("delivery: spawn failed; the session takes the message", "recipient", name, "id", m.ID, "err", err)
+			}
+			return
+		}
+		l.log().Info("delivery: spawned an agent for the message", "recipient", name, "id", m.ID, "to", to)
+	}
+}
+
 // deliver injects at most one queued message into recipient name. It runs
 // with rs.busy set, so it is the only goroutine touching this recipient.
 func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
@@ -340,19 +425,34 @@ func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
 	if !ok || tgt == nil || tgt.State() != stateRunning {
 		return
 	}
+	pol := l.policy(name)
+	l.spawn(ctx, name, pol, tgt, prof)
 	if p, ok := tgt.(Prompter); ok {
 		l.deliverPrompt(ctx, name, rs, tgt, p, prof)
 		return
 	}
 	now := l.now()
-	if !Idle(tgt, prof, now) {
+	immediate := pol.Immediate()
+	ready := func(at time.Time) bool {
+		if Idle(tgt, prof, at) {
+			return true
+		}
+		return immediate && ImmediateReady(tgt, prof, at) && (l.Busy == nil || !l.Busy(name))
+	}
+	if !ready(now) {
 		return
 	}
 	l.mu.Lock()
-	last := rs.attempt
+	last, lastOK := rs.attempt, rs.ok
 	l.mu.Unlock()
-	if !last.IsZero() && !tgt.LastOutput().After(last) && now.Sub(last) < l.CooldownFor(prof) {
-		return // already injected in this idle window
+	if !last.IsZero() {
+		if immediate && lastOK {
+			if now.Sub(last) < ImmediateGap {
+				return
+			}
+		} else if !tgt.LastOutput().After(last) && now.Sub(last) < l.CooldownFor(prof) {
+			return // already injected in this idle window
+		}
 	}
 
 	msgs, err := l.Store.Queued(ctx, name)
@@ -369,16 +469,17 @@ func (l *Loop) deliver(ctx context.Context, name string, rs *recState) {
 	log := l.log().With("recipient", name, "id", m.ID)
 
 	// A human may have started typing while the queue was read.
-	if tgt.LastHumanInput().After(now) || !Idle(tgt, prof, l.now()) {
+	if tgt.LastHumanInput().After(now) || !ready(l.now()) {
 		return
 	}
-	err = l.inject(ctx, tgt, prof, m, log)
+	err = l.inject(ctx, tgt, prof, m, log, ready)
 	if errors.Is(err, errNotIdle) {
 		return // guard refused before anything was written: not an attempt
 	}
 	l.mu.Lock()
 	rs.attempt = l.now()
 	rs.cooldown = l.CooldownFor(prof)
+	rs.ok = err == nil
 	rs.attempts++
 	l.mu.Unlock()
 	if errors.Is(err, ErrPasteNotVisible) {
@@ -448,7 +549,7 @@ func (l *Loop) deliverPrompt(ctx context.Context, name string, rs *recState, tgt
 // inject pastes the notice through the shared safe-input path (see
 // internal/inject): human re-check before the paste (abort), paste
 // verification, submit delay and submit.
-func (l *Loop) inject(ctx context.Context, tgt Target, p config.Profile, m mailbox.Message, log *slog.Logger) error {
+func (l *Loop) inject(ctx context.Context, tgt Target, p config.Profile, m mailbox.Message, log *slog.Logger, ready func(time.Time) bool) error {
 	start := l.now()
 	res, err := inject.Input(ctx, tgt, p, inject.Request{
 		Text:   NoticeFor(m, p),
@@ -456,7 +557,7 @@ func (l *Loop) inject(ctx context.Context, tgt Target, p config.Profile, m mailb
 		Submit: true,
 		Guard: func() error {
 			// A human may have started typing since the idle check.
-			if lastInput(tgt).After(start) || !Idle(tgt, p, l.now()) {
+			if lastInput(tgt).After(start) || !ready(l.now()) {
 				return errNotIdle
 			}
 			return nil

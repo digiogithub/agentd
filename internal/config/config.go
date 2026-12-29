@@ -250,6 +250,9 @@ type Config struct {
 	Notify NotifyConfig `toml:"notify"`
 	// Push is [push]: FCM push notifications to registered apps (push.go).
 	Push PushConfig `toml:"push"`
+	// Delivery is [delivery]: immediate delivery and spawning an agent per
+	// message (delivery.go). Defaults = wait for idle, deliver to the session.
+	Delivery DeliveryConfig `toml:"delivery"`
 
 	// Team is [team.<name>]: per-team daemon settings (team.go).
 	Team map[string]TeamConfig `toml:"team"`
@@ -560,6 +563,9 @@ func (c *Config) init() error {
 	}
 	c.Notify.applyDefaultsOn(DefaultDaemonNotifyOn)
 	if err := c.Notify.validateAs("notify", daemonNotifyReasons, "question, waiting, blocked, turn_done, exited, team_direct"); err != nil {
+		return err
+	}
+	if err := c.Delivery.validate(); err != nil {
 		return err
 	}
 	c.Push.applyDefaults()

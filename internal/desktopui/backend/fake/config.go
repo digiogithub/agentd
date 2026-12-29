@@ -26,11 +26,13 @@ type configState struct {
 
 // configOptions are the accepted values a daemon reports.
 var configOptions = proto.ConfigOptions{
-	PushReasons:  []string{"question", "permission", "waiting", "blocked", "exited", "turn_done", "team_ask", "team_confirm", "team_group_request", "team_lease", "team_direct", "approval"},
-	AndroidModes: []string{"notification", "data"},
-	RelayScopes:  []string{backend.ScopeView, backend.ScopeOperate, backend.ScopeAdmin},
-	Delivery:     []string{"mentions", "digest", "all"},
-	Outbound:     []string{"auto", "review"},
+	PushReasons:   []string{"question", "permission", "waiting", "blocked", "exited", "turn_done", "team_ask", "team_confirm", "team_group_request", "team_lease", "team_direct", "approval"},
+	AndroidModes:  []string{"notification", "data"},
+	RelayScopes:   []string{backend.ScopeView, backend.ScopeOperate, backend.ScopeAdmin},
+	Delivery:      []string{"mentions", "digest", "all"},
+	Outbound:      []string{"auto", "review"},
+	DeliveryModes: []string{"idle", "immediate"},
+	OnMessage:     []string{"deliver", "spawn", "spawn_if_busy"},
 }
 
 // configLocked returns the host's config view, seeding it on first use.
@@ -62,6 +64,7 @@ func (f *Fake) configLocked(hostID string) (*proto.ConfigView, error) {
 			On: []string{"question", "permission", "team_direct", "approval"}, Debounce: "30s", AndroidMode: "notification",
 			CredentialsErr: "credentials file not found"},
 		Teams:    map[string]proto.ConfigTeam{},
+		Delivery: &proto.ConfigDelivery{Mode: "idle", OnMessage: "deliver", SpawnMax: 3},
 		CanApply: h.st.Host.Relay == nil,
 		CanRelay: h.st.Host.Relay == nil,
 		Options:  configOptions,
@@ -79,6 +82,11 @@ func cloneConfig(v *proto.ConfigView) proto.ConfigView {
 	c := *v
 	c.Push.On = slices.Clone(v.Push.On)
 	c.Teams = maps.Clone(v.Teams)
+	if v.Delivery != nil {
+		d := *v.Delivery
+		d.Sessions = slices.Clone(v.Delivery.Sessions)
+		c.Delivery = &d
+	}
 	for k, t := range c.Teams {
 		t.SecretPatterns = slices.Clone(t.SecretPatterns)
 		c.Teams[k] = t
@@ -131,6 +139,20 @@ func (f *Fake) ConfigSet(ctx context.Context, hostID string, args proto.ConfigSe
 		set, ok := v.Relay.JoinTokenSet, v.Relay.JoinTokenFileOK
 		v.Relay = *r
 		v.Relay.JoinTokenSet, v.Relay.JoinTokenFileOK = set, ok
+	}
+	if d := args.Delivery; d != nil {
+		nd := proto.ConfigDelivery{Mode: d.Mode, OnMessage: d.OnMessage, SpawnMax: d.SpawnMax, Sessions: slices.Clone(d.Sessions)}
+		if nd.Mode == "" {
+			nd.Mode = "idle"
+		}
+		if nd.OnMessage == "" {
+			nd.OnMessage = "deliver"
+		}
+		if nd.SpawnMax == 0 {
+			nd.SpawnMax = 3
+		}
+		v.Delivery = &nd
+		v.ApplyNeeded = true
 	}
 	if args.JoinToken != nil {
 		if v.Relay.JoinTokenFile == "" {

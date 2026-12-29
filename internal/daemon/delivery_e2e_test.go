@@ -39,6 +39,12 @@ func startDeliveryDaemon(t *testing.T) string {
 // startDeliveryServer is startDeliveryDaemon also returning the server.
 func startDeliveryServer(t *testing.T) (string, *daemon.Server) {
 	t.Helper()
+	return startDeliveryServerCfg(t, "")
+}
+
+// startDeliveryServerCfg is startDeliveryServer with extra config.toml text.
+func startDeliveryServerCfg(t *testing.T, extra string) (string, *daemon.Server) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "agentd-e")
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +52,7 @@ func startDeliveryServer(t *testing.T) (string, *daemon.Server) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "agentd.sock")
 	cfgPath := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(cfgPath, []byte(e2eConfig), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(e2eConfig+extra), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(config.EnvSocket, sock)
