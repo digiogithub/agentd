@@ -41,6 +41,7 @@ import (
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/provision"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/settings"
 	_ "github.com/digiogithub/agentd/internal/desktopui/app/teams"
+	_ "github.com/digiogithub/agentd/internal/desktopui/app/watches"
 )
 
 var _ app.QuestionsHost = (*shell.Controller)(nil)

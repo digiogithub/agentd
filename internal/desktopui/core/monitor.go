@@ -273,6 +273,7 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 	}
 	m.kickViewsLocked("")
 	m.board.unsupported = false // maybe a newer daemon: ask again
+	m.board.watch.asked = false
 	m.team.unsupported = false
 	m.mu.Unlock()
 	m.b.publishSessions()
@@ -298,6 +299,11 @@ func (m *hostMon) streamOnce() (connected bool, err error) {
 			}
 			if ev.Seq > 0 && ev.Seq <= snapSeq && ev.Epoch == sub.Info.Epoch {
 				continue // already in the snapshot
+			}
+			if ev.Kind == proto.EvWatchChanged || ev.Kind == proto.EvResync {
+				m.mu.Lock()
+				m.board.watch.asked = false
+				m.mu.Unlock()
 			}
 			if boardEvent(ev.Kind) {
 				kick(m.boardK)

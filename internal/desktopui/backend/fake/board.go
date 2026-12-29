@@ -125,6 +125,7 @@ func (f *Fake) boardSnapshot() []backend.HostBoard {
 		b.Digest = fmt.Sprintf("d%x", len(sig.String()))
 		hb := backend.HostBoard{HostID: h.st.Host.ID, Board: b, Updated: now}
 		hb.Notes, hb.NotesErr = f.notesBoard(h.st.Host)
+		hb.Watch = f.watchBoard(h.st.Host)
 		out = append(out, hb)
 	}
 	slices.SortFunc(out, func(a, b backend.HostBoard) int { return strings.Compare(a.HostID, b.HostID) })

@@ -176,6 +176,12 @@ under (`SessionInfo.Account`, kept fresh by `core` on `session.account`). The UI
 - Colour schemes (`kit/schemes.go`): the mobile app's dark/light schemes, chosen in Ajustes > Apariencia (`Settings.DarkScheme`/`LightScheme`).
 - Preguntas window (`app/panel/questions.go`, `shell/questions.go`): tray menu item, second OS window with only questions and team asks, pin = always on top (`Settings.QuestionsPinned`), a small always-on-top orb (`shell/orb.go`) with the count appears when a question arrives while the app is in the background (centred on the primary display until dragged; drag = press and move, saved where dropped, back to the centre when that place is off every display; on Wayland it needs `libgtk-layer-shell0`); clicking it opens the window beside it; `Ocultar` dismisses it. See AGENTS.md for the exact rules and platform limits.
 
+## Suscripciones (`app/watches`, `/watch`)
+
+Sources and subscriptions of agentd-watch per host (contract `docs/design/api/watch.md`, rules in AGENTS.md). Data:
+`HostBoard.Watch` (nil = the host does not serve them); every action goes through `Backend.Watch`, which refreshes it. The
+fake seeds one proposal, two sources and two subscriptions on `estudio`, and a stopped service on `nube`.
+
 ## Adding an area
 
 1. Create `internal/desktopui/app/<area>/` with a type implementing `app.View`

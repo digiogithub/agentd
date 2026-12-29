@@ -133,6 +133,10 @@ const (
 	// config_set): owner devices with admin that are not limited to some
 	// sessions (the daemon lets them change [push] and [team.*] only).
 	CapConfig
+	// CapWatch: sources and subscriptions of agentd-watch (op watch): owner
+	// devices with operate that are not limited to some sessions. A new
+	// source is only possible on local and SSH hosts (CapShell).
+	CapWatch
 )
 
 // Allows reports whether the app may offer c on h. SSH and local hosts
@@ -149,7 +153,7 @@ func (h Host) Allows(c Capability) bool {
 		return h.Relay.Kind != "guest" && (h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
 	case CapMailbox:
 		return h.Relay.Kind != "guest" && (h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
-	case CapBacklog, CapTeam:
+	case CapBacklog, CapTeam, CapWatch:
 		return h.Relay.Kind != "guest" && len(h.Relay.Sessions) == 0 &&
 			(h.Relay.Scope == ScopeOperate || h.Relay.Scope == ScopeAdmin)
 	case CapDevices, CapConfig:
@@ -417,6 +421,32 @@ type HostBoard struct {
 	// without CapBacklog, has no Notes and NotesErr set.
 	Notes    []proto.Note
 	NotesErr string
+	// Watch are the sources and subscriptions of agentd-watch, refreshed on
+	// watch.* events and by Watch and WatchRefresh. nil: the daemon does not
+	// serve them, or this device may not see them (CapWatch).
+	Watch *HostWatch
+}
+
+// HostWatch is what agentd-watch has on a host.
+type HostWatch struct {
+	// Linked is false while the agentd-watch service is not running.
+	Linked  bool
+	Sources []proto.WatchSourceInfo
+	Subs    []proto.WatchSubInfo
+	Err     string // last refresh error ("" = fresh)
+}
+
+// Pending are the sources waiting for the user's decision.
+func (w *HostWatch) Pending() []proto.WatchSourceInfo {
+	var out []proto.WatchSourceInfo
+	if w != nil {
+		for _, s := range w.Sources {
+			if s.State == "pending" || s.Update {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // PlannedStep is one provisioning step, shown before it runs.
@@ -526,6 +556,13 @@ type Backend interface {
 	// NoteAssign turns a note into a task of a running session of the host
 	// (op note_assign) and, unless args.Notify is false, tells the agent.
 	NoteAssign(ctx context.Context, hostID string, args proto.NoteAssignArgs) (*proto.NoteAssignResult, error)
+
+	// Watch calls op watch on a host (sources and subscriptions of
+	// agentd-watch; relay devices need CapWatch) and, unless the action only
+	// reads, refreshes HostBoard.Watch. WatchRefresh only refreshes it: the
+	// counters change without an event.
+	Watch(ctx context.Context, hostID string, args proto.WatchArgs) (proto.WatchResult, error)
+	WatchRefresh(hostID string)
 
 	// Relay devices of a host (op relay devices / revoke). SSH and local
 	// hosts: every device. Relay hosts: CapDevices for the list and for

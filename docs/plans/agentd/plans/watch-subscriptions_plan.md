@@ -23,7 +23,8 @@ wakes the agent through its mailbox only when something matches.
 2. **Done.** Lua sources (gopher-lua, as in Pando, with an allow list per source), HTTP, Prometheus, webhook, JSON arrays.
 3. **Done.** Public extension package `watchext` and `agentd-watch build --with MODULE` (xcaddy only builds Caddy); Google Chat, Gmail,
    IMAP, Telegram.
-4. Desktop and mobile UI (needs relay access to op `watch`).
+4. Desktop and mobile UI. Done: access to op `watch` over the relay, event `watch.changed`, contract
+   `docs/design/api/watch.md`, desktop area ([[agentd/features/watch-desktop.md]]). Mobile: in agentd-app.
 
 The contract is in AGENTS.md, "Watch subscriptions".
 

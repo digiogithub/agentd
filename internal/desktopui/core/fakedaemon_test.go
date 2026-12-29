@@ -40,7 +40,10 @@ type fakeDaemon struct {
 	notes     []proto.Note
 	noNotes   bool
 	notesCall int
-	noteOps   []string
+	// watch answers op watch (nil = unknown op); watchOps are its actions.
+	watch    func(proto.WatchArgs) (proto.WatchResult, error)
+	watchOps []string
+	noteOps  []string
 	// relayArgs records op relay calls; relayErr makes it fail.
 	relayArgs []proto.RelayArgs
 	relayErr  bool
@@ -230,6 +233,22 @@ func (f *fakeDaemon) serve(c net.Conn) {
 				resp, _ = proto.OKResponse(proto.NotesResult{Digest: digest, NotModified: true})
 			default:
 				resp, _ = proto.OKResponse(proto.NotesResult{Notes: ns, Digest: digest})
+			}
+		case proto.OpWatch:
+			var a proto.WatchArgs
+			_ = req.DecodeArgs(&a)
+			f.mu.Lock()
+			f.watchOps = append(f.watchOps, a.Action)
+			fn := f.watch
+			f.mu.Unlock()
+			if fn == nil {
+				resp = proto.ErrorResponse(proto.Errorf(proto.CodeInvalid, "unknown op %q", req.Op))
+				break
+			}
+			if r, err := fn(a); err != nil {
+				resp = proto.ErrorResponse(err)
+			} else {
+				resp, _ = proto.OKResponse(r)
 			}
 		case proto.OpNoteAdd:
 			var a proto.NoteAddArgs

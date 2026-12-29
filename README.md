@@ -325,6 +325,8 @@ agentd watch source add queue --lua queue.lua --allow host:api.example.com --all
 agentd watch sources; agentd watch ls; agentd watch test api-log --match panic
 ```
 
+The desktop app has all this under **Suscripciones**: approve proposals, subscribe agents, create sources.
+
 Agents subscribe themselves with the same commands or the MCP tools `agentd_watch_add`, `agentd_watch_list` and
 `agentd_watch_manage`. A source proposed by an agent runs only after you approve it (a normal agentd question, so it
 also reaches the desktop and mobile apps); if its command or script changes, you are asked again. Sources run with your

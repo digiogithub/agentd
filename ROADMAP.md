@@ -109,7 +109,7 @@ Plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`.
 - [x] Phase 1: `agentd-watch`, sources `exec` and `agentd`, approval by the user, batching, unattended backlog, CLI, MCP, packages
 - [x] Phase 2: Lua sources with an allow list, HTTP, Prometheus, webhook
 - [x] Phase 3: official extensions in the release (Google Chat and Gmail through the user's `gwork` login, IMAP, Telegram), `agentd-watch build --with`
-- [ ] Phase 4: sources and subscriptions in the desktop and mobile apps
+- [ ] Phase 4: sources and subscriptions in the desktop (done: `Suscripciones`) and mobile apps (in agentd-app)
 
 ## Later
 - [x] In-place daemon upgrade keeping sessions (re-exec with fd passing: `agentd daemon upgrade`, plan `docs/plans/agentd/daemon-upgrade_plan.md`)

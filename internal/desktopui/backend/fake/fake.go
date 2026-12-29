@@ -64,6 +64,7 @@ type Fake struct {
 	paired        []string
 	replies       []ReplyCall
 	backlog       *backlogState
+	watches       map[string]*fakeWatch
 	devs          deviceState
 	teams         teamState
 	teamBoard     teamBoardState
@@ -112,6 +113,7 @@ func New() *Fake {
 	f.seed(now)
 	f.seedBoard(now)
 	f.seedNotes(now)
+	f.seedWatch(now)
 	f.seedTeams()
 	f.seedTeamBoards(now)
 	f.seedGroups()
