@@ -312,6 +312,13 @@ agentd watch source add down --prometheus http://127.0.0.1:9090 --query 'up == 0
 agentd watch source add deploys --webhook
 agentd watch source show deploys
 
+# Google Chat and Gmail through your gwork login; IMAP; a Telegram bot (options: agentd watch exts)
+agentd watch source add chat --ext google-chat --set space=spaces/AAAA
+agentd watch source add mail --ext gmail --set 'query=in:inbox from:example.com'
+agentd watch source add support --ext imap --set server=mail.example.com --set user=support@example.com \
+    --set 'password=${file:~/.config/example/imap}'
+agentd watch source add bot --ext telegram --set 'token=${env:BOT_TOKEN}' --set chats=123456
+
 # a Lua script that reaches only what you allow
 agentd watch source add queue --lua queue.lua --allow host:api.example.com --allow env:QUEUE_TOKEN
 
@@ -337,6 +344,11 @@ end
 ```
 
 Its functions are listed in `agentd watch source add --help`.
+
+Google sources need [gwork](https://github.com/madeindigio/gwork) installed and logged in. By default Google Chat and Gmail
+report what you have not read yet, so a message you open before the next look is not reported. Your own extension is a Go
+package that calls `watchext.Register` (see the package documentation of `watchext`);
+`agentd-watch build --with example.com/my/ext -o ~/.local/bin/agentd-watch` makes a service that has it.
 
 The agent gets one short line naming the source and reads the events with `agentd read ID`; they are marked as untrusted
 data. If nobody reads them you are asked whether to launch the agent, wait, pause or cancel, and after 24 hours (or 200

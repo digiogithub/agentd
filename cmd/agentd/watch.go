@@ -37,7 +37,7 @@ agentd-watch (or: agentd-watch serve).`,
 	}
 	src := &cobra.Command{Use: "source", Short: "Add, approve or remove sources"}
 	src.AddCommand(watchSourceAddCmd(), watchSourceShowCmd(), watchDecideCmd(true), watchDecideCmd(false), watchSourceRmCmd())
-	cmd.AddCommand(src, watchSourcesCmd(), watchAddCmd(), watchLsCmd(), watchTestCmd(), watchStatusCmd(),
+	cmd.AddCommand(src, watchSourcesCmd(), watchExtsCmd(), watchAddCmd(), watchLsCmd(), watchTestCmd(), watchStatusCmd(),
 		watchSubCmd(proto.WatchPause, "Stop a subscription's notices for now"),
 		watchSubCmd(proto.WatchResume, "Resume a paused subscription"),
 		watchSubCmd(proto.WatchRm, "Remove a subscription"), watchRenewCmd())
@@ -57,7 +57,7 @@ func watchSourceAddCmd() *cobra.Command {
 	var def proto.WatchSourceDef
 	var every, timeout time.Duration
 	var script, httpURL, promURL, luaFile string
-	var headers []string
+	var headers, set []string
 	var hook bool
 	cmd := &cobra.Command{
 		Use:   "add NAME [flags] [-- COMMAND [ARG...]]",
@@ -69,6 +69,8 @@ func watchSourceAddCmd() *cobra.Command {
       --header 'Authorization: Bearer ${file:~/.config/example/token}'
   agentd watch source add down --prometheus http://127.0.0.1:9090 --query 'up == 0'
   agentd watch source add deploys --webhook
+  agentd watch source add chat --ext google-chat --set space=spaces/AAAA --every 1m
+  agentd watch source add mail --ext gmail --set 'query=in:inbox from:example.com'
   agentd watch source add queue --lua queue.lua --allow host:api.example.com --allow env:QUEUE_TOKEN`,
 		Long: `Add a source. Its type is what you give:
 
@@ -81,6 +83,8 @@ func watchSourceAddCmd() *cobra.Command {
                     signature). Needs [watch] webhook = "127.0.0.1:7479" in config.toml
   --lua FILE        run poll(state) of a Lua script that reaches only what --allow
                     lists: host:NAME[:PORT], run:PROGRAM [ARG...], file:/PATH, env:NAME
+  --ext NAME        an extension of agentd-watch with its --set OPTION=VALUE options:
+                    google-chat, gmail, imap, telegram; 'agentd watch exts' explains them
 
 What a command prints, or a URL returns, becomes events:
 
@@ -112,14 +116,15 @@ emitted again, and the table state is kept between runs.`,
 				on  bool
 				typ string
 			}{{len(def.Cmd) > 0, proto.WatchTypeExec}, {httpURL != "", proto.WatchTypeHTTP}, {promURL != "", proto.WatchTypePrometheus},
-				{hook, proto.WatchTypeWebhook}, {luaFile != "", proto.WatchTypeLua}} {
+				{hook, proto.WatchTypeWebhook}, {luaFile != "", proto.WatchTypeLua},
+				{def.Ext != "", proto.WatchTypeExt}} {
 				if x.on {
 					def.Type = x.typ
 					n++
 				}
 			}
 			if n != 1 {
-				return errors.New("give one of: -- COMMAND, --http, --prometheus, --webhook or --lua")
+				return errors.New("give one of: -- COMMAND, --http, --prometheus, --webhook, --lua or --ext")
 			}
 			def.URL = httpURL + promURL
 			for _, h := range headers {
@@ -131,6 +136,16 @@ emitted again, and the table state is kept between runs.`,
 					def.Headers = map[string]string{}
 				}
 				def.Headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+			for _, o := range set {
+				k, v, ok := strings.Cut(o, "=")
+				if !ok {
+					return fmt.Errorf("--set %q is not OPTION=VALUE", k)
+				}
+				if def.Options == nil {
+					def.Options = map[string]string{}
+				}
+				def.Options[k] = v
 			}
 			if luaFile != "" {
 				if script != "" {
@@ -169,6 +184,8 @@ emitted again, and the table state is kept between runs.`,
 	f.BoolVar(&hook, "webhook", false, "source type: receive webhooks")
 	f.StringVar(&luaFile, "lua", "", "source type: Lua script file (its content is stored)")
 	f.StringArrayVar(&def.Allow, "allow", nil, "what the Lua script may reach (repeatable)")
+	f.StringVar(&def.Ext, "ext", "", "source type: extension name")
+	f.StringArrayVar(&set, "set", nil, "extension option OPTION=VALUE (repeatable)")
 	f.StringArrayVar(&headers, "header", nil, "request header 'NAME: VALUE' (repeatable)")
 	f.StringVar(&def.Items, "items", "", "dotted path of the JSON array")
 	f.StringVar(&def.Key, "key", "", "dotted field that identifies a JSON item")
@@ -188,13 +205,16 @@ func printSource(w io.Writer, s proto.WatchSourceInfo) {
 	} else {
 		fmt.Fprintf(w, "command:  %q\ncwd:      %q\n", d.Cmd, d.Cwd)
 	}
-	for _, x := range [][2]string{{"url", d.URL}, {"query", d.Query}, {"items", d.Items}, {"key", d.Key}} {
+	for _, x := range [][2]string{{"extension", d.Ext}, {"url", d.URL}, {"query", d.Query}, {"items", d.Items}, {"key", d.Key}} {
 		if x[1] != "" {
 			fmt.Fprintf(w, "%-9s %q\n", x[0]+":", x[1])
 		}
 	}
 	for k, v := range d.Headers {
 		fmt.Fprintf(w, "header:   %s: %q\n", k, v)
+	}
+	for k, v := range d.Options {
+		fmt.Fprintf(w, "option:   %s = %q\n", k, v)
 	}
 	for _, a := range d.Allow {
 		fmt.Fprintf(w, "allow:    %q\n", a)
@@ -321,6 +341,8 @@ func watchSourcesCmd() *cobra.Command {
 					what = strings.TrimSpace(s.Def.Type + " " + s.Def.URL + " " + s.Def.Query)
 				case proto.WatchTypeLua:
 					what = "lua " + strings.Join(s.Def.Allow, " ")
+				case proto.WatchTypeExt:
+					what = "extension " + s.Def.Ext
 				case proto.WatchTypeWebhook:
 					what = "webhook"
 				default:
@@ -329,6 +351,42 @@ func watchSourcesCmd() *cobra.Command {
 				fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\t%s\n", s.Name, st, s.Subs, s.Events, ago(s.LastRun), oneLine(what, 60))
 			}
 			return w.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	return cmd
+}
+
+func watchExtsCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use: "exts", Short: "List the extensions of the running agentd-watch and their options", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			r, err := watchCall(proto.WatchArgs{Action: proto.WatchExts})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return printJSON(cmd.OutOrStdout(), r.Exts)
+			}
+			w := cmd.OutOrStdout()
+			for _, x := range r.Exts {
+				fmt.Fprintf(w, "%s: %s\n", x.Name, x.Summary)
+				for _, o := range x.Options {
+					l := o.Help
+					if o.Default != "" {
+						l += fmt.Sprintf(" (default %q)", o.Default)
+					}
+					if o.Required {
+						l += " (required)"
+					}
+					if o.Secret {
+						l += " (secret: ${env:NAME} or ${file:PATH})"
+					}
+					fmt.Fprintf(w, "  %-10s %s\n", o.Name, strings.TrimSpace(l))
+				}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
