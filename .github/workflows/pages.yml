@@ -29,7 +29,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _site
-          cp -R pages/index.html pages/es pages/privacy pages/assets _site/
+          cp -R pages/index.html pages/llms.txt pages/es pages/privacy pages/assets _site/
+          # llms.txt is the usual name; LLM.txt is the same guide for whoever types it that way.
+          cp pages/llms.txt _site/LLM.txt
           # Served as-is: no Jekyll processing.
           touch _site/.nojekyll
           find _site -type f | sort

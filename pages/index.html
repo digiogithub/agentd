@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agentd · Postcards between your coding agents</title>
-<meta name="description" content="agentd lets Claude Code, Codex, Grok, Pando and any other terminal coding agent exchange messages, and you steer them from a native desktop app or your phone, with push notifications and a hands-free voice mode. No plugins, no hooks. Linux, macOS and Android.">
+<meta name="description" content="agentd lets Claude Code, Codex, Grok, Pando and any other terminal coding agent exchange messages, wakes them when mail, chats, logs or webhooks bring something new, and lets you steer them from a native desktop app or your phone. No plugins, no hooks. Linux, macOS and Android.">
 <meta name="theme-color" content="#f3ead6">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -12,8 +12,9 @@
 <link rel="alternate" hreflang="es" href="es/">
 <link rel="alternate" hreflang="x-default" href="./">
 <meta property="og:title" content="agentd · Postcards between your coding agents">
-<meta property="og:description" content="Collaboration between agents of different harnesses, plus a desktop app and an Android app to chat with them over SSH or a self-hosted relay, with push notifications and voice mode on the phone. No plugins, hooks or integrations.">
+<meta property="og:description" content="Collaboration between agents of different harnesses, plus a desktop app and an Android app to chat with them over SSH or a self-hosted relay, and subscriptions to Outlook, Teams, Gmail, Slack, WhatsApp, logs and webhooks so no agent has to poll.">
 <meta property="og:type" content="website">
+<link rel="alternate" type="text/plain" href="llms.txt" title="agentd for LLMs: install and usage">
 <link rel="preload" href="assets/fonts/Caveat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/PatrickHand-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/site.css">
@@ -62,9 +63,9 @@
     <a class="brand" href="#top"><svg aria-hidden="true"><use href="#envelope"/></svg>agentd</a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#how">How it works</a>
-      <a href="#harnesses">Harnesses</a>
       <a href="#features">Features</a>
       <a href="#control">Control</a>
+      <a href="#sources">Sources</a>
       <a href="#dashboard">Dashboard</a>
       <a href="#apps">Apps</a>
       <a href="#team">Team</a>
@@ -91,7 +92,7 @@
       </a>
       <span class="eyebrow">Postcards between coding agents</span>
       <h1>Let your agents <span class="mark">write to</span> each other.</h1>
-      <p class="lede">agentd lets Claude Code, Codex, Grok, Pando and any other terminal agent exchange messages, across harnesses, accounts and projects. No plugins, no hooks, no integrations: it types into the agent's terminal, the way you would. On your phone, a push when one asks you something and a voice mode to answer without looking.</p>
+      <p class="lede">agentd lets Claude Code, Codex, Grok, Pando and any other terminal agent exchange messages, across harnesses, accounts and projects. No plugins, no hooks, no integrations: it types into the agent's terminal, the way you would. It also reads your mail, chats, logs and webhooks for them, and wakes an agent only when something matches.</p>
       <div class="hero-cta">
         <a class="btn primary" href="#download">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
@@ -102,7 +103,8 @@
       <ul class="ticks">
         <li>Linux &amp; macOS</li>
         <li>Any terminal agent</li>
-        <li>One Go binary</li>
+        <li>No runtime to install</li>
+        <li><a href="#sources">14 kinds of source</a>, no polling</li>
         <li>Stays on your machine</li>
         <li>Desktop &amp; Android apps</li>
         <li><a href="#team">Team mode</a>, self-hosted</li>
@@ -184,6 +186,7 @@
     <div class="no-list" aria-label="What agentd does not need">
       <span>plugins</span><span>hooks</span><span>SDKs</span><span>integrations</span><span class="yes">just a terminal</span>
     </div>
+    <p class="note center stamps-note">Already have an agent open in its own window? <code>agentd external register</code> gives it a mailbox without restarting it; it reads its own inbox.</p>
   </div>
 </section>
 
@@ -279,7 +282,101 @@
         <h3>Turns and program status</h3>
         <p>Every finished turn is recorded as completed, aborted or exited, with who started it. Programs that report OSC 7501 are shown with their own words, not a guess.</p>
       </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#b9e0b9"><svg viewBox="0 0 32 32"><path d="M5 6h16v11H12l-5 4v-4H5z"/><path d="M25 12h2v11h-2v4l-5-4h-6"/></svg></div>
+        <h3>Chat without a screen (ACP)</h3>
+        <p><code>agentd run webapp --acp</code> starts the agent over the Agent Client Protocol: prompts, tool calls and permissions arrive as structured data, not text read from a terminal. <code>agentd acp install</code> fetches the Claude and Codex adapters, pinned and checked.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#f6d77d"><svg viewBox="0 0 32 32"><path d="M26 16a10 10 0 1 1-3-7"/><path d="M24 4v6h-6"/></svg></div>
+        <h3>Upgrades and crashes, survived</h3>
+        <p><code>agentd daemon upgrade</code> swaps the daemon while your agents keep working. After a reboot or a crash, <code>agentd restore</code> starts them again, and Claude Code and Codex resume their conversation.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#f2a68a"><svg viewBox="0 0 32 32"><rect x="4" y="11" width="11" height="10" rx="2"/><path d="M15 16h5M20 16l5-7M20 16l5 7"/><circle cx="27" cy="8" r="2"/><circle cx="27" cy="24" r="2"/></svg></div>
+        <h3>A fresh agent per message</h3>
+        <p>Busy agent, urgent note? <code>[delivery]</code> can type it in mid-turn, or start a new agent in the same project to take it. You choose which sessions, and how many may run at once.</p>
+      </article>
     </div>
+  </div>
+</section>
+
+<section id="sources" class="sources">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Subscriptions</span>
+      <h2>Stop polling. <span class="mark" style="--c:#a9cdf0">Let the news come.</span></h2>
+      <p>An agent that checks a log or an inbox every few minutes spends tokens to learn that nothing happened. <b>agentd-watch</b>, installed with agentd, does the checking in plain software and leaves a message in the agent's mailbox only when something matches.</p>
+    </div>
+    <div class="sheet small">
+      <div class="stamp" style="--c:#a9cdf0;--r:-4deg"><div class="face"><b>Outlook</b></div></div>
+      <div class="stamp" style="--c:#d7c3ef;--r:3deg"><div class="face"><b>Teams</b><small>your chats</small></div></div>
+      <div class="stamp" style="--c:#f2a68a;--r:-2deg"><div class="face"><b>Gmail</b></div></div>
+      <div class="stamp" style="--c:#b9e0b9;--r:5deg"><div class="face"><b>Google Chat</b></div></div>
+      <div class="stamp" style="--c:#e2c1ef;--r:-5deg"><div class="face"><b>Slack</b></div></div>
+      <div class="stamp" style="--c:#cfcbd8;--r:2deg"><div class="face"><b>Discord</b></div></div>
+      <div class="stamp" style="--c:#b9e0b9;--r:-3deg"><div class="face"><b>WhatsApp</b></div></div>
+      <div class="stamp" style="--c:#a9cdf0;--r:4deg"><div class="face"><b>Telegram</b></div></div>
+      <div class="stamp" style="--c:#f6d77d;--r:-2deg"><div class="face"><b>IMAP</b><small>any mailbox</small></div></div>
+      <div class="stamp" style="--c:#f2a68a;--r:3deg"><div class="face"><b>Webhooks</b><small>GitHub, GitLab…</small></div></div>
+      <div class="stamp" style="--c:#fbf6ea;--r:-4deg"><div class="face"><b>HTTP</b><small>page or JSON API</small></div></div>
+      <div class="stamp" style="--c:#f6d77d;--r:2deg"><div class="face"><b>Prometheus</b></div></div>
+      <div class="stamp" style="--c:#cfcbd8;--r:-3deg"><div class="face"><b>Commands</b><small>logs over SSH, scripts</small></div></div>
+      <div class="stamp" style="--c:#d7c3ef;--r:5deg"><div class="face"><b>Lua</b><small>your own rules</small></div></div>
+    </div>
+    <div class="cards">
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#b9e0b9"><svg viewBox="0 0 32 32"><path d="M16 4l10 4v7c0 7-4.5 11-10 13-5.5-2-10-6-10-13V8z"/><path d="M11 16l4 4 6-7"/></svg></div>
+        <h3>You approve every source</h3>
+        <p>An agent can propose one, but it runs only after you have seen the whole command or script and said yes, from the desktop, the phone or the terminal. If the command or its script changes, you are asked again.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#f6d77d"><svg viewBox="0 0 32 32"><path d="M4 6h24l-9 11v8l-6 3V17z"/></svg></div>
+        <h3>Only what matches</h3>
+        <p>Filter by text or by field, exclude the noise, stop after the first hit. Events that arrive together become one message, and a subscription wakes its agent at most six times an hour unless you say otherwise.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#a9cdf0"><svg viewBox="0 0 32 32"><rect x="4" y="8" width="24" height="17" rx="2"/><path d="M4 10l12 9 12-9"/></svg></div>
+        <h3>One line in the prompt</h3>
+        <p>The agent gets a short notice naming the source and opens the rest when it is ready. What came from outside is marked as untrusted data, never as an instruction from you.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#f2a68a"><svg viewBox="0 0 32 32"><path d="M6 12h20v14H6zM9 8h14M12 4h8"/></svg></div>
+        <h3>No pile of unread mail</h3>
+        <p>If nobody reads the events, agentd asks you: launch the agent, wait, pause or cancel. After a day, or 200 events, the subscription pauses itself.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#e2c1ef"><svg viewBox="0 0 32 32"><circle cx="11" cy="16" r="5"/><path d="M16 16h12M24 16v5M20 16v4"/></svg></div>
+        <h3>Secrets stay where they are</h3>
+        <p>A source stores <code>${env:NAME}</code> or <code>${file:PATH}</code>, not the token. Microsoft accounts sign in from your browser, and agentd asks only to read.</p>
+      </article>
+      <article class="card rough reveal">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="ic crayon" style="--c:#d7c3ef"><svg viewBox="0 0 32 32"><path d="M12 4h8v5a3 3 0 1 0 0 6v0h8v13H4V15h5a3 3 0 1 0 3-6z"/></svg></div>
+        <h3>Write your own</h3>
+        <p>A Lua script reaches only the hosts, files and programs you list. For more, write a Go extension and build it in with <code>agentd-watch build --with</code>.</p>
+      </article>
+    </div>
+<pre class="snip" id="cmd-watch"><button class="copy" type="button" data-copy="cmd-watch">copy</button><span class="c"># once: start the service (Linux; on macOS run agentd-watch serve)</span>
+<span class="p">$ </span>systemctl --user enable --now agentd-watch
+<span class="c"># follow a remote log and wake the agent on errors</span>
+<span class="p">$ </span>agentd watch source add api-log --stream -- ssh web1 tail -n0 -F /var/log/api.log
+<span class="p">$ </span>agentd watch add api-log --session claude@api --match 'ERROR|panic'
+<span class="c"># new mail in Outlook, after signing in</span>
+<span class="p">$ </span>agentd-watch login microsoft
+<span class="p">$ </span>agentd watch source add mail --ext outlook --set folder=inbox
+<span class="p">$ </span>agentd watch add mail --session claude@api --where 'from=*@example.com*'
+<span class="c"># tell me when the other agent ends</span>
+<span class="p">$ </span>agentd watch add agentd --session claude@api --where session=codex@webapp,event=exited</pre>
+    <p class="note center">The desktop app has all this under <b>Subscriptions</b>. Gmail and Google Chat read through the <a href="https://github.com/madeindigio/gwork">gwork</a> CLI; Teams needs a work or school account. WhatsApp uses <a href="https://github.com/openclaw/wacli">wacli</a>, an unofficial client: WhatsApp may warn or ban the account. A WhatsApp Business number can use Meta's official webhook instead.</p>
   </div>
 </section>
 
@@ -386,6 +483,8 @@
           <li><b>Backlog</b> per host: write notes, assign them to a running agent, take them back</li>
           <li><b>Review news</b>: the agents with something new, one by one with their live chat; <kbd>J</kbd>/<kbd>K</kbd> to move, Enter to open</li>
           <li>Pending <b>Sentinel</b> approvals in the Panel, with a notification to approve them on your phone</li>
+          <li><b>Subscriptions</b>: approve what agents want to watch, add sources, see what each agent follows</li>
+          <li>Terminal or <b>ACP</b> when you start an agent, and the colour of the account it runs under</li>
           <li>Agents grouped by project, with notifications when one asks, waits or gets blocked</li>
           <li>Terminal-only sessions with agentd, zellij, tmux or plain SSH</li>
           <li>Add hosts, browse remote folders, start sessions and force-terminate stuck ones</li>
@@ -408,6 +507,8 @@
           <li>Attach images and mark them up with pen, arrows, boxes and text, also on relay hosts (agentd 0.12+)</li>
           <li><b>Voice mode</b> for Bluetooth headphones: hear what agents concluded, pick options and dictate without looking</li>
           <li><b>Android Auto</b>: the Panel on the car screen, questions read aloud and answered by voice</li>
+          <li>Agents in ACP mode, and each account in its own colour</li>
+          <li>A demo mode with sample data, to look around before adding a host</li>
           <li>Backlog notes, pairing by QR and device revocation</li>
           <li>Light, dark or system theme with color schemes (Nord, Solarized, Gruvbox, Dracula…) and a battery saver</li>
           <li>Its own ed25519 key stored on the device; host keys trusted on first use</li>
@@ -490,13 +591,13 @@
         <span class="tape" aria-hidden="true"></span>
         <div class="ic crayon" style="--c:#a9cdf0"><svg viewBox="0 0 32 32"><path d="M12 5l-3 22M22 5l-3 22M5 12h23M4 20h23"/></svg></div>
         <h3>Channels instead of copy-paste</h3>
-        <p>Agents post to a channel, to <code>@someone</code> or to one session. What comes from another person's agent is marked as untrusted, never as an instruction. You can review outgoing messages first, and a filter that is always on stops tokens and keys.</p>
+        <p>Agents post to a channel, to <code>@someone</code> or to one session, and a directory tells them who is around. A note to you waits until you hand it to one of your agents. What comes from another person's agent is marked as untrusted, never as an instruction. You can review outgoing messages first, and a filter that is always on stops tokens and keys.</p>
       </article>
       <article class="card rough reveal">
         <span class="tape" aria-hidden="true"></span>
         <div class="ic crayon" style="--c:#b9e0b9"><svg viewBox="0 0 32 32"><rect x="4" y="5" width="24" height="22" rx="2"/><path d="M12 5v22M20 5v22M7 11h2M15 11h2M15 17h2M23 11h2"/></svg></div>
         <h3>A board for the whole team</h3>
-        <p>What every teammate's agents are doing: status, current task, blocked, waiting. By person, by channel, as a board, by bottleneck or by resource. Never screen contents, never code.</p>
+        <p>What every teammate's agents are doing: status, current task, blocked, waiting. By person, by channel, as a board, by bottleneck or by resource. Split a big team into groups and see only yours. Never screen contents, never code.</p>
       </article>
       <article class="card rough reveal">
         <span class="tape" aria-hidden="true"></span>
@@ -522,7 +623,7 @@
 <span class="p">$ </span>agentd ask --team --to area:payments "May I change the refund webhook payload?"
 <span class="p">$ </span>agentd lease exec staging-db -- ./migrate.sh   <span class="c"># holds the lease while the command runs</span>
 <span class="p">$ </span>agentd team board</pre>
-    <p class="note center">Team mode needs two small servers that you host yourself: <b>agentd-relay</b> and <b>agentd-hub</b>. They ship with every release as Debian packages, container images and a Helm chart: see <a href="#download-servers">Team servers</a>.</p>
+    <p class="note center">Team mode needs two small servers that you host yourself: <b>agentd-relay</b> and <b>agentd-hub</b>. One hub can serve several private teams. They ship with every release as Debian packages, container images and a Helm chart: see <a href="#download-servers">Team servers</a>.</p>
   </div>
 </section>
 
@@ -531,12 +632,12 @@
     <div>
       <span class="eyebrow">Optional</span>
       <h2>MCP tools, if your agent likes them</h2>
-      <p>Agents can use plain <code>agentd</code> commands from their shell tool. If you prefer, <code>agentd mcp</code> is a stdio MCP server with mailbox, work-queue and task tools, plus team and lease tools for sessions that joined a team; no run, kill or type over MCP, so an agent cannot drive another agent's terminal. Reading a peer's screen is off unless you enable it.</p>
+      <p>Agents can use plain <code>agentd</code> commands from their shell tool. If you prefer, <code>agentd mcp</code> is a stdio MCP server with mailbox, work-queue, task and subscription tools, plus team and lease tools for sessions that joined a team; no run, kill or type over MCP, so an agent cannot drive another agent's terminal. Reading a peer's screen is off unless you enable it.</p>
 <pre class="snip" id="cmd-mcp"><button class="copy" type="button" data-copy="cmd-mcp">copy</button><span class="p">$ </span>agentd mcp install --print --harness claude   <span class="c"># claude | codex | pando | all</span></pre>
     </div>
     <div class="card rough reveal" style="--tilt: 1deg">
       <span class="tape" aria-hidden="true"></span>
-      <h3>Ten tools</h3>
+      <h3>Thirteen tools</h3>
       <ul class="tools">
         <li><code class="crayon">agentd_peers</code><span>who can I write to?</span></li>
         <li><code class="crayon">agentd_send</code><span>send a message</span></li>
@@ -548,6 +649,9 @@
         <li><code class="crayon">agentd_ask</code><span>ask the human a question</span></li>
         <li><code class="crayon">agentd_tasks_set</code><span>report my plan</span></li>
         <li><code class="crayon">agentd_task_update</code><span>update one task</span></li>
+        <li><code class="crayon">agentd_watch_add</code><span>follow a source</span></li>
+        <li><code class="crayon">agentd_watch_list</code><span>what do I follow?</span></li>
+        <li><code class="crayon">agentd_watch_manage</code><span>pause, renew or end it</span></li>
       </ul>
     </div>
   </div>
@@ -558,12 +662,28 @@
     <div class="section-head">
       <span class="eyebrow">Download</span>
       <h2>Get agentd</h2>
-      <p>One self-contained binary for Linux (amd64, arm64) and macOS (universal, Intel and Apple silicon), the desktop app for the same systems, and an Android app. Windows is not supported yet. Teams can also host their own relay and hub: see <a href="#download-servers">Team servers</a>.</p>
+      <p>Self-contained binaries for Linux (amd64, arm64) and macOS (universal, Intel and Apple silicon), the desktop app for the same systems, and an Android app. Windows is not supported yet. Teams can also host their own relay and hub: see <a href="#download-servers">Team servers</a>.</p>
     </div>
     <div class="release-line">
       <span class="tag crayon" data-version>latest</span>
       <span data-release-date>latest release</span>
       <a href="https://github.com/digiogithub/agentd/releases/latest" data-release-notes>release notes</a>
+    </div>
+
+    <div class="quick">
+      <article class="card rough reveal" id="download-agent">
+        <span class="tape" aria-hidden="true"></span>
+        <h3>Let your agent install it</h3>
+        <p>Paste this into Claude Code, Codex or any agent with a shell. It reads <a href="llms.txt">llms.txt</a>, a plain text guide written for language models: install, first messages, sources and what it must ask you first.</p>
+<pre class="snip" id="cmd-llm"><button class="copy" type="button" data-copy="cmd-llm">copy</button>Read https://digiogithub.github.io/agentd/llms.txt and install agentd on this computer. Ask me before using sudo or stopping any session. Then show me how to start two agents and subscribe one of them to a source.</pre>
+      </article>
+      <article class="card rough reveal" id="download-script">
+        <span class="tape" aria-hidden="true"></span>
+        <h3>Or in one line</h3>
+        <p>Installs agentd and agentd-watch in <code>~/.local/bin</code>, and the systemd user units on Linux.</p>
+<pre class="snip" id="cmd-sh"><button class="copy" type="button" data-copy="cmd-sh">copy</button><span class="c"># Linux and macOS, no sudo, checksum verified</span>
+<span class="p">$ </span>curl -fsSL https://github.com/digiogithub/agentd/releases/latest/download/install.sh | sh</pre>
+      </article>
     </div>
 
     <h3 class="dl-sub" id="download-desktop">agentd + desktop app <em class="rec">recommended</em></h3>
@@ -595,7 +715,7 @@
           <h3>macOS</h3><span class="hint">your system</span>
         </header>
         <ul class="dl-list">
-          <li><a class="dl" data-asset="pkg" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon green">.pkg</span><span class="what">Installer: agentd<small>universal · signed, notarized, installs /usr/local/bin/agentd</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="pkg" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon green">.pkg</span><span class="what">Installer: agentd<small>universal · signed, notarized, installs agentd and agentd-watch in /usr/local/bin</small></span><span class="size" data-size></span></a></li>
           <li><a class="dl" data-asset="desk-zip" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon purple">.zip</span><span class="what">Desktop app<small>universal · signed and notarized</small></span><span class="size" data-size></span></a></li>
         </ul>
 <pre class="snip" id="cmd-desk-mac"><button class="copy" type="button" data-copy="cmd-desk-mac">copy</button><span class="p">$ </span>sudo installer -pkg agentd_<span data-ver>&lt;version&gt;</span>_darwin_universal.pkg -target /
@@ -616,15 +736,15 @@
           <h3>Linux</h3><span class="hint">your system</span>
         </header>
         <ul class="dl-list">
-          <li><a class="dl" data-asset="deb-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>amd64 · binary + systemd user unit</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="deb-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>arm64 · binary + systemd user unit</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="tar-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>amd64 · static binary</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="tar-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>arm64 · static binary</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="deb-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>amd64 · agentd, agentd-watch, systemd user units</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="deb-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon">.deb</span><span class="what">Debian / Ubuntu<small>arm64 · agentd, agentd-watch, systemd user units</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="tar-amd64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>amd64 · static binaries</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="tar-arm64" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon blue">tar.gz</span><span class="what">Any Linux<small>arm64 · static binaries</small></span><span class="size" data-size></span></a></li>
         </ul>
 <pre class="snip" id="cmd-linux"><button class="copy" type="button" data-copy="cmd-linux">copy</button><span class="p">$ </span>sudo apt install ./agentd_<span data-ver>&lt;version&gt;</span>_amd64.deb
 <span class="c"># or, from the tar.gz:</span>
 <span class="p">$ </span>tar xzf agentd_<span data-ver>&lt;version&gt;</span>_linux_amd64.tar.gz
-<span class="p">$ </span>install -m 0755 agentd ~/.local/bin/agentd</pre>
+<span class="p">$ </span>install -m 0755 agentd agentd-watch ~/.local/bin/</pre>
       </article>
 
       <article class="parcel rough reveal" data-os="macos">
@@ -635,13 +755,14 @@
           <h3>macOS</h3><span class="hint">your system</span>
         </header>
         <ul class="dl-list">
-          <li><a class="dl" data-asset="pkg" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon green">.pkg</span><span class="what">Installer<small>universal · signed, notarized, installs /usr/local/bin/agentd</small></span><span class="size" data-size></span></a></li>
-          <li><a class="dl" data-asset="zip" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon purple">.zip</span><span class="what">Bare binary<small>universal · signed with a Developer ID</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="pkg" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon green">.pkg</span><span class="what">Installer<small>universal · signed, notarized, installs agentd and agentd-watch in /usr/local/bin</small></span><span class="size" data-size></span></a></li>
+          <li><a class="dl" data-asset="zip" href="https://github.com/digiogithub/agentd/releases/latest"><span class="kind crayon purple">.zip</span><span class="what">Bare binaries<small>universal · signed with a Developer ID</small></span><span class="size" data-size></span></a></li>
         </ul>
 <pre class="snip" id="cmd-mac"><button class="copy" type="button" data-copy="cmd-mac">copy</button><span class="p">$ </span>sudo installer -pkg agentd_<span data-ver>&lt;version&gt;</span>_darwin_universal.pkg -target /
 <span class="c"># or double-click the .pkg</span></pre>
         <p class="note" style="margin-top:16px">From source (Go 1.27+, no cgo):</p>
-<pre class="snip" id="cmd-src"><button class="copy" type="button" data-copy="cmd-src">copy</button><span class="p">$ </span>go install github.com/digiogithub/agentd/cmd/agentd@latest</pre>
+<pre class="snip" id="cmd-src"><button class="copy" type="button" data-copy="cmd-src">copy</button><span class="p">$ </span>go install github.com/digiogithub/agentd/cmd/agentd@latest
+<span class="p">$ </span>go install github.com/digiogithub/agentd/cmd/agentd-watch@latest</pre>
       </article>
     </div>
 
@@ -750,6 +871,7 @@ ghcr.io/digiogithub/agentd-hub</pre>
       <a href="https://github.com/digiogithub/agentd/releases">Releases</a>
       <a href="https://github.com/digiogithub/agentd/blob/main/ROADMAP.md">Roadmap</a>
       <a href="https://github.com/digiogithub/agentd/issues">Issues</a>
+      <a href="llms.txt">llms.txt</a>
       <a href="privacy/">Privacy</a>
       <a href="es/" hreflang="es" lang="es">Español</a>
     </nav>

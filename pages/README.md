@@ -8,6 +8,9 @@ copies this folder as-is.
 pages/
   index.html        English
   es/index.html     Spanish (same markup; keep both in sync when editing)
+  llms.txt          plain text guide for language models (install, use, sources; English only), linked from
+                    the head, the download section and the footer; pages.yml also serves it as LLM.txt.
+                    Update it when a command, a source type or an extension changes
   privacy/index.html     privacy policy of the mobile app (agentd-app), linked from both footers;
                     es/privacy/index.html is the Spanish copy (`.legal` styles in site.css)
   assets/site.css   hand-drawn postcard / wax-crayon look (SVG noise + #wobble filter; the only raster
@@ -21,6 +24,9 @@ pages/
                     photographs (`.shots` / `.shot`): panel-desktop-agents, panel-desktop-board (1600x1012),
                     panel-mobile, panel-mobile-answer, panel-mobile-agent (780x1688)
 ```
+
+The `#sources` section (subscriptions, agentd-watch) shows one stamp per kind of source (`.sheet.small`): add one
+there, and to the count in the hero, when a source type or an official extension is added.
 
 The `#team` section (Team mode) holds the only diagram of the site: `figure.team-map` with two inline
 SVGs of the same drawing, `.tm-wide` (viewBox 1160x600) and `.tm-tall` (stacked, shown under 820 px).
