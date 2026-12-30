@@ -103,6 +103,7 @@ func TestAttachFocusReportsOnlyWhenRequested(t *testing.T) {
 		time.Sleep(200 * time.Millisecond) // printf has run
 		_ = w.Write(proto.FrameFocus, []byte{0})
 		_ = w.Write(proto.FrameFocus, []byte{1})
+		time.Sleep(200 * time.Millisecond) // reports and keys have separate queues
 		_ = w.Data([]byte("end-" + name + "\r"))
 		waitDump(t, c, name, "end-"+name)
 	}

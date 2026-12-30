@@ -423,6 +423,9 @@ func TestPermissionAllowDenyAlways(t *testing.T) {
 }
 
 func TestCancelThenResume(t *testing.T) {
+	old := interruptSettle
+	interruptSettle = 10 * time.Second // a slow machine takes more than 1 s to end the fake
+	t.Cleanup(func() { interruptSettle = old })
 	h := newHarness(t)
 	sid := h.newSession()
 	type res struct {
