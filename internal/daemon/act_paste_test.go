@@ -135,6 +135,9 @@ func TestActAmbientAttachInputIsNotHuman(t *testing.T) {
 	if err := proto.WriteFrame(conn, 'D', []byte("\x1b[A")); err != nil {
 		t.Fatal(err)
 	}
+	// Let the attach loop process it: a key that lands in the middle of the
+	// prompt below leaves its text as a draft, and the reason is then "draft".
+	time.Sleep(200 * time.Millisecond)
 	testutil.WaitFor(t, actWait, func() bool {
 		_, err := c.Act(proto.ActArgs{Name: "am", Action: proto.ActPrompt, Text: "again"})
 		return proto.CodeOf(err) == proto.CodeBusy && busyReason(t, err) == proto.BusyHuman
