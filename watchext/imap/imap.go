@@ -34,7 +34,7 @@ const (
 func init() {
 	watchext.Register(watchext.Extension{
 		Name:    "imap",
-		Summary: "New mail of an IMAP mailbox: sender, subject and the start of the text; nothing is marked as read. Fields: from, to, subject, uid, message_id",
+		Summary: "New mail of an IMAP mailbox (Microsoft accounts need outlook): sender, subject and the start of the text; nothing is marked as read. Fields: from, to, subject, uid, message_id",
 		Options: []watchext.Option{
 			{Name: "server", Help: "HOST or HOST:PORT (default port 993)", Required: true},
 			{Name: "user", Required: true},

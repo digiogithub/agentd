@@ -94,7 +94,7 @@ func listExts() []proto.WatchExtInfo {
 	return out
 }
 
-func pollExt(ctx context.Context, log *slog.Logger, def proto.WatchSourceDef, cur cursor) (evs []Event, next cursor, err error) {
+func pollExt(ctx context.Context, log *slog.Logger, dir string, def proto.WatchSourceDef, cur cursor) (evs []Event, next cursor, err error) {
 	x, ok := watchext.Get(def.Ext)
 	if !ok {
 		return nil, cur, fmt.Errorf("this agentd-watch has no extension %q", def.Ext)
@@ -116,7 +116,7 @@ func pollExt(ctx context.Context, log *slog.Logger, def proto.WatchSourceDef, cu
 			o[p.Name] = strings.TrimSpace(v)
 		}
 	}
-	res, err := x.Poll(ctx, watchext.Request{Options: o, State: slices.Clone(cur.State), Log: log})
+	res, err := x.Poll(ctx, watchext.Request{Options: o, State: slices.Clone(cur.State), Dir: dir, Log: log})
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			err = fmt.Errorf("timed out after %ds", def.TimeoutSec)

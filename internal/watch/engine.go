@@ -20,6 +20,9 @@ import (
 	"github.com/digiogithub/agentd/internal/proto"
 )
 
+// CredentialsDir, in the state directory, holds the sign-ins of extensions.
+const CredentialsDir = "credentials"
+
 // Options configures an Engine. Zero values take the defaults.
 type Options struct {
 	Dir     string // state directory (watch.db, scripts/)
@@ -292,7 +295,7 @@ func (e *Engine) fetch(ctx context.Context, name string, def proto.WatchSourceDe
 	case proto.WatchTypeLua:
 		return pollLua(ctx, e.o.Log.With("source", name), def, cur)
 	case proto.WatchTypeExt:
-		return pollExt(ctx, e.o.Log.With("source", name), def, cur)
+		return pollExt(ctx, e.o.Log.With("source", name), filepath.Join(e.o.Dir, CredentialsDir), def, cur)
 	}
 	return poll(ctx, def, script, cur)
 }

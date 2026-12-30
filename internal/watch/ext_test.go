@@ -79,7 +79,7 @@ func TestExtPoll(t *testing.T) {
 	d := norm(t, proto.WatchSourceDef{Type: "ext", Ext: "test-ext", Options: map[string]string{"url": "u", "key": "${env:WATCH_EXT_KEY}"}})
 	look := func(cur cursor, f func(watchext.Request) (watchext.Result, error)) ([]Event, cursor, error) {
 		testPoll.Store(f)
-		return pollExt(context.Background(), slog.New(slog.DiscardHandler), d, cur)
+		return pollExt(context.Background(), slog.New(slog.DiscardHandler), t.TempDir(), d, cur)
 	}
 	two := func(r watchext.Request) (watchext.Result, error) {
 		if r.Options["key"] != "s3cret" || r.Options["mode"] != "m" {

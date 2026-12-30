@@ -25,6 +25,9 @@ import (
 const usage = `usage:
   agentd-watch serve [--socket PATH] [--state DIR] [--log-level info]
   agentd-watch exts                       list the extensions this binary has
+  agentd-watch login microsoft [--teams] [--device] [--client ID] [--tenant T] [--port N] [--no-browser]
+                                          sign in for the extensions outlook and teams
+  agentd-watch logout microsoft ACCOUNT
   agentd-watch build --with MODULE[@VERSION][=DIR] [-o FILE] [--agentd DIR]
                                           make an agentd-watch with more extensions
                                           (needs Go; repeat --with for each one)
@@ -52,6 +55,10 @@ func run(args []string, out, errw io.Writer) error {
 			fmt.Fprintf(out, "%s\t%s\n", x.Name, x.Summary)
 		}
 		return nil
+	case "login":
+		return login(args[1:], out, errw)
+	case "logout":
+		return logout(args[1:], out, errw)
 	case "build":
 		return build(args[1:], out, errw)
 	case "version", "--version", "-version":
@@ -80,13 +87,11 @@ func serve(args []string, errw io.Writer) error {
 	if *socket == "" {
 		*socket = config.SocketPath()
 	}
-	if *state == "" {
-		d, err := config.StateDir()
-		if err != nil {
-			return err
-		}
-		*state = filepath.Join(d, "watch")
+	dir, err := stateDir(*state)
+	if err != nil {
+		return err
 	}
+	*state = dir
 	if err := os.MkdirAll(*state, 0o700); err != nil {
 		return err
 	}

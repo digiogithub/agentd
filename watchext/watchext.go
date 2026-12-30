@@ -58,6 +58,7 @@ type Option struct {
 type Request struct {
 	Options map[string]string // every option, with its default or ""
 	State   json.RawMessage   // what the previous Poll returned (nil the first time)
+	Dir     string            // private directory of the service (0700) for the sign-ins of extensions
 	Log     *slog.Logger      // never log secrets or event text
 }
 
