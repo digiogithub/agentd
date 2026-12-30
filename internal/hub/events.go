@@ -119,7 +119,7 @@ func (b *bus) subscribe(match func(ringEntry) bool, sinceSeq uint64, epoch strin
 	switch {
 	case epoch != "" && epoch != b.epoch:
 		s.firstResync = ResyncEpochChanged
-	case sinceSeq > 0:
+	case epoch != "": // 0 too: hello said it before the first event
 		oldest := uint64(1)
 		if b.seq > n {
 			oldest = b.seq - n + 1

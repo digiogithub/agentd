@@ -47,6 +47,7 @@ type fakeHub struct {
 	muxes     map[*relaywire.Mux]struct{}
 	connects  int
 	seq       uint64
+	events    []team.Event // all of them: seq n is events[n-1]
 	calls     []string
 	stop      func()
 	// Groups (teamgroup_test.go): the hub's ledger, the last join record
@@ -190,6 +191,7 @@ func (h *fakeHub) push(kind string, data any) {
 	defer h.mu.Unlock()
 	h.seq++
 	ev := team.Event{Seq: h.seq, Epoch: "e1", Time: time.Now(), Kind: kind, Data: raw}
+	h.events = append(h.events, ev)
 	for ch := range h.subs {
 		select {
 		case ch <- ev:
@@ -306,8 +308,14 @@ func (h *fakeHub) stream(m *relaywire.Mux, st *relaywire.Stream) {
 		h.mu.Unlock()
 		reply(team.HelloResult{V: 1, User: "beto", Rosters: after, Epoch: "e1", Seq: seq}, nil)
 	case team.OpSubscribe:
+		var a team.SubscribeArgs
+		_ = json.Unmarshal(req.Args, &a)
 		ch := make(chan team.Event, 64)
 		h.mu.Lock()
+		var missed []team.Event // like the hub: what came after hello
+		if a.Epoch == "e1" && a.SinceSeq <= h.seq {
+			missed = append(missed, h.events[a.SinceSeq:]...)
+		}
 		h.subs[ch] = struct{}{}
 		seq := h.seq
 		h.mu.Unlock()
@@ -317,6 +325,11 @@ func (h *fakeHub) stream(m *relaywire.Mux, st *relaywire.Stream) {
 			h.mu.Unlock()
 		}()
 		reply(team.SubscribeResult{Epoch: "e1", Seq: seq}, nil)
+		for _, ev := range missed {
+			if err := codec.WriteJSON(ev); err != nil {
+				return
+			}
+		}
 		for {
 			select {
 			case ev := <-ch:
