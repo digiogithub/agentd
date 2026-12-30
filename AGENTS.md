@@ -267,8 +267,8 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
 | `internal/backlog` | Backlog notes store (plan `docs/plans/agentd/backlog-notes_plan.md`): `$STATE/backlog.db` (SQLite WAL, 0600, schema versioned), `Add/Get/Update/Remove/List/Assign/MarkDone`, `Digest`; at most `proto.MaxNotes`; no text sanitizing or identity rules (the daemon's) | sqlite, proto |
 | `internal/watch` | Engine of agentd-watch (plan `docs/plans/agentd/plans/watch-subscriptions_plan.md`): sources (`def.go` validation and approval text, `exec.go` polled/streamed commands, `http.go` HTTP and Prometheus, `webhook.go`, `lua.go`, `ext.go`, `jsonitems.go`, `agentd.go` session diffs), filters, batching, backlog control, ops and answers (`ops.go`), `Link` (reconnecting link), state `watch.db` (SQLite, JSON rows). The daemon never imports it | proto, client, watchlink, watchext, sqlite, gopher-lua |
 | `internal/watchlink` | Symmetric JSON-lines request/response link daemon <-> agentd-watch over the connection op `watch_link` upgraded | proto |
-| `watchext` | Public API of agentd-watch extensions (imported by other modules: keep it compatible); official ones in `watchext/{googlechat,gmail,imap,telegram}`, all registered by `watchext/all` | stdlib (imap: go-imap, go-message) |
-| `watchext/watchmain` | The agentd-watch program: `serve [--socket] [--state] [--log-level]`, `exts`, `build`, `version`; one per state dir (flock) | watch, watchext, config, version |
+| `watchext` | Public API of agentd-watch extensions (imported by other modules: keep it compatible); official ones in `watchext/{discord,gmail,googlechat,imap,outlook,slack,teams,telegram,whatsapp}` (shared code: `watchext/internal/{gwork,msgraph,webapi}`), all registered by `watchext/all` | stdlib (imap: go-imap, go-message) |
+| `watchext/watchmain` | The agentd-watch program: `serve [--socket] [--state] [--log-level]`, `exts`, `build`, `login microsoft`, `logout microsoft`, `version`; one per state dir (flock) | watch, watchext, config, version |
 | `cmd/agentd-watch` | Service binary = `watchmain` + `watchext/all` | watchext |
 | `internal/inject` | Safe input path: guard, bracketed paste, paste verification, submit delay, per-session input lock | session, config |
 | `internal/delivery` | Decide when a session is idle (or, `[delivery] mode = immediate`, ready) and inject queued messages (via `inject`); `Policy`/`Busy`/`Spawn` hooks set by the daemon (spawn an agent per message, `Spawnable`, `ErrSpawnSkipped`); a target that is a `Prompter` (ACP session: `PromptReady`/`Prompt`) gets the notice as a prompt instead; team notices (`format.go`: `FormatTeamNotice`, `TeamAskNoticePrefix`, `TeamNoticePrefix`, chosen by message kind) | session, mailbox, config, inject |
@@ -800,7 +800,19 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   the previous one, so state is stored with the events first). Defaults are stored in the definition; a `Secret` option must be
   exactly one `${env:NAME}`/`${file:PATH}`; the approval shows `Access` and every option; an option that is an absolute path of a
   program is hashed; keys are remembered (5000), first look = baseline, state <= 64 KiB, a panic is a failed look. Action `exts`
-  lists them. An extension never puts a secret in an error. `agentd-watch build --with MODULE[@VERSION][=DIR]` compiles
+  lists them. **Later extensions** (plan `docs/plans/agentd/plans/watch-more-sources_plan.md`): `outlook` (Graph `messages/delta` of
+  one folder, immutable ids, state = the delta link; HTTP 410 = again from the last mail seen) and `teams` (`/me/chats` by last
+  message, then the messages of the chats that moved, 20 a look, the rest owed in the state; own messages left out; no team
+  channels) use a sign-in kept by `watchext/internal/msgraph`: `agentd-watch login microsoft` (authorization code + PKCE on a
+  loopback redirect, or `--device`), one file per account in `$STATE/watch/credentials/` (`Request.Dir`; dir 0700, file 0600, flock
+  around each renewal because refresh tokens rotate; tokens go only to addresses under Graph; never logged).
+  `msgraph.DefaultClientID` is the app registration of the released binary (empty = `--client` is required). `whatsapp` runs the
+  user's `wacli --read-only` (unofficial client, never linked; `sync health` first, so a stopped sync is a failed look; `messages
+  changes` checkpoint = state, `messages show` per message; `chats` is required, `all` = every chat). `slack`
+  (`conversations.history` per channel, no thread replies) and `discord` (`messages?after=`) take a bot token. HTTP goes through
+  `watchext/internal/webapi` (no redirects, no address in errors). A webhook source may set `format: whatsapp` + `secret` (Meta's
+  app secret as a reference): only bodies signed with it are taken, `GET /hook/<source>` answers Meta's `hub.challenge` when the
+  verify token is the source's own secret, the answer is 200, and message ids already seen are dropped. An extension never puts a secret in an error. `agentd-watch build --with MODULE[@VERSION][=DIR]` compiles
   `watchext/watchmain` + `watchext/all` + the given modules in a temporary module with the user's Go. `watchext` is a public API:
   only add to it. A source is read only while approved and with an
   active subscription. **Approval**: a source added by a human is approved; one from a session is a mailbox question from that

@@ -50,6 +50,7 @@ is stored, and when nothing is pending.
   `down` + `last_error`, `last_run`, `events` (since the service started), `subs`, `proposed_by`.
 - Subscription: `id`, `session`, `source`, `match`, `exclude`, `where`, `once`, `state` (`active paused`) + `reason`,
   `expires_at`, `matched`, `unread_events` + `oldest_unread`. The built-in source `agentd` cannot be removed.
+- A webhook `def` may have `format` (`whatsapp`) and `secret` (a `${env:}` / `${file:}` reference, never a value); `review` shows both.
 
 ## Changes
 

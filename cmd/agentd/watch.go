@@ -84,7 +84,8 @@ func watchSourceAddCmd() *cobra.Command {
   --lua FILE        run poll(state) of a Lua script that reaches only what --allow
                     lists: host:NAME[:PORT], run:PROGRAM [ARG...], file:/PATH, env:NAME
   --ext NAME        an extension of agentd-watch with its --set OPTION=VALUE options:
-                    google-chat, gmail, imap, telegram; 'agentd watch exts' explains them
+                    discord, gmail, google-chat, imap, outlook, slack,
+                    teams, telegram, whatsapp; 'agentd watch exts' explains them
 
 What a command prints, or a URL returns, becomes events:
 
@@ -182,6 +183,8 @@ emitted again, and the table state is kept between runs.`,
 	f.StringVar(&promURL, "prometheus", "", "source type: Prometheus server URL")
 	f.StringVar(&def.Query, "query", "", "PromQL query (with --prometheus)")
 	f.BoolVar(&hook, "webhook", false, "source type: receive webhooks")
+	f.StringVar(&def.Format, "format", "", "with --webhook: whatsapp (Cloud API of a WhatsApp Business number)")
+	f.StringVar(&def.Secret, "secret", "", "with --webhook: the secret the sender signs with, ${env:NAME} or ${file:PATH}")
 	f.StringVar(&luaFile, "lua", "", "source type: Lua script file (its content is stored)")
 	f.StringArrayVar(&def.Allow, "allow", nil, "what the Lua script may reach (repeatable)")
 	f.StringVar(&def.Ext, "ext", "", "source type: extension name")
@@ -205,7 +208,7 @@ func printSource(w io.Writer, s proto.WatchSourceInfo) {
 	} else {
 		fmt.Fprintf(w, "command:  %q\ncwd:      %q\n", d.Cmd, d.Cwd)
 	}
-	for _, x := range [][2]string{{"extension", d.Ext}, {"url", d.URL}, {"query", d.Query}, {"items", d.Items}, {"key", d.Key}} {
+	for _, x := range [][2]string{{"extension", d.Ext}, {"url", d.URL}, {"query", d.Query}, {"items", d.Items}, {"key", d.Key}, {"format", d.Format}, {"signed", d.Secret}} {
 		if x[1] != "" {
 			fmt.Fprintf(w, "%-9s %q\n", x[0]+":", x[1])
 		}
@@ -226,7 +229,11 @@ func printSource(w io.Writer, s proto.WatchSourceInfo) {
 			fmt.Fprintln(w, "address:  the listener is off ([watch] webhook in config.toml)")
 		}
 		if s.HookToken != "" {
-			fmt.Fprintf(w, "secret:   %s\n", s.HookToken)
+			label := "secret:"
+			if d.Secret != "" {
+				label = "verify:" // the token of the address check; the sender signs with its own secret
+			}
+			fmt.Fprintf(w, "%-9s %s\n", label, s.HookToken)
 		}
 	} else if s.Def.Stream {
 		fmt.Fprintf(w, "runs:     continuously, emit %s\n", s.Def.Emit)

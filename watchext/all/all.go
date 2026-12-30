@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "github.com/digiogithub/agentd/watchext/discord"
 	_ "github.com/digiogithub/agentd/watchext/gmail"
 	_ "github.com/digiogithub/agentd/watchext/googlechat"
 	_ "github.com/digiogithub/agentd/watchext/imap"

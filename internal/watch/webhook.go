@@ -95,7 +95,20 @@ func (e *Engine) hookHandler() http.Handler {
 		}
 		e.mu.Unlock()
 		// One answer for an unknown source and a wrong secret.
-		if token == "" || !hookAuth(r, body, token) {
+		ok := token != ""
+		if ok && def.Secret != "" {
+			secret, err := expandSecrets(def.Secret, func(ref string) (string, error) { return readRef(ref, maxSecret) })
+			if err != nil { // the sender tries again
+				e.o.Log.Error("webhook secret not read", "source", name, "err", err)
+				http.Error(w, "not ready", http.StatusServiceUnavailable)
+				return
+			}
+			secret = strings.TrimSpace(secret)
+			ok = secret != "" && signed(r, body, secret) == signedYes
+		} else if ok {
+			ok = hookAuth(r, body, token)
+		}
+		if !ok {
 			rate.over("", hookBadPerMn, true)
 			http.Error(w, "unknown source or wrong secret", http.StatusUnauthorized)
 			return
@@ -105,13 +118,44 @@ func (e *Engine) hookHandler() http.Handler {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
-		evs, err := hookEvents(r, def, body)
+		var evs []Event
+		if def.Format == proto.WatchFormatWhatsApp {
+			evs, err = waEvents(body)
+		} else {
+			evs, err = hookEvents(r, def, body)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		e.acceptHook(name, deliveryID(r), evs)
+		if def.Format == proto.WatchFormatWhatsApp { // Meta takes only 200 as received
+			return
+		}
 		w.WriteHeader(http.StatusAccepted) // the events are stored
+	})
+	// Meta checks an address before using it: it sends the source's own secret
+	// as verify token and wants the challenge back.
+	mux.HandleFunc("GET /hook/{source}", func(w http.ResponseWriter, r *http.Request) {
+		if rate.over("", hookBadPerMn, false) {
+			http.Error(w, "too many refused requests", http.StatusTooManyRequests)
+			return
+		}
+		token := ""
+		e.mu.Lock()
+		if s := e.sources[r.PathValue("source")]; s != nil && s.Active != nil && s.Active.Type == proto.WatchTypeWebhook && s.Active.Format == proto.WatchFormatWhatsApp {
+			token = s.Token
+		}
+		e.mu.Unlock()
+		q := r.URL.Query()
+		if token == "" || q.Get("hub.mode") != "subscribe" || subtle.ConstantTimeCompare([]byte(q.Get("hub.verify_token")), []byte(token)) != 1 {
+			rate.over("", hookBadPerMn, true)
+			http.Error(w, "unknown source or wrong token", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, q.Get("hub.challenge"))
 	})
 	return mux
 }
@@ -119,17 +163,35 @@ func (e *Engine) hookHandler() http.Handler {
 // hookAuth accepts what the usual senders can do: a bearer token (Grafana,
 // Alertmanager), GitLab's token header, or GitHub's HMAC of the body.
 func hookAuth(r *http.Request, body []byte, token string) bool {
-	if sig, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256="); ok {
-		got, err := hex.DecodeString(sig)
-		m := hmac.New(sha256.New, []byte(token))
-		m.Write(body)
-		return err == nil && hmac.Equal(got, m.Sum(nil))
+	if s := signed(r, body, token); s != signedNo {
+		return s == signedYes
 	}
 	got := r.Header.Get("X-Gitlab-Token")
 	if a, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		got = a
 	}
 	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+
+const (
+	signedNo = iota
+	signedYes
+	signedBad
+)
+
+// signed checks X-Hub-Signature-256: the HMAC of the body.
+func signed(r *http.Request, body []byte, secret string) int {
+	sig, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256=")
+	if !ok {
+		return signedNo
+	}
+	got, err := hex.DecodeString(sig)
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	if err != nil || !hmac.Equal(got, m.Sum(nil)) {
+		return signedBad
+	}
+	return signedYes
 }
 
 // deliveryID identifies a delivery the sender may repeat ("" = it does not say).
@@ -171,27 +233,41 @@ func hookEvents(r *http.Request, def proto.WatchSourceDef, body []byte) ([]Event
 	return evs, nil
 }
 
-// acceptHook stores the events, once per delivery.
+// acceptHook stores the events, once per delivery and once per event key.
 func (e *Engine) acceptHook(name, id string, evs []Event) {
+	var ids []string
 	if id != "" {
-		id = hash(id)
-		e.mu.Lock()
-		if s := e.sources[name]; s != nil {
-			for _, k := range s.Seen {
-				if k == id {
-					e.mu.Unlock()
-					return
-				}
-			}
-		}
-		e.mu.Unlock()
+		ids = append(ids, hash(id))
 	}
-	e.onEvents(context.Background(), name, evs)
+	had := map[string]bool{}
+	e.mu.Lock()
+	if s := e.sources[name]; s != nil {
+		for _, k := range s.Seen {
+			had[k] = true
+		}
+	}
+	e.mu.Unlock()
+	if id != "" && had[ids[0]] {
+		return
+	}
+	fresh := evs[:0:0]
+	for _, ev := range evs {
+		if ev.Key != "" {
+			k := hash(ev.Key)
+			if had[k] {
+				continue
+			}
+			had[k] = true
+			ids = append(ids, k)
+		}
+		fresh = append(fresh, ev)
+	}
+	e.onEvents(context.Background(), name, fresh)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.runtimeOf(name).lastRun = e.o.now()
-	if s := e.sources[name]; s != nil && id != "" {
-		s.Seen = append(s.Seen, id)
+	if s := e.sources[name]; s != nil && len(ids) > 0 {
+		s.Seen = append(s.Seen, ids...)
 		if n := len(s.Seen) - maxHookIDs; n > 0 {
 			s.Seen = append([]string{}, s.Seen[n:]...)
 		}

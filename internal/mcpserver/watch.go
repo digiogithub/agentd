@@ -48,8 +48,10 @@ type WatchAddInput struct {
 	Items      string            `json:"items,omitempty" jsonschema:"emit json or webhook: dotted path of the array (default: the document)"`
 	Key        string            `json:"key,omitempty" jsonschema:"emit json: dotted field that identifies an item (default: its whole content)"`
 	Webhook    bool              `json:"webhook,omitempty" jsonschema:"new source: receive POST requests; the user gets the address and secret with: agentd watch source show NAME"`
+	Format     string            `json:"format,omitempty" jsonschema:"webhook: whatsapp for the Cloud API of a WhatsApp Business number (needs secret)"`
+	Secret     string            `json:"secret,omitempty" jsonschema:"webhook: the secret the sender signs with, as ${env:NAME} or ${file:PATH}"`
 	LuaScript  string            `json:"lua_script,omitempty" jsonschema:"new source: Lua defining poll(state); it calls emit{key=,title=,text=,link=,fields={}} and may use http.get(url,{headers={}}), run({argv}), read_file(path), env(name), json.decode/encode, now(), as far as allow lists them"`
-	Extension  string            `json:"extension,omitempty" jsonschema:"new source: name of an extension, e.g. google-chat"`
+	Extension  string            `json:"extension,omitempty" jsonschema:"new source: name of an extension (discord, gmail, google-chat, imap, outlook, slack, teams, telegram, whatsapp); agentd_watch_list tells their options"`
 	Options    map[string]string `json:"options,omitempty" jsonschema:"options of the extension"`
 	Allow      []string          `json:"allow,omitempty" jsonschema:"what lua_script may reach: host:NAME[:PORT], run:PROGRAM [ARG...], file:/PATH, env:NAME"`
 }
@@ -106,7 +108,7 @@ func (o *WatchOutput) add(r proto.WatchResult) {
 // source is the new source the input defines (nil = none).
 func (in WatchAddInput) source() (*proto.WatchSourceDef, error) {
 	d := &proto.WatchSourceDef{Cmd: in.Command, Script: in.Script, Cwd: in.Cwd, EverySec: in.Every, Stream: in.Stream, Emit: in.Emit,
-		Headers: in.Headers, Query: in.Query, Items: in.Items, Key: in.Key, Allow: in.Allow, Ext: in.Extension, Options: in.Options}
+		Headers: in.Headers, Query: in.Query, Items: in.Items, Key: in.Key, Allow: in.Allow, Format: in.Format, Secret: in.Secret, Ext: in.Extension, Options: in.Options}
 	n := 0
 	is := func(on bool, typ string) {
 		if on {

@@ -319,6 +319,15 @@ agentd watch source add support --ext imap --set server=mail.example.com --set u
     --set 'password=${file:~/.config/example/imap}'
 agentd watch source add bot --ext telegram --set 'token=${env:BOT_TOKEN}' --set chats=123456
 
+# Outlook.com / Microsoft 365 mail and Teams chats, after: agentd-watch login microsoft [--teams]
+agentd watch source add outlook --ext outlook --set folder=inbox
+agentd watch source add teams --ext teams
+
+# Slack, Discord, WhatsApp (see below)
+agentd watch source add ops --ext slack --set 'token=${file:~/.config/example/slack}' --set channels=C0123ABCD
+agentd watch source add community --ext discord --set 'token=${env:DISCORD_TOKEN}' --set channels=123456789012345678
+agentd watch source add family --ext whatsapp --set chats=+34600000000
+
 # a Lua script that reaches only what you allow
 agentd watch source add queue --lua queue.lua --allow host:api.example.com --allow env:QUEUE_TOKEN
 
@@ -331,6 +340,41 @@ Agents subscribe themselves with the same commands or the MCP tools `agentd_watc
 `agentd_watch_manage`. A source proposed by an agent runs only after you approve it (a normal agentd question, so it
 also reaches the desktop and mobile apps); if its command or script changes, you are asked again. Sources run with your
 permissions: read what you approve, and keep secrets out of the command line.
+
+**Microsoft accounts.** Microsoft no longer accepts passwords over IMAP, so `outlook` and `teams` use a sign-in in your
+browser: `agentd-watch login microsoft`, on the computer where the service runs (`--port N --no-browser` to forward the
+answer over SSH, `--device` for a code). It asks for read access to mail, and to chats with `--teams` (work or school accounts
+only). The session is stored in `~/.local/state/agentd/watch/credentials/`, readable only by you; `agentd-watch logout microsoft
+ACCOUNT` removes it. Many organizations require an administrator to approve the app. To use your own app registration, create a
+public client in Microsoft Entra with the redirect URI `http://localhost` ("Mobile and desktop applications"), "Allow public
+client flows" for `--device`, and the delegated permissions `Mail.Read` and `Chat.Read`, and give its id with `--client`.
+
+**WhatsApp.** The `whatsapp` extension reads the local copy that [wacli](https://github.com/openclaw/wacli) keeps of a normal
+WhatsApp account. wacli is an unofficial client: **WhatsApp may warn or ban the account**. Pair it with `wacli auth` and keep
+`wacli sync --follow --presence-mode quiet` running, for example as `~/.config/systemd/user/wacli-sync.service`:
+
+```ini
+[Unit]
+Description=wacli: local copy of WhatsApp
+
+[Service]
+ExecStart=%h/.local/bin/wacli sync --follow --presence-mode quiet
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+The extension never sends anything, but wacli can: any program that runs as your user, agents included, may call it.
+
+A WhatsApp Business number can use Meta's official Cloud API instead, which posts to a public HTTPS address (a proxy or tunnel to
+the webhook listener). `source show` prints the address and the verify token to type in Meta's panel:
+
+```sh
+agentd watch source add orders --webhook --format whatsapp --secret '${file:~/.config/example/meta-app-secret}'
+agentd watch source show orders
+```
 
 Webhooks need a listener: put `webhook = "127.0.0.1:7479"` under `[watch]` in `config.toml` and restart `agentd-watch`. It
 accepts local connections only; for senders outside, put a TLS reverse proxy or a tunnel in front. A Lua source defines

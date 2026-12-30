@@ -67,10 +67,13 @@ const (
 	WatchTypeExec       = "exec"       // Cmd, Script, Cwd, Stream, Emit, Items, Key
 	WatchTypeHTTP       = "http"       // URL, Headers, Emit, Items, Key
 	WatchTypePrometheus = "prometheus" // URL (server), Query, Headers: a series that appears or goes
-	WatchTypeWebhook    = "webhook"    // Items: the service receives POST /hook/<source>
+	WatchTypeWebhook    = "webhook"    // Items, Format, Secret: the service receives POST /hook/<source>
 	WatchTypeLua        = "lua"        // Script, Allow
 	WatchTypeExt        = "ext"        // Ext, Options: Go code compiled into the service (package watchext)
 )
+
+// WatchFormatWhatsApp is the body Meta posts for a WhatsApp Business number.
+const WatchFormatWhatsApp = "whatsapp"
 
 // WatchSourceDef is what a source runs. Its hash is what a human approves.
 type WatchSourceDef struct {
@@ -96,6 +99,12 @@ type WatchSourceDef struct {
 	// Allow is what a Lua script may reach: host:NAME[:PORT], run:ARGV PREFIX,
 	// file:PATH, env:NAME.
 	Allow []string `json:"allow,omitempty"`
+
+	// Format of a webhook's body ("" = any JSON, or WatchFormatWhatsApp).
+	// Secret, a reference like those of Headers, is the one the sender signs
+	// with when it chooses it; without it the service makes one.
+	Format string `json:"format,omitempty"`
+	Secret string `json:"secret,omitempty"`
 
 	Ext     string            `json:"ext,omitempty"`
 	Options map[string]string `json:"options,omitempty"` // secret ones are ${env:NAME} or ${file:PATH}

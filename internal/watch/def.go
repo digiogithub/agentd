@@ -39,7 +39,8 @@ func normalize(def proto.WatchSourceDef) (proto.WatchSourceDef, error) {
 			err = invalid("prometheus needs a query (at most 4000 bytes)")
 		}
 	case proto.WatchTypeWebhook:
-		used.Items, used.EverySec, used.TimeoutSec = def.Items, 0, 0
+		used.Items, used.Format, used.Secret, used.EverySec, used.TimeoutSec = def.Items, def.Format, def.Secret, 0, 0
+		err = checkHook(def)
 	case proto.WatchTypeLua:
 		used.Script, used.Allow = def.Script, def.Allow
 		err = checkLua(def)
@@ -109,6 +110,27 @@ func emitDefault(def *proto.WatchSourceDef) error {
 	}
 	if def.Emit != proto.WatchEmitJSON && (def.Items != "" || def.Key != "") {
 		return invalid("items and key need emit json")
+	}
+	return nil
+}
+
+func checkHook(def proto.WatchSourceDef) error {
+	if def.Secret != "" {
+		if m := secretRe.FindString(def.Secret); m != def.Secret {
+			return invalid("write the webhook secret as ${env:NAME} or ${file:PATH}, it is stored and shown")
+		}
+		if err := checkRef(def.Secret[2 : len(def.Secret)-1]); err != nil {
+			return invalid("webhook secret: %v", err)
+		}
+	}
+	switch def.Format {
+	case "":
+	case proto.WatchFormatWhatsApp:
+		if def.Secret == "" || def.Items != "" {
+			return invalid("format whatsapp needs secret (the app secret of Meta) and takes no items")
+		}
+	default:
+		return invalid("unknown webhook format %q (whatsapp)", clip(def.Format, 50))
 	}
 	return nil
 }
@@ -224,7 +246,15 @@ func describe(name, by string, def proto.WatchSourceDef, maxScript int) string {
 	line := func(k, v string) { fmt.Fprintf(&b, "%s: %s\n", k, visible(v, "")) }
 	fmt.Fprintf(&b, "%s quiere crear la fuente «%s».", by, name)
 	if def.Type == proto.WatchTypeWebhook {
-		b.WriteString(" Recibirá peticiones HTTP firmadas con un secreto propio. No ejecuta nada.\n\n")
+		if def.Secret == "" {
+			b.WriteString(" Recibirá peticiones HTTP firmadas con un secreto propio. No ejecuta nada.\n\n")
+		} else {
+			b.WriteString(" Recibirá peticiones HTTP firmadas con el secreto del emisor. No ejecuta nada.\n\n")
+			line("Secreto", def.Secret)
+		}
+		if def.Format != "" {
+			line("Formato", def.Format)
+		}
 	} else {
 		b.WriteString(" Se ejecutará sin supervisión, con tus permisos, aunque el agente se cierre.\n\n")
 	}
