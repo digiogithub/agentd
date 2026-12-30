@@ -23,6 +23,9 @@ export GOTOOLCHAIN
 BUILD_DIR   := build
 VERSION     ?= 0.0.0-dev
 LDFLAGS     := -X github.com/digiogithub/agentd/internal/version.Version=$(VERSION)
+# App registration of 'agentd-watch login microsoft' (empty: --client is needed).
+MICROSOFT_CLIENT_ID ?=
+WATCH_LDFLAGS := $(LDFLAGS) -X github.com/digiogithub/agentd/watchext/internal/msgraph.DefaultClientID=$(MICROSOFT_CLIENT_ID)
 
 # ------------------------------------------------------------
 # Native libraries embedded into agentd-desktop (internal/desktopui/natives)
@@ -54,7 +57,7 @@ build:
 ## Build the subscriptions service into build/agentd-watch
 watch:
 	@mkdir -p $(BUILD_DIR)
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/agentd-watch ./cmd/agentd-watch
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(WATCH_LDFLAGS)' -o $(BUILD_DIR)/agentd-watch ./cmd/agentd-watch
 
 ## Build the self-hosted relay server into build/agentd-relay
 relay:

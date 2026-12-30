@@ -806,7 +806,8 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   channels) use a sign-in kept by `watchext/internal/msgraph`: `agentd-watch login microsoft` (authorization code + PKCE on a
   loopback redirect, or `--device`), one file per account in `$STATE/watch/credentials/` (`Request.Dir`; dir 0700, file 0600, flock
   around each renewal because refresh tokens rotate; tokens go only to addresses under Graph; never logged).
-  `msgraph.DefaultClientID` is the app registration of the released binary (empty = `--client` is required). `whatsapp` runs the
+  `msgraph.DefaultClientID` is the app registration of the released binary: `release.yml` sets it with `-ldflags -X` from the repository
+  variable `AGENTD_MICROSOFT_CLIENT_ID`, `agentd-watch build` passes its own on (empty, as in source builds = `--client` is required). `whatsapp` runs the
   user's `wacli --read-only` (unofficial client, never linked; `sync health` first, so a stopped sync is a failed look; `messages
   changes` checkpoint = state, `messages show` per message; `chats` is required, `all` = every chat). `slack`
   (`conversations.history` per channel, no thread replies) and `discord` (`messages?after=`) take a bot token. HTTP goes through

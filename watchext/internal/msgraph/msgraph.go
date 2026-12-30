@@ -24,7 +24,8 @@ import (
 )
 
 // DefaultClientID is the app registration used when login gets no --client.
-// A public client has no secret: the id is not confidential.
+// Releases set it with -ldflags -X (docs/release.md). A public client has no
+// secret: the id is not confidential.
 var DefaultClientID = ""
 
 // The servers; tests replace them.

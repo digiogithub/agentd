@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/digiogithub/agentd/internal/version"
+	"github.com/digiogithub/agentd/watchext/internal/msgraph"
 )
 
 const agentdModule = "github.com/digiogithub/agentd"
@@ -122,7 +123,8 @@ func build(args []string, out, errw io.Writer) error {
 		}
 	}
 	bin := filepath.Join(dir, "out")
-	if err := run("build", "-trimpath", "-ldflags", "-s -w -X "+agentdModule+"/internal/version.Version="+version.Version, "-o", bin, "."); err != nil {
+	if err := run("build", "-trimpath", "-ldflags", "-s -w -X "+agentdModule+"/internal/version.Version="+version.Version+
+		" -X "+agentdModule+"/watchext/internal/msgraph.DefaultClientID="+msgraph.DefaultClientID, "-o", bin, "."); err != nil {
 		return err
 	}
 	// It starts, and says what it has (two extensions with one name do not).

@@ -130,6 +130,7 @@ Set on the GitHub repository before the first tag. No value is stored in this re
 |---|---|---|---|
 | Secret | `MACOS_SIGNING_BUNDLE` | `macos` | base64 of a `.tar.gz` of a directory holding the Developer ID Application and Installer `.p12` files (names matching `*developer*id*application*.p12` / `*developer*id*installer*.p12`) and a `kvagerc` shell file defining `KEYSTORE_PASS`, `MACOS_APP_CERT_PASSWORD`, `MACOS_INSTALLER_CERT_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_APP_PASSWORD` |
 | Environment | `release` | `windows` (disabled) | OIDC federation target for Azure |
+| Variables | `AGENTD_MICROSOFT_CLIENT_ID` | `linux`, `macos` | Id of the Entra app registration "agentd" (public client, no secret), set into `agentd-watch` as `msgraph.DefaultClientID`; the build fails without it. Locally: `make watch MICROSOFT_CLIENT_ID=<id>` |
 | Variables | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | `windows` (disabled) | Entra app with a federated credential for `repo:<owner>/<repo>:environment:release` |
 | Variables | `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_CERT_PROFILE` | `windows` (disabled) | Azure Artifact Signing endpoint, account and certificate profile |
 

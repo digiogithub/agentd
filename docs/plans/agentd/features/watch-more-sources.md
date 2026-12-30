@@ -21,6 +21,6 @@ webhook sources with `format: whatsapp` + `secret` for Meta's Cloud API.
 Discord and the Microsoft sign-in. `whatsapp` against the real wacli 0.31.0 binary with a temporary store and invented
 messages. Not verified: a real Microsoft, Slack, Discord or WhatsApp account, and Meta's real webhook.
 
-**Limits.** The released binary needs `msgraph.DefaultClientID` to be set to an app registration; until then `--client` is required.
+**Limits.** The release pipeline sets `msgraph.DefaultClientID` from the repository variable `AGENTD_MICROSOFT_CLIENT_ID` (Entra app "agentd", created 2026-12-30); source builds need `--client`.
 Slack thread replies and Teams channels are not read. After a very long pause, only the newest messages of a busy channel are
 read (2000 in Slack, 500 in a Teams chat). A WhatsApp message whose content wacli cannot show is reported as unreadable.

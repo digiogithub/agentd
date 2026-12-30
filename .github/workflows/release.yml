@@ -33,6 +33,7 @@ name: Release
 # Signing material (see docs/release.md):
 #   secrets.MACOS_SIGNING_BUNDLE  base64 .tar.gz with both Developer ID .p12
 #                                 files and the `kvagerc` env file.
+#   vars.AGENTD_MICROSOFT_CLIENT_ID  app registration of agentd-watch (public).
 #   vars.AZURE_*                  only used by the gated windows job (OIDC
 #                                 federation, environment `release`, no secret).
 #
@@ -98,6 +99,7 @@ jobs:
           CGO_ENABLED: '0'
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
+          MICROSOFT_CLIENT_ID: ${{ vars.AGENTD_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
           mkdir -p build dist
@@ -106,9 +108,12 @@ jobs:
             -o build/agentd ./cmd/agentd
           file build/agentd
           go build -trimpath \
-            -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
+            -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION} -X github.com/digiogithub/agentd/watchext/internal/msgraph.DefaultClientID=${MICROSOFT_CLIENT_ID}" \
             -o build/agentd-watch ./cmd/agentd-watch
           file build/agentd-watch
+          # -X says nothing about a symbol that does not exist: look for the id.
+          [ -n "$MICROSOFT_CLIENT_ID" ] || { echo "::error::repository variable AGENTD_MICROSOFT_CLIENT_ID is not set"; exit 1; }
+          grep -aqF "$MICROSOFT_CLIENT_ID" build/agentd-watch || { echo "::error::agentd-watch was built without the Microsoft client id"; exit 1; }
           go build -trimpath \
             -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
             -o build/agentd-relay ./cmd/agentd-relay
@@ -244,6 +249,7 @@ jobs:
         env:
           CGO_ENABLED: '0'
           GOOS: darwin
+          MICROSOFT_CLIENT_ID: ${{ vars.AGENTD_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
           mkdir -p build dist
@@ -252,8 +258,13 @@ jobs:
               -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
               -o "build/agentd-$arch" ./cmd/agentd
             GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION}" \
+              -ldflags "-s -w -X github.com/digiogithub/agentd/internal/version.Version=${VERSION} -X github.com/digiogithub/agentd/watchext/internal/msgraph.DefaultClientID=${MICROSOFT_CLIENT_ID}" \
               -o "build/agentd-watch-$arch" ./cmd/agentd-watch
+          done
+          # -X says nothing about a symbol that does not exist: look for the id.
+          [ -n "$MICROSOFT_CLIENT_ID" ] || { echo "::error::repository variable AGENTD_MICROSOFT_CLIENT_ID is not set"; exit 1; }
+          for arch in amd64 arm64; do
+            grep -aqF "$MICROSOFT_CLIENT_ID" "build/agentd-watch-$arch" || { echo "::error::agentd-watch was built without the Microsoft client id"; exit 1; }
           done
           lipo -create -output build/agentd build/agentd-amd64 build/agentd-arm64
           lipo -info build/agentd
