@@ -528,3 +528,27 @@ func TestHeaderShowsAccountChip(t *testing.T) {
 		t.Errorf("account chip on a session without account")
 	}
 }
+
+type focusShell struct{ focused bool }
+
+func (f *focusShell) Notify(id, title, body string, onClick func()) {}
+func (f *focusShell) Focused() bool                                 { return f.focused }
+
+// A chat open in an unfocused window does not ack its finished turn (the
+// phone's review queue would lose it); the focus coming back does.
+func TestChatAcksOnlyWhileFocused(t *testing.T) {
+	e := apptest.New(t, "", 1400, 900)
+	sh := &focusShell{}
+	e.A.SetShell(sh)
+	e.A.Navigate("/agents/s/estudio/agentd/claude@docs")
+	e.Settle()
+	e.Has("Actualiza el README con la sección de colas.")
+	if v := e.F.View("claude@docs"); v == nil || !v.Attention.Set {
+		t.Fatalf("acked while unfocused: %+v", v)
+	}
+	sh.focused = true
+	e.A.Invalidate()
+	if !e.Eventually(time.Second, func() bool { v := e.F.View("claude@docs"); return v != nil && !v.Attention.Set }) {
+		t.Fatalf("not acked once focused")
+	}
+}

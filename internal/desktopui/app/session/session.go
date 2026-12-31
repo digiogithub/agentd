@@ -170,10 +170,21 @@ func (v *View) Build(c *ui.Context, s backend.Session, back func()) {
 	v.a.Drafts.Set(v.key, v.draft)
 	v.kill.Build(c)
 	v.teamDialog(c, t, s)
-	if view != nil && view.Attention.Set && status != "waiting" && v.tab == TabChat && v.a.Live.Allows(s.HostID, backend.CapOperate) {
+	if view != nil && view.Attention.Set && status != "waiting" && v.tab == TabChat && v.a.Live.Allows(s.HostID, backend.CapOperate) && v.focused() {
 		// Looking at a finished turn clears its attention, as the mobile app.
+		// Only while the window has the focus: a session left open behind
+		// other windows is redrawn on every change but nobody reads it, and
+		// acking it would hide it from the phone's review queue. The shell
+		// redraws when the focus comes back, which acks it then.
 		v.ack(s)
 	}
+}
+
+// focused reports whether the main window has the keyboard focus (true when
+// there is no shell yet, as in headless tests that set none).
+func (v *View) focused() bool {
+	sh := v.a.ShellHost()
+	return sh == nil || sh.Focused()
 }
 
 func (v *View) ack(s backend.Session) {

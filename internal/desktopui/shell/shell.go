@@ -202,7 +202,12 @@ func Run(o Options) error {
 		c.win = w
 		c.mu.Unlock()
 		c.focused.Store(true)
-		w.OnFocus(func() { c.focused.Store(true) })
+		w.OnFocus(func() {
+			c.focused.Store(true)
+			// Views that act on focus (the open chat acks its finished
+			// turn) see it on the next frame.
+			w.Invalidate()
+		})
 		w.OnBlur(func() { c.focused.Store(false) })
 		c.maximized.Store(w.IsMaximized())
 		syncMax := func() {
