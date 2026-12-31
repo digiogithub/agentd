@@ -97,6 +97,8 @@ type viewState struct {
 	// acpSeen is the last prompt count the view saw.
 	acpLines []screen.Line
 	acpSeen  uint64
+	// acpOutSeen is the last count of out-of-turn agent messages the view saw.
+	acpOutSeen uint64
 }
 
 func newViewState(s *Server, e *entry, name string) *viewState {

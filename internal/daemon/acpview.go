@@ -71,6 +71,15 @@ func (v *viewState) refreshACPLocked(now time.Time) {
 		}
 	}
 	v.att = screen.Next(v.att, screen.StatusResult{Status: snap.status, Now: now})
+	// Agent text written outside a prompt (a background job reporting back)
+	// asks for the user like a finished turn does, with reason notify; it is
+	// not a turn. The first observation only baselines the count.
+	if snap.outSeq != v.acpOutSeen {
+		if v.pubInit && snap.status == screen.StatusIdle && !v.att.Set {
+			v.att.Set, v.att.Reason, v.att.Since = true, screen.ReasonNotify, now
+		}
+		v.acpOutSeen = snap.outSeq
+	}
 	v.applyACPView(v.acpView(snap, snap.status, snap.perm), permInstance(snap.perm))
 }
 

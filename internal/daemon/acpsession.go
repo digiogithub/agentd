@@ -84,14 +84,18 @@ type acpSession struct {
 	done       chan struct{} // closed once the process exited and was reaped
 	detaching  atomic.Bool
 
-	mu         sync.Mutex
-	st         *acp.State
-	phase      string
-	sid        string
-	agent      *proto.ACPAgent
-	caps       acp.AgentCapabilities
-	prompting  bool
-	promptSeq  uint64 // prompts started (the view notices turns shorter than a refresh)
+	mu        sync.Mutex
+	st        *acp.State
+	phase     string
+	sid       string
+	agent     *proto.ACPAgent
+	caps      acp.AgentCapabilities
+	prompting bool
+	promptSeq uint64 // prompts started (the view notices turns shorter than a refresh)
+	// outSeq counts agent messages that arrived outside a turn (see
+	// onNotification); turnEnded is when the last prompt was answered.
+	outSeq     uint64
+	turnEnded  time.Time
 	resumed    bool
 	lastOutput time.Time
 	errTail    []byte
@@ -314,12 +318,35 @@ func (a *acpSession) onNotification(method string, params json.RawMessage) {
 	a.mu.Lock()
 	u, err := a.st.ApplyNotification(params)
 	if err == nil {
+		if a.outOfTurnLocked(u, time.Now()) {
+			a.outSeq++
+		}
 		a.signalLocked()
 	}
 	a.mu.Unlock()
 	if err == nil && u.Kind == acp.UpdatePlan && a.hooks.plan != nil {
 		a.hooks.plan(u.Plan)
 	}
+}
+
+// acpTrailGrace is how long after a prompt's answer agent text still counts
+// as the tail of that turn (some agents flush chunks just behind it).
+const acpTrailGrace = 2 * time.Second
+
+// outOfTurnLocked reports whether u is agent text the agent wrote on its own:
+// an agent_message_chunk with text, while no prompt is in flight, in a ready
+// session (the history replayed by session/load arrives before it is ready),
+// and not trailing just behind a prompt's answer. The view sets attention
+// for it, as for a finished turn. Commands, plan, mode and usage updates,
+// thoughts and tool calls never count.
+func (a *acpSession) outOfTurnLocked(u acp.Update, now time.Time) bool {
+	if u.Kind != acp.UpdateAgentMessageChunk || u.Chunk == nil || strings.TrimSpace(u.Chunk.Content.Text) == "" {
+		return false
+	}
+	if a.prompting || a.phase != acpReady || a.exited {
+		return false
+	}
+	return a.turnEnded.IsZero() || now.Sub(a.turnEnded) > acpTrailGrace
 }
 
 func (a *acpSession) onRequest(req acp.Request) error {
@@ -404,6 +431,7 @@ func (a *acpSession) endTurn(stop string, err error) {
 	}
 	a.mu.Lock()
 	a.prompting = false
+	a.turnEnded = time.Now()
 	switch {
 	case err == nil:
 		a.st.EndTurn(stop)
@@ -520,13 +548,14 @@ type acpSnap struct {
 	exitCode   *int
 	lastOutput time.Time
 	promptSeq  uint64
+	outSeq     uint64
 	agent      *proto.ACPAgent
 }
 
 func (a *acpSession) snapshot() acpSnap {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := acpSnap{perm: a.st.Permission(), lastOutput: a.lastOutput, promptSeq: a.promptSeq, agent: a.agent}
+	s := acpSnap{perm: a.st.Permission(), lastOutput: a.lastOutput, promptSeq: a.promptSeq, outSeq: a.outSeq, agent: a.agent}
 	switch {
 	case a.exited:
 		s.status = screen.StatusExited

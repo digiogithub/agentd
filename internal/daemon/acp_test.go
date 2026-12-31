@@ -349,6 +349,10 @@ func TestACPRestoreResumeAndLoad(t *testing.T) {
 			}
 			if tc.name == "load" {
 				waitChat(t, c2, "r1", "previous answer")
+				// The replayed history is not new output.
+				if v, _ := c2.View(proto.ViewArgs{Name: "r1"}); v.Attention.Set {
+					t.Fatalf("replay set attention: %+v", v.Attention)
+				}
 			}
 			if s := findSession(t, c2, "r1"); s.ACP == nil || s.ACP.SessionID != "conv-42" {
 				t.Fatalf("restored session id: %+v", s.ACP)
@@ -373,4 +377,36 @@ func TestACPRunModeDefault(t *testing.T) {
 		t.Fatalf("default mode: %+v %v", info, err)
 	}
 	waitACPStatus(t, c, "dm", "idle")
+}
+
+// Agent text outside a prompt sets attention (reason notify), unless it
+// trails just behind the prompt's answer.
+func TestACPOutOfTurnOutputSetsAttention(t *testing.T) {
+	e := startDaemonWith(t, acpConfig(t))
+	c := e.dial(t)
+	script := acpScript(t, "say hi", "later 300ms trailing words", "later 3s background done")
+	runACP(t, c, "o1", map[string]string{"FAKEACP_SCRIPT": script})
+	waitACPStatus(t, c, "o1", "idle")
+	if _, err := c.Act(proto.ActArgs{Name: "o1", Action: proto.ActPrompt, Text: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	waitChat(t, c, "o1", "hi")
+	var v proto.View
+	testutil.WaitFor(t, timeout, func() bool {
+		v, _ = c.View(proto.ViewArgs{Name: "o1"})
+		return v.Status == "idle" && v.Attention.Set && v.Attention.Reason == "turn_done"
+	}, "turn_done attention", func() string { return fmt.Sprintf("%+v", v) })
+	if _, err := c.ViewAck("o1"); err != nil {
+		t.Fatal(err)
+	}
+	waitChat(t, c, "o1", "trailing words")
+	time.Sleep(300 * time.Millisecond)
+	if v, _ = c.View(proto.ViewArgs{Name: "o1"}); v.Attention.Set {
+		t.Fatalf("trailing chunk set attention: %+v", v.Attention)
+	}
+	waitChat(t, c, "o1", "background done")
+	testutil.WaitFor(t, timeout, func() bool {
+		v, _ = c.View(proto.ViewArgs{Name: "o1"})
+		return v.Status == "idle" && v.Attention.Set && v.Attention.Reason == "notify"
+	}, "notify attention", func() string { return fmt.Sprintf("%+v", v) })
 }

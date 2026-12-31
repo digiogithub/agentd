@@ -1045,7 +1045,7 @@ agentd (daemon; auto-started by the CLI; or systemd --user)
   permission is answered cancelled; `not_ready` unless working/waiting or `force`). **Delivery**: an ACP session is a
   `delivery.Prompter`: a queued message is sent as `session/prompt` with the usual notice when the session is idle (same
   attempts/cooldown; no paste verification). **Turns**: one per prompt, origin `act|mail|program`, outcome from
-  `stopReason` (`cancelled` = aborted). **Tasks**: `plan` updates replace the task list (ids `p1..`, origin `acp`) until the
+  `stopReason` (`cancelled` = aborted). **Out-of-turn output**: agent text (`agent_message_chunk` with text) that arrives while no prompt is in flight, in a ready session (not the `session/load` replay), more than `acpTrailGrace` (2 s) after the last prompt's answer, sets attention with reason `notify` while idle (`acpSession.outSeq`, `viewState.acpOutSeen`; the first observation and a new daemon only baseline the count); it is not a turn. Thoughts, tool calls, plan, commands, mode and usage updates never do. **Tasks**: `plan` updates replace the task list (ids `p1..`, origin `acp`) until the
   agent sets its own list through agentd (`tasks_set`/`task_update`). **Restore**: `last-sessions.json` entries carry
   `mode: "acp"`, the resolved ACP command, `acp_adapter_version` (managed adapter) and `conversation_id` = ACP session id;
   restore runs the saved command while its files exist (same adapter version), else, for a managed adapter that was removed, the
@@ -1654,7 +1654,7 @@ settings. It is a client only: it never changes daemon behaviour, and the daemon
   only to daemons listing `acp`; "Se creará" names the mode. An ACP session (`Session.ACP()`) has no Chat/Terminal selector and
   no Terminal tab (`?tab=terminal` and `SetTab(TabTerminal)` fall back to the chat), its chat is op chat source `acp`
   (`session.ViewItems`), permission requests are the usual option card / Permitir-Denegar (act choose with revision + epoch),
-  `Detener` in the header while working = act interrupt, the header shows `ACP · <agent> <version>`; agents list rows carry an
+  `Detener` in the header while working = act interrupt, a finished turn is acked (op `view_ack`) only while the main window has the focus (`Shell.Focused`; the shell redraws on focus, which acks the open session then; true for any chat tab), the header shows `ACP · <agent> <version>`; agents list rows carry an
   `ACP` tag.
 - **Broadcast prompt** (`app/agents/broadcast.go`, AGED-US-0050, plan `docs/plans/agentd/broadcast-prompt_plan.md`, client
   only): the Agentes list header has `Seleccionar varios`. In selection mode every row is a checkbox (a click toggles

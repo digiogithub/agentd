@@ -42,6 +42,9 @@
 //	stop REASON         end the turn with that stopReason
 //	error CODE MSG      answer session/prompt with a JSON-RPC error
 //	exit N              exit at once with code N (no answer)
+//	later DURATION TEXT agent_message_chunk TEXT sent DURATION after this
+//	                    step, in the background (the turn goes on and may
+//	                    end first: output outside a turn)
 //
 // After the last step the turn ends with end_turn. A session/cancel at any
 // step boundary ends it with cancelled.
@@ -399,6 +402,15 @@ func (a *agent) turn(id json.RawMessage, prompt string, cancel chan struct{}) {
 		case "exit":
 			code, _ := strconv.Atoi(rest)
 			os.Exit(code)
+		case "later":
+			ds, text, _ := strings.Cut(rest, " ")
+			d, _ := time.ParseDuration(ds)
+			msgN++
+			mid := fmt.Sprintf("m%d-%d", time.Now().UnixNano(), msgN)
+			go func() {
+				time.Sleep(d)
+				a.update(map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": mid, "content": map[string]any{"type": "text", "text": text}})
+			}()
 		}
 	}
 	if isCancelled(cancel) {
