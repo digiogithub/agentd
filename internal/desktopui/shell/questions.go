@@ -107,12 +107,16 @@ func (c *Controller) SetQuestionsOnTop(on bool) {
 	}
 }
 
-// InvalidateQuestions redraws the Preguntas window; safe from any goroutine.
+// InvalidateQuestions redraws the Preguntas window, the orb and the top bar;
+// safe from any goroutine.
 func (c *Controller) InvalidateQuestions() {
 	if w := c.qwin.Load(); w != nil && !w.IsDestroyed() {
 		w.Invalidate()
 	}
 	if w := c.owin.Load(); w != nil && !w.IsDestroyed() {
+		w.Invalidate()
+	}
+	if w := c.twin.Load(); w != nil && !w.IsDestroyed() {
 		w.Invalidate()
 	}
 }

@@ -39,10 +39,17 @@ type Settings struct {
 	QuestionsPinned bool `json:"questions_pinned"`
 	// OrbX / OrbY is where the user dragged the questions orb (OrbMoved
 	// false = the bottom-right corner).
-	OrbMoved bool   `json:"orb_moved,omitempty"`
-	OrbX     int    `json:"orb_x,omitempty"`
-	OrbY     int    `json:"orb_y,omitempty"`
-	Muted    []Mute `json:"muted,omitempty"`
+	OrbMoved bool `json:"orb_moved,omitempty"`
+	OrbX     int  `json:"orb_x,omitempty"`
+	OrbY     int  `json:"orb_y,omitempty"`
+	// TopBar shows the top bar (a notch-like window hanging from the top
+	// edge of the primary display with what waits for the user; it replaces
+	// the orb). Default off.
+	TopBar bool `json:"top_bar,omitempty"`
+	// TopBarX is where the user dragged the top bar: its centre as a
+	// fraction of the work area's width (0 = the centre).
+	TopBarX float64 `json:"top_bar_x,omitempty"`
+	Muted   []Mute  `json:"muted,omitempty"`
 	// AgentsGroup is how the agents list groups sessions: GroupProject
 	// (default), GroupState or GroupAccount.
 	AgentsGroup string `json:"agents_group,omitempty"`

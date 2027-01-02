@@ -245,6 +245,11 @@ func (w *QuestionsWindow) refresh() {
 	if fresh {
 		w.dismissed = false
 	}
+	if set.TopBar {
+		// The top bar replaces the orb.
+		host.HideOrb()
+		return
+	}
 	switch {
 	case n == 0:
 		w.dismissed = false

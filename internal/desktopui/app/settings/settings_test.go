@@ -31,6 +31,14 @@ func TestTogglesAndThemePersist(t *testing.T) {
 	if s := e.A.Prefs.Get(); s.NotifyQuestion || s.NotifyBlocked {
 		t.Errorf("question/blocked toggles not saved: %v %v", s.NotifyQuestion, s.NotifyBlocked)
 	}
+	// The top bar is off by default; the switch saves it.
+	if e.A.Prefs.Get().TopBar {
+		t.Error("top bar on by default")
+	}
+	e.Click("Barra superior")
+	if !e.A.Prefs.Get().TopBar {
+		t.Error("TopBar not saved")
+	}
 	e.Click("Claro")
 	if e.A.Prefs.Get().Theme != kit.ModeLight || kit.Current().Dark {
 		t.Errorf("theme %q dark %v", e.A.Prefs.Get().Theme, kit.Current().Dark)

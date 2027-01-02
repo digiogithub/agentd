@@ -64,6 +64,30 @@ type QuestionsHost interface {
 	SetQuestionCount(n int)
 }
 
+// TopBarHost is implemented by a Shell that can show the top bar
+// (shell.Controller): a borderless always-on-top window hanging from the top
+// edge of the primary display, closed (a pill with counts) or open (a panel
+// with the cards that wait for the user).
+type TopBarHost interface {
+	// ShowTopBar shows the closed bar without taking the focus; HideTopBar
+	// removes it; TopBarVisible reports it.
+	ShowTopBar()
+	HideTopBar()
+	TopBarVisible() bool
+	// SetTopBarOpen gives the window the open or the closed size;
+	// TopBarOpen reports which one it has.
+	SetTopBarOpen(open bool)
+	TopBarOpen() bool
+	// TopBarInput takes the bar's pointer input (ui HandleInput): a primary
+	// press that moves drags the bar along the top edge, one released in
+	// place is a click.
+	TopBarInput(ev ui.InputEvent) (took, click bool)
+	// ResetTopBar puts the bar back in the centre.
+	ResetTopBar()
+	// Show brings the main window up.
+	Show()
+}
+
 // WindowHost is implemented by a Shell whose window has no native title bar
 // (shell.Controller on Linux and Windows): the UI draws the title bar and
 // forwards the buttons to it.

@@ -176,6 +176,23 @@ under (`SessionInfo.Account`, kept fresh by `core` on `session.account`). The UI
 - Colour schemes (`kit/schemes.go`): the mobile app's dark/light schemes, chosen in Ajustes > Apariencia (`Settings.DarkScheme`/`LightScheme`).
 - Preguntas window (`app/panel/questions.go`, `shell/questions.go`): tray menu item, second OS window with only questions and team asks, pin = always on top (`Settings.QuestionsPinned`), a small always-on-top orb (`shell/orb.go`) with the count appears when a question arrives while the app is in the background (centred on the primary display until dragged; drag = press and move, saved where dropped, back to the centre when that place is off every display; on Wayland it needs `libgtk-layer-shell0`); clicking it opens the window beside it; `Ocultar` dismisses it. See AGENTS.md for the exact rules and platform limits.
 
+## Barra superior (`app/panel/topbar.go`, `shell/topbar.go`)
+
+`Settings.TopBar` (`top_bar`, Ajustes > "Barra superior", default off). A notch-like window hanging from the top edge of
+the primary display (Panel, frameless, transparent, always on top, shown inactive), inspired by OpenBar's "island".
+Closed: a 260x34 pill with coloured counts (esperan tu respuesta, bloqueadas, aprobaciones, trabajando;
+`panel.BarCountsOf`). A click opens it into a 540x480 panel with the Panel's "Necesita tu atención" cards for every
+host, "Abrir agentd" and a close button; Esc closes it. Opening grows the window first (`TopBarHost.SetTopBarOpen(true)`)
+and springs the shape inside; closing springs the shape and shrinks the window once it rests (no per-frame OS
+resize: a layer surface commits late). MyGo has no input region API, so unlike OpenBar the window is sized to the
+shape instead of a full-screen click-through canvas. It opens by itself on a new item (not of a muted session) while
+the main window has no focus, and closes when nothing is left. Drag: a press that moves drags it along the top edge
+only (`Controller.TopBarInput`, orb drag rules); the centre is saved as a fraction of the work area's width
+(`Settings.TopBarX`, 0 = centre), snapped to the centre within 16 DIPs; "Posición de la barra" in Ajustes resets it.
+With the bar on, the questions orb never shows (`app.ApplyTopBar`, `QuestionsWindow.refresh`). Same Wayland limits as
+the orb (placement and drag need libgtk-layer-shell; a click gives the layer surface the keyboard, so answers can be
+typed).
+
 ## Suscripciones (`app/watches`, `/watch`)
 
 Sources and subscriptions of agentd-watch per host (contract `docs/design/api/watch.md`, rules in AGENTS.md). Data:

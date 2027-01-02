@@ -116,6 +116,7 @@ func Run(o Options) error {
 	app.StartNotifier(a)
 	qw := panel.StartQuestionsWindow(a)
 	qv := panel.NewQuestionsView(a)
+	tb := panel.StartTopBar(a)
 	root := app.NewRoot(a)
 	defer root.Close()
 
@@ -132,6 +133,8 @@ func Run(o Options) error {
 			a.SetShell(ctl)
 			ctl.SetQuestions(qv.Build, func() bool { return a.Prefs.Get().QuestionsPinned })
 			ctl.SetOrb(qw.BuildOrb, qw.OrbPos, qw.OrbMoved)
+			ctl.SetTopBar(tb.Build, tb.Frac, tb.Moved)
+			app.ApplyTopBar(a)
 			a.SetAuxInvalidate(ctl.InvalidateQuestions)
 			a.PickFile = func(title string, exts []string) (string, bool) {
 				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title,

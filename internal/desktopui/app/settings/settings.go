@@ -69,6 +69,15 @@ func (v *View) Build(c *ui.Context, r *ui.Route) {
 						func(s *app.Settings, on bool) { s.NotifyExit = on })
 					v.toggle(c, t, "reply", "Responder desde el aviso", "Al hacer clic en el aviso se abre la pregunta para permitir, denegar o escribir",
 						s.ReplyFromAlert, func(s *app.Settings, on bool) { s.ReplyFromAlert = on })
+					if v.toggle(c, t, "topbar", "Barra superior", "Lo que espera tu respuesta en una barra arriba de la pantalla, en lugar de la burbuja. Arrástrala por el borde superior",
+						s.TopBar, func(s *app.Settings, on bool) { s.TopBar = on }) {
+						app.ApplyTopBar(v.a)
+					}
+					if s.TopBar && s.TopBarX != 0 && s.TopBarX != 0.5 {
+						if link(c.Key("topbarpos"), t, "Posición de la barra", "restaurar al centro") {
+							app.ResetTopBar(v.a)
+						}
+					}
 				})
 				kit.SectionLabel(c, "Silenciadas", t.Muted).Margin(12, 0, 0, 0)
 				now := v.Now()
@@ -286,7 +295,8 @@ func group(c *ui.Context, t *kit.Tokens, fn func()) {
 	ui.Column(c).Radius(14).Background(t.Surface).Border(1, t.Border).Dividers(1, t.Divider).Children(fn)
 }
 
-func (v *View) toggle(c *ui.Context, t *kit.Tokens, key, label, sub string, on bool, set func(s *app.Settings, on bool)) {
+// toggle draws a switch row and reports whether it was changed this frame.
+func (v *View) toggle(c *ui.Context, t *kit.Tokens, key, label, sub string, on bool, set func(s *app.Settings, on bool)) (changed bool) {
 	cc := c.Key("t:" + key)
 	ui.Row(cc).MinHeight(60).Padding(8, 14).Gap(12).AlignItems(ui.Center).Children(func() {
 		val := on
@@ -298,11 +308,14 @@ func (v *View) toggle(c *ui.Context, t *kit.Tokens, key, label, sub string, on b
 		if clicked {
 			val = !on
 			v.save(func(s *app.Settings) { set(s, val) })
+			changed = true
 		}
 		if kit.Toggle(cc.Key("sw"), &val, label) {
 			v.save(func(s *app.Settings) { set(s, val) })
+			changed = true
 		}
 	})
+	return changed
 }
 
 func link(c *ui.Context, t *kit.Tokens, title, value string) bool {
