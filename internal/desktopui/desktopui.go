@@ -133,7 +133,7 @@ func Run(o Options) error {
 			a.SetShell(ctl)
 			ctl.SetQuestions(qv.Build, func() bool { return a.Prefs.Get().QuestionsPinned })
 			ctl.SetOrb(qw.BuildOrb, qw.OrbPos, qw.OrbMoved)
-			ctl.SetTopBar(tb.Build, tb.Frac, tb.Moved)
+			ctl.SetTopBar(tb.Build)
 			app.ApplyTopBar(a)
 			a.SetAuxInvalidate(ctl.InvalidateQuestions)
 			a.PickFile = func(title string, exts []string) (string, bool) {

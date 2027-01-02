@@ -59,16 +59,10 @@ type Controller struct {
 	// Orb drag (orb.go); main thread only.
 	odrag    orbDrag
 	onoPlace bool // logged that the orb cannot be placed
-	// Top bar (topbar.go): tview/tfrac/tmoved under mu, the rest main
-	// thread only.
-	tview    func(c *ui.Context)
-	tfrac    func() float64
-	tmoved   func(float64)
-	twin     atomic.Pointer[mygo.Window]
-	topen    atomic.Bool
-	tdrag    orbDrag
-	tnoPlace bool // logged that the top bar cannot be placed
-	tray     *mygo.Tray
+	// Top bar (topbar.go): tview under mu.
+	tview func(c *ui.Context)
+	twin  atomic.Pointer[mygo.Window]
+	tray  *mygo.Tray
 }
 
 // CustomFrame reports whether the window has no native title bar and the UI

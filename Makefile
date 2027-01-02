@@ -15,7 +15,7 @@
 #   make help            list the targets
 
 GO          ?= go
-# MyGo v0.7.1 needs Go >= 1.27.3 (go.mod); the toolchain is pinned here so a
+# MyGo v0.11.1 needs Go >= 1.27.3 (go.mod); the toolchain is pinned here so a
 # newer local default does not change the build.
 GOTOOLCHAIN ?= go1.27.3
 export GOTOOLCHAIN

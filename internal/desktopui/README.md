@@ -9,10 +9,10 @@ provisioning, the mailbox and work queues, settings. Plan:
 validated mockups linked from the plan (phone layout adapted to a window). Reference implementation:
 Pando's `internal/nativeui` (same toolkit, same patterns).
 
-Toolkit: [MyGo](https://github.com/egoist/mygo) **v0.7.1, pinned exactly** (pure Go via purego, GPU
+Toolkit: [MyGo](https://github.com/egoist/mygo) **v0.11.1, pinned exactly** (pure Go via purego, GPU
 rendered with OpenGL, immediate mode with keyed retained state). It needs Go >= 1.27.3:
 `GOTOOLCHAIN=go1.27.3 go ...` (the `Makefile` exports it). MyGo docs:
-`$(go env GOMODCACHE)/github.com/egoist/mygo@v0.7.1/docs/ui/*.md`.
+`$(go env GOMODCACHE)/github.com/egoist/mygo@v0.11.1/docs/ui/*.md`.
 
 The daemon and the `agentd` CLI never import anything here:
 `GOTOOLCHAIN=go1.27.3 go list -deps ./cmd/agentd | grep -c mygo` must print `0`.
@@ -178,20 +178,19 @@ under (`SessionInfo.Account`, kept fresh by `core` on `session.account`). The UI
 
 ## Barra superior (`app/panel/topbar.go`, `shell/topbar.go`)
 
-`Settings.TopBar` (`top_bar`, Ajustes > "Barra superior", default off). A notch-like window hanging from the top edge of
-the primary display (Panel, frameless, transparent, always on top, shown inactive), inspired by OpenBar's "island".
-Closed: a 260x34 pill with coloured counts (esperan tu respuesta, bloqueadas, aprobaciones, trabajando;
-`panel.BarCountsOf`). A click opens it into a 540x480 panel with the Panel's "Necesita tu atención" cards for every
-host, "Abrir agentd" and a close button; Esc closes it. Opening grows the window first (`TopBarHost.SetTopBarOpen(true)`)
-and springs the shape inside; closing springs the shape and shrinks the window once it rests (no per-frame OS
-resize: a layer surface commits late). MyGo has no input region API, so unlike OpenBar the window is sized to the
-shape instead of a full-screen click-through canvas. It opens by itself on a new item (not of a muted session) while
-the main window has no focus, and closes when nothing is left. Drag: a press that moves drags it along the top edge
-only (`Controller.TopBarInput`, orb drag rules); the centre is saved as a fraction of the work area's width
-(`Settings.TopBarX`, 0 = centre), snapped to the centre within 16 DIPs; "Posición de la barra" in Ajustes resets it.
-With the bar on, the questions orb never shows (`app.ApplyTopBar`, `QuestionsWindow.refresh`). Same Wayland limits as
-the orb (placement and drag need libgtk-layer-shell; a click gives the layer surface the keyboard, so answers can be
-typed).
+`Settings.TopBar` (`top_bar`, Ajustes > "Barra superior", default off), inspired by OpenBar's "island". The shell shows a
+transparent, always-on-top Panel strip (shown inactive) along the top edge of the primary display's work area, as wide
+as it and `shell.TopBarH` tall; it never moves or resizes. The view draws the notch-like shape at the saved place and
+sets the strip's input region to it (`TopBarHost.SetTopBarRegion`, MyGo `Window.SetInputRegion`), so everything else
+lets the mouse through. Closed: a 260x34 pill with coloured counts (esperan tu respuesta, bloqueadas, aprobaciones,
+trabajando; `panel.BarCountsOf`). A click opens it into a 540x480 panel with the Panel's "Necesita tu atención" cards
+for every host, "Abrir agentd" and a close button; Esc closes it; springs animate the shape. It opens by itself on a
+new item (not of a muted session) while the main window has no focus, and closes when nothing is left. A press that
+moves drags the bar along the edge (drawing only, so it works without layer-shell; the click ending a drag is
+ignored); the centre is saved as a fraction of the strip's width (`Settings.TopBarX`, `panel.BarLeft`/`BarFrac`,
+snapped to the centre within 16 DIPs); "Posición de la barra" in Ajustes resets it. With the bar on, the questions orb
+never shows (`app.ApplyTopBar`, `QuestionsWindow.refresh`). On Wayland the strip sits at the top only as a layer
+surface (libgtk-layer-shell); a click gives it the keyboard, so answers can be typed.
 
 ## Suscripciones (`app/watches`, `/watch`)
 

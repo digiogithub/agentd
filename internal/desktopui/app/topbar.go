@@ -22,7 +22,5 @@ func ResetTopBar(a *Context) {
 	if err := a.Prefs.Update(func(s *Settings) { s.TopBarX = 0.5 }); err != nil {
 		a.Toasts.Error("No se pudieron guardar los ajustes", err.Error())
 	}
-	if h, ok := a.ShellHost().(TopBarHost); ok {
-		h.ResetTopBar()
-	}
+	a.Invalidate()
 }

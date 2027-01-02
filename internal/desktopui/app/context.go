@@ -65,25 +65,18 @@ type QuestionsHost interface {
 }
 
 // TopBarHost is implemented by a Shell that can show the top bar
-// (shell.Controller): a borderless always-on-top window hanging from the top
-// edge of the primary display, closed (a pill with counts) or open (a panel
-// with the cards that wait for the user).
+// (shell.Controller): a borderless always-on-top strip along the top edge of
+// the primary display, as wide as it, in which the view draws the bar and
+// whose input region it sets to the bar, so the rest lets the mouse through.
 type TopBarHost interface {
-	// ShowTopBar shows the closed bar without taking the focus; HideTopBar
+	// ShowTopBar shows the strip without taking the focus; HideTopBar
 	// removes it; TopBarVisible reports it.
 	ShowTopBar()
 	HideTopBar()
 	TopBarVisible() bool
-	// SetTopBarOpen gives the window the open or the closed size;
-	// TopBarOpen reports which one it has.
-	SetTopBarOpen(open bool)
-	TopBarOpen() bool
-	// TopBarInput takes the bar's pointer input (ui HandleInput): a primary
-	// press that moves drags the bar along the top edge, one released in
-	// place is a click.
-	TopBarInput(ev ui.InputEvent) (took, click bool)
-	// ResetTopBar puts the bar back in the centre.
-	ResetTopBar()
+	// SetTopBarRegion sets the part of the strip that takes the mouse, in
+	// DIPs from its top-left corner.
+	SetTopBarRegion(x, y, width, height int)
 	// Show brings the main window up.
 	Show()
 }

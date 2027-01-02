@@ -40,3 +40,16 @@ There is no input-region or shape API. `SetIgnoreMouseEvents` covers the whole w
 2. Collapsed pill view (counts from Live.Boards/Sessions, reuse panel.Questions/AttentionCount) + horizontal drag + persistence.
 3. Expanded view with the cards (reuse panel question/ask/team-message cards, act choose for waiting menus) + open/close animation + auto-open policy.
 4. Docs: AGENTS.md desktop section, internal/desktopui/README.md, KB change note. Manual check on COSMIC (needs libgtk-layer-shell0).
+
+## MyGo upgrade path (checked 2027-01-02)
+- `Window.SetInputRegion` (since v0.9.0) limits which rects take the mouse. On Linux it uses the X11 SHAPE input shape or the Wayland input region; on macOS and Windows it switches click-through by pointer position. `Screen.CursorScreenPoint` exists.
+- With these, the bar could use OpenBar's approach: a wide transparent window (full work-area width x open height) whose input region is only the drawn shape. The window would never resize, the animation would be pure drawing, and the area around the open panel would let clicks through.
+- Latest stable MyGo is v0.11.1 (2026-12-31); 1.0.0-beta.20 exists. /www/prompter already uses v0.11.1.
+- Breaking or behaviour changes to check before bumping from v0.7.1:
+  - v0.8.0: every key reaches HandleInput (check handlers that return true for every key); presses and drags follow the primary button only; inactive windows fade the accent; Opacity applies to the group.
+  - v0.9.0: sqlite LibraryPath removed (not used here).
+  - v0.11.0: element identity rework in native UI.
+  - Each bump also needs the libghostty-vt pin re-checked (`scripts/fetch-ghostty-vt` and `plugins/terminal/mygo-plugin.json`).
+
+## Done 2027-01-02 (second pass)
+MyGo bumped to v0.11.1 (no code changes needed; desktop tests pass; libghostty-vt fetched from the new manifest). The bar was reworked to the OpenBar approach: a fixed full-width strip plus an input region equal to the drawn shape, with drag as drawing only. See [[desktop-top-bar]].
