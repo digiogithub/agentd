@@ -76,6 +76,9 @@ contents:
 recommends:
   - libgl1
   - libegl1
+  # Wayland: lets the desktop place and drag the top bar and the questions
+  # orb (wlr-layer-shell; loaded with dlopen, optional).
+  - libgtk-layer-shell0
 suggests:
   - zellij
   - tmux
